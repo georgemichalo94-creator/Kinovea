@@ -4,6 +4,10 @@
 // with «↻ Ενημέρωση λίστας» → «UPDATE» first; the relays, the categories, a time in UTC, a heat of another day, an event without a
 // time; the Referer the live results want; 5 minutes in the cache; a wrong date, a wrong token, a day without heats. Fictional meet
 // and codes only: no athletes.
+// 2.29.1: the iPhone does not keep the order of the keys of a dictionary, so heats.list gives the lines in the order of their time
+// (the shortcut shows that list and takes the code of the line from the dictionary); a line says «time · round · event» first (the
+// iPhone cuts a long line); no full stop in a line (the iPhone reads «a.b» as «b inside a»); «⚠ Καμία σειρά…» brings the list again;
+// two meets on one day; an answer of 2.29.0 in the cache is not given.
 const assert = require('assert');
 const { makeContext } = require('./mock_gas');
 
@@ -28,14 +32,15 @@ function formatDate(d, tz, pattern) {
   return String(pattern).replace(/yyyy|MM|dd|HH|mm/g, k => ({ yyyy: p.year, MM: p.month, dd: p.day, HH: p.hour === '24' ? '00' : p.hour, mm: p.minute })[k]);
 }
 
-function setup() {
+function setup(orgs = ORGS, scheduleOf = () => SCHEDULE) {
   const G = makeContext({ cache: true });
   G.swimShowConnectionInfo = () => {};
   G.swimSetup();
   const asked = [];
   G.UrlFetchApp = { fetch: (url, options) => {
     asked.push({ url, headers: (options && options.headers) || {} });
-    const body = url.indexOf('/api-gen/Organizations') >= 0 ? (url.indexOf('RacingSeason=2027') >= 0 ? ORGS : { Organizations: [] }) : SCHEDULE;
+    const comp = (url.match(/CompetitionCode=(\d+)/) || [])[1];
+    const body = url.indexOf('/api-gen/Organizations') >= 0 ? (url.indexOf('RacingSeason=2027') >= 0 ? orgs : { Organizations: [] }) : scheduleOf(comp);
     return { getResponseCode: () => 200, getContentText: () => JSON.stringify(body) };
   } };
   // Apps Script's base64 of a text in UTF-8 for the web (- and _, with its padding).
@@ -58,34 +63,59 @@ const fromLabel = value => {
   return { p, label: Buffer.from(p[4].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8') };
 };
 
+// What the shortcut «Σειρά» does on the iPhone with the dictionary it kept: it shows heats.list (a list keeps its order; the keys of a
+// dictionary do not), takes the code of the line pressed from the same dictionary (Get Dictionary Value: a key with a full stop would be
+// read as a path), stops on UPDATE (it brings the list again), and otherwise puts the time of the moment after the code.
+function shortcut(heats, pressed) {
+  assert.ok(Array.isArray(heats.list), 'heats.list is a list');
+  assert.ok(heats.list.indexOf(pressed) >= 0, 'a line of the list: ' + pressed);
+  assert.ok(pressed.indexOf('.') < 0, 'no full stop in a key: ' + pressed);
+  const code = heats[pressed];
+  assert.strictEqual(typeof code, 'string', 'the code of ' + pressed);
+  return code === 'UPDATE' ? 'UPDATE' : code + ';2026-12-18T18:47:12+02:00';
+}
+
 // ---- The heats of the day, in the order of their time.
 {
   const { call, asked } = setup();
   const out = call({ action: 'heats', date: '2026-12-18' });
   assert.strictEqual(out.ok, true, JSON.stringify(out));
+  assert.strictEqual(out.version, '2.29.1');
   assert.strictEqual(out.date, '2026-12-18');
   assert.strictEqual(out.count, 5, 'the heats of the day (not the warm up, not the heat of the next day): ' + out.count);
   assert.deepStrictEqual(out.competitions, ['Δοκιμαστικός αγώνας'], 'the swimming meet of the day only');
-  const keys = Object.keys(out.heats);
-  assert.strictEqual(keys[0], '↻ Ενημέρωση λίστας');
-  assert.strictEqual(out.heats[keys[0]], 'UPDATE');
-  assert.deepStrictEqual(keys.slice(1), [
-    '01 · 400 Μικτή Ανδρών · Τελικός Α',
-    '18:44 · 200 Ελεύθερο Γυναικών · Τελικός Β',
-    '18:48 · 200 Ελεύθερο Γυναικών · Τελικός Α',
-    '18:58 · 50 Ύπτιο Γυναικών · Σειρά 2',
-    '19:30 · 4x100 Μικτή Α+Γ · Juniors · Σειρά 3'], 'the order of the time (UTC turned to the time of Greece; no time first): ' + keys.join(' | '));
-  assert.strictEqual(Object.keys(out.heats).length, 6, 'five heats and the update: ' + keys.length);
+  const list = out.heats.list;
+  assert.deepStrictEqual(list, [
+    '↻ Ενημέρωση λίστας',
+    '01 · Τελικός Α · 400 Μικτή Ανδρών',
+    '18:44 · Τελικός Β · 200 Ελεύθερο Γυναικών',
+    '18:48 · Τελικός Α · 200 Ελεύθερο Γυναικών',
+    '18:58 · Σειρά 2 · 50 Ύπτιο Γυναικών',
+    '19:30 · Σειρά 3 · 4x100 Μικτή Α+Γ · Juniors'], 'the order of the time (UTC turned to the time of Greece; no time first), the round '
+    + 'before the event: ' + list.join(' | '));
+  assert.strictEqual(out.heats[list[0]], 'UPDATE');
+  assert.deepStrictEqual(Object.keys(out.heats).filter(k => k !== 'list').sort(), list.slice().sort(), 'a code for each line, no other');
 
-  const final = out.heats['18:48 · 200 Ελεύθερο Γυναικών · Τελικός Α'];
+  const final = out.heats['18:48 · Τελικός Α · 200 Ελεύθερο Γυναικών'];
   const v = fromLabel(final);
   assert.deepStrictEqual(v.p.slice(0, 4), ['KSW2', '9001', U(1), '2026-12-18'], final);
-  assert.strictEqual(v.label, '200 Ελεύθερο Γυναικών · Τελικός Α', 'the title back from its base64url: ' + v.label);
+  assert.strictEqual(v.label, '200 Ελεύθερο Γυναικών · Τελικός Α', 'the title in the code as in 2.29.0 (Kinovea shows it): ' + v.label);
   assert.strictEqual(v.p.length, 5, 'the shortcut adds the time of the label as the sixth part');
-  keys.slice(1).forEach(k => {
+  list.slice(1).forEach(k => {
     assert.ok(/^[\x20-\x7e]+$/.test(out.heats[k]), 'a label of Latin letters only (the same on any computer): ' + out.heats[k]);
-    assert.strictEqual(fromLabel(out.heats[k]).label, k.replace(/^\S+ · /, ''), 'the title of the label is the title of the list: ' + k);
+    assert.deepStrictEqual(fromLabel(out.heats[k]).label.split(' · ').sort(), k.split(' · ').slice(1).sort(),
+      'the title of the label has the parts of the line: ' + k);
   });
+
+  // The shortcut: the line pressed gives the label of the QR; the first line brings the list again.
+  assert.strictEqual(shortcut(out.heats, list[3]), final + ';2026-12-18T18:47:12+02:00');
+  assert.ok(/^KSW2;\d+;[0-9A-F-]+;\d{4}-\d{2}-\d{2};[A-Za-z0-9_-]+=*;2026-12-18T18:47:12\+02:00$/.test(shortcut(out.heats, list[5])),
+    'the text of the QR as Kinovea reads it (SwimHeatLabel.Parse): ' + shortcut(out.heats, list[5]));
+  assert.strictEqual(shortcut(out.heats, list[0]), 'UPDATE');
+
+  // As the iPhone keeps it: the dictionary written to the file and read again (its keys in another order, the list as it was).
+  const kept = JSON.parse(JSON.stringify(Object.keys(out.heats).reverse().reduce((o, k) => { o[k] = out.heats[k]; return o; }, {})));
+  assert.deepStrictEqual(kept.list, list, 'the list keeps its order whatever the order of the keys');
 
   // The live results want the page the call comes from.
   assert.ok(asked.length >= 3, 'the meets of two seasons and the program of the meet: ' + asked.length);
@@ -97,6 +127,36 @@ const fromLabel = value => {
   const again = call({ action: 'heats', date: '2026-12-18' });
   assert.deepStrictEqual(again, out, 'the same answer from the cache');
   assert.strictEqual(asked.length, before, 'from the cache: no new call');
+}
+
+// ---- An answer of 2.29.0 in the cache (no list) is not given: the live results are asked again.
+{
+  const { G, call, asked } = setup();
+  G._cache.store['swimHeats|2026-12-18|'] = JSON.stringify({ ok: true, version: '2.29.0', date: '2026-12-18', count: 0, competitions: [],
+    heats: { '↻ Ενημέρωση λίστας': 'UPDATE' } });
+  const out = call({ action: 'heats', date: '2026-12-18' });
+  assert.strictEqual(out.version, '2.29.1');
+  assert.strictEqual(out.heats.list.length, 6, 'the heats of the live results: ' + out.heats.list.length);
+  assert.ok(asked.length >= 3, 'the live results asked: ' + asked.length);
+}
+
+// ---- Two meets on one day: the name of the meet at the end of the line, a full stop in it shown as «․» (only in the line).
+{
+  const orgs = { Organizations: ORGS.Organizations.concat([{ SportCode: 1, CompetitionCode: 9004, Description: 'Κύπελλο Ν.Ο. Δοκιμής',
+    DateOfStart: '2026-12-18T00:00:00', DateOfEnd: '2026-12-18T00:00:00' }]) };
+  const other = { Schedules: [{ Schedules: { Schedule: { UnitCode: U(7), Event_Description_ENG: '100m BREASTSTROKE', GenderCode_ENG: 'M',
+    Category_Description_ENG: 'MEN - U.16', PhaseType_ENG: 'HEATS', PhaseDescription_ENG: 'HEATS', UnitNum: 1, StartDate: '2026-12-18T18:48:00' } } }] };
+  const { call } = setup(orgs, comp => (comp === '9004' ? other : SCHEDULE));
+  const out = call({ action: 'heats', date: '2026-12-18' });
+  assert.strictEqual(out.count, 6, 'the heats of both meets: ' + out.count);
+  assert.deepStrictEqual(out.competitions, ['Δοκιμαστικός αγώνας', 'Κύπελλο Ν.Ο. Δοκιμής']);
+  const line = '18:48 · Σειρά 1 · 100 Πρόσθιο Ανδρών · U\u202416 · Κύπελλο Ν\u2024Ο\u2024 Δοκιμής';
+  assert.deepStrictEqual(out.heats.list.slice(3, 5), ['18:48 · Τελικός Α · 200 Ελεύθερο Γυναικών · Δοκιμαστικός αγώνας', line],
+    'the same time: the order of the program, then the meet: ' + out.heats.list.join(' | '));
+  out.heats.list.forEach(k => assert.ok(k.indexOf('.') < 0, 'no full stop in a line: ' + k));
+  const v = fromLabel(shortcut(out.heats, line));
+  assert.deepStrictEqual(v.p.slice(0, 4), ['KSW2', '9004', U(7), '2026-12-18']);
+  assert.strictEqual(v.label, '100 Πρόσθιο Ανδρών · U.16 · Σειρά 1 · Κύπελλο Ν.Ο. Δοκιμής', 'the title in the code keeps its full stops: ' + v.label);
 }
 
 // ---- A meet given by its code (the program of that meet only).
@@ -114,8 +174,8 @@ const fromLabel = value => {
   const none = call({ action: 'heats', date: '2026-12-25' });
   assert.strictEqual(none.ok, true);
   assert.strictEqual(none.count, 0);
-  assert.deepStrictEqual(Object.keys(none.heats), ['↻ Ενημέρωση λίστας', '⚠ Καμία σειρά στα live για 2026-12-25']);
-  assert.strictEqual(none.heats['⚠ Καμία σειρά στα live για 2026-12-25'], 'NONE');
+  assert.deepStrictEqual(none.heats.list, ['↻ Ενημέρωση λίστας', '⚠ Καμία σειρά στα live για 2026-12-25']);
+  assert.strictEqual(shortcut(none.heats, '⚠ Καμία σειρά στα live για 2026-12-25'), 'UPDATE', 'no heats: pressing it brings the list again');
 
   const wrongDate = call({ action: 'heats', date: '18/12/2026' });
   assert.strictEqual(wrongDate.ok, false);

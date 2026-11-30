@@ -100,9 +100,12 @@
  *      (ο τίτλος σε base64url: η ετικέτα μόνο με λατινικούς χαρακτήρες). Η συντόμευση φτιάχνει από αυτό την ετικέτα QR στη Συλλογή
  *      πριν από το βίντεο, και το Kinovea (2.43.0, Αρχείο › Βίντεο κινητού με σειρές) βρίσκει τη σειρά του βίντεο.
  *      Μόνο το πρόγραμμα (σειρές, ώρες), χωρίς ονόματα αθλητών· 5 λεπτά στο cache (swimHeats_).
+ *      2.29.1: το iPhone δεν κρατά τη σειρά ενός λεξικού, οπότε το heats.list δίνει τις γραμμές με τη σειρά της ώρας (η «Σειρά» δείχνει
+ *      αυτή τη λίστα και παίρνει τον κωδικό από το λεξικό)· κάθε γραμμή λέει πρώτα «ώρα · σειρά · αγώνισμα» (το iPhone κόβει τις
+ *      μεγάλες γραμμές) και η γραμμή «⚠ Καμία σειρά…» ξαναφέρνει τη λίστα.
  */
 
-var SWIM_VERSION = '2.29.0';
+var SWIM_VERSION = '2.29.1';
 var SWIM_APP_ID = 'kinovea-swim';
 var SWIM_INDEX_SHEET = 'Αγώνες';
 var SWIM_SUMMARY_SHEET = 'Αναλύσεις Αγώνων';
@@ -13086,9 +13089,16 @@ var SWIM_EN_ = {
 // «↻ Ενημέρωση λίστας» → «UPDATE», ξαναφέρνει τη λίστα. Πατώντας μια σειρά, η συντόμευση προσθέτει την ώρα της στιγμής, φτιάχνει
 // την ετικέτα QR στη Συλλογή και ανοίγει την κάμερα· το Kinovea (2.43.0) δίνει στο βίντεο που ακολουθεί αυτή τη σειρά.
 // Μόνο το πρόγραμμα των live (αγωνίσματα, σειρές, ώρες), χωρίς ονόματα αθλητών.
+//
+// 2.29.1: το iPhone δεν κρατά τη σειρά των κλειδιών ενός λεξικού (η λίστα έβγαινε ανακατεμένη), οπότε το heats έχει και το κλειδί
+// «list»: οι γραμμές με τη σειρά της ώρας, πρώτη η «↻ Ενημέρωση λίστας». Η «Σειρά» δείχνει το list και παίρνει τον κωδικό της γραμμής
+// που πατήθηκε από το ίδιο λεξικό. Η γραμμή λέει «ώρα · σειρά · αγώνισμα»: το iPhone κόβει τις μεγάλες γραμμές και η σειρά (ο αριθμός)
+// είναι αυτό που ξεχωρίζει τις γραμμές της ίδιας ώρας. Χωρίς τελεία στη γραμμή (το iPhone διαβάζει το «a.b» ως «b μέσα στο a»): στη
+// θέση της το «․» που φαίνεται ίδιο. Ο τίτλος μέσα στον κωδικό μένει όπως στο 2.29.0. Η «⚠ Καμία σειρά…» ξαναφέρνει τη λίστα (UPDATE).
 
 var SWIM_KOE_LIVE_ = 'https://live.koe.org.gr';
 var SWIM_HEATS_UPDATE_ = '↻ Ενημέρωση λίστας';
+var SWIM_HEATS_LIST_ = 'list';
 
 function swimHeats_(req) {
   var tz = 'Europe/Athens';
@@ -13098,7 +13108,8 @@ function swimHeats_(req) {
 
   var wanted = String((req && req.competition) || '').trim();
   var cache = CacheService.getScriptCache();
-  var cacheKey = 'swimHeats|' + day + '|' + wanted;
+  // 2.29.1: νέο κλειδί, ώστε μια απάντηση του 2.29.0 στο cache (χωρίς list) να μη δοθεί.
+  var cacheKey = 'swimHeats2|' + day + '|' + wanted;
   var hit = cache.get(cacheKey);
   if (hit) {
     try { return JSON.parse(hit); } catch (e) { /* ξανά από τα live */ }
@@ -13117,17 +13128,27 @@ function swimHeats_(req) {
   });
 
   var heats = {};
+  var list = [SWIM_HEATS_UPDATE_];
   heats[SWIM_HEATS_UPDATE_] = 'UPDATE';
   var used = {};
+  used[SWIM_HEATS_UPDATE_] = used[SWIM_HEATS_LIST_] = true;
   units.forEach(function (u, i) {
-    var label = u.label + (comps.length > 1 && u.compName ? ' · ' + u.compName : '');
+    var comp = comps.length > 1 && u.compName ? u.compName : '';
+    var label = u.label + (comp ? ' · ' + comp : '');
     var head = u.time || ('0' + (i + 1)).slice(-2);
-    var key = head + ' · ' + label;
-    for (var n = 2; used[key]; n++) key = head + ' · ' + label + ' (' + n + ')';
+    var shown = [head, u.round, u.event, u.cat, comp].filter(function (x) { return x; }).join(' · ').replace(/\./g, '․');
+    var key = shown;
+    for (var n = 2; used[key]; n++) key = shown + ' (' + n + ')';
     used[key] = true;
     heats[key] = ['KSW2', u.comp, u.unit, day, Utilities.base64EncodeWebSafe(label, Utilities.Charset.UTF_8)].join(';');
+    list.push(key);
   });
-  if (!units.length) heats['⚠ ' + swimT_('Καμία σειρά στα live για ') + day] = 'NONE';
+  if (!units.length) {
+    var none = ('⚠ ' + swimT_('Καμία σειρά στα live για ') + day).replace(/\./g, '․');
+    heats[none] = 'UPDATE';
+    list.push(none);
+  }
+  heats[SWIM_HEATS_LIST_] = list;
 
   var out = {
     ok: true,
@@ -13163,7 +13184,7 @@ function swimKoeCompetitionsOn_(day) {
   return found;
 }
 
-/** Οι σειρές ενός αγώνα την ημέρα: [{ comp, compName, unit, time ('HH:mm' ή ''), order, label }]. */
+/** Οι σειρές ενός αγώνα την ημέρα: [{ comp, compName, unit, time ('HH:mm' ή ''), order, label, event, cat, round }]. */
 function swimKoeUnitsOn_(c, day) {
   var o = swimKoeGet_('/api/Schedules?OrganizationID=&CompetitionCode=' + encodeURIComponent(c.code));
   var out = [];
@@ -13176,9 +13197,10 @@ function swimKoeUnitsOn_(c, day) {
       var unit = String((t && t.UnitCode) || '').trim();
       var when = swimKoeWhen_(t && t.StartDate);
       if (!unit || when.day !== day) return;
-      var label = swimHeatLabel_(t);
-      if (!label) return;
-      out.push({ comp: c.code, compName: c.name, unit: unit, time: when.time, order: order, label: label });
+      var p = swimHeatParts_(t);
+      if (!p) return;
+      out.push({ comp: c.code, compName: c.name, unit: unit, time: when.time, order: order, label: swimHeatJoin_(p),
+        event: p.event, cat: p.cat, round: p.round });
     });
   });
   return out;
@@ -13209,11 +13231,23 @@ function swimKoeWhen_(text) {
 
 /** «200 Ελεύθερο Γυναικών · Τελικός Α» από μια σειρά του προγράμματος των live ('' όταν δεν είναι αγώνισμα). */
 function swimHeatLabel_(t) {
+  var p = swimHeatParts_(t);
+  return p ? swimHeatJoin_(p) : '';
+}
+
+/** «αγώνισμα · κατηγορία · σειρά», χωρίς τα κενά μέρη. */
+function swimHeatJoin_(p) {
+  return [p.event, p.cat, p.round].filter(function (x) { return x; }).join(' · ');
+}
+
+/** (2.29.1) Τα μέρη του τίτλου μιας σειράς των live: { event: «200 Ελεύθερο Γυναικών», cat: «Juniors» ή '', round: «Τελικός Α» ή '' }
+ *  (null όταν δεν είναι αγώνισμα). */
+function swimHeatParts_(t) {
   var plain = swimHeatPlain_(String(t.Event_Description_ENG || t.Event_Description || '')).toUpperCase();
   var relay = plain.match(/(\d+)\s*[XΧ]\s*(\d+)\s*M/);
   var single = plain.match(/(\d+)\s*M/);
   var dist = relay ? relay[1] + 'x' + relay[2] : (single ? single[1] : '');
-  if (!dist) return '';
+  if (!dist) return null;
 
   var mixedWord = plain.indexOf('ΜΙΚΤ') >= 0 || plain.indexOf('ΜΕΙΚΤ') >= 0;
   var style = '';
@@ -13226,12 +13260,11 @@ function swimHeatLabel_(t) {
 
   var g = String(t.GenderCode_ENG || '').trim().toUpperCase();
   var gender = g === 'M' ? 'Ανδρών' : (g === 'W' || g === 'F') ? 'Γυναικών' : g === 'X' ? 'Α+Γ' : '';
-  var parts = [[dist, style, gender].filter(function (x) { return x; }).join(' ')];
-  var cat = swimHeatCategory_(t.Category_Description_ENG);
-  if (cat) parts.push(cat);
-  var round = swimHeatRound_(t.PhaseType_ENG, t.PhaseDescription_ENG, Number(t.UnitNum) || 0);
-  if (round) parts.push(round);
-  return parts.join(' · ');
+  return {
+    event: [dist, style, gender].filter(function (x) { return x; }).join(' '),
+    cat: swimHeatCategory_(t.Category_Description_ENG),
+    round: swimHeatRound_(t.PhaseType_ENG, t.PhaseDescription_ENG, Number(t.UnitNum) || 0)
+  };
 }
 
 /** Η κατηγορία όταν δεν είναι η γενική («Juniors»), αλλιώς ''. */
