@@ -59,7 +59,7 @@ Check ($l4 -ne $null -and $l4.Taken -eq $null -and $l4.Label -ceq '50 Ύπτιο
 $bad = @('', 'hello', 'KSW3;9001;U;2026-12-18;x;2026-12-18T18:00:00Z', 'KSW2;ABC;U;2026-12-18;eA;2026-12-18T18:00:00Z',
   'KSW2;9001;U;18/12/2026;eA;2026-12-18T18:00:00Z', 'KSW2;9001;;2026-12-18;eA;2026-12-18T18:00:00Z', 'KSW2;9001;U;2026-12-18;!!;2026-12-18T18:00:00Z',
   'https://example.org/qr')
-$read = @($bad | ForEach-Object { $parse.Invoke($null, [object[]]@($_)) } | Where-Object { $_ -ne $null })
+$read = @($bad | ForEach-Object { $parse.Invoke($null, [object[]]@([string]$_)) } | Where-Object { $_ -ne $null })
 Check ($read.Count -eq 0) ('not labels: another text, a code, a meet, a day, a heat or a title that is not one (' + $read.Count + ' read)')
 
 # ---- 2. The QR codes of the images (fictional labels made for the check).
@@ -70,13 +70,13 @@ $codes = @(
   @('label_alpha.png', '800 Ελεύθερο Γυναικών · Σειρά 2', 'black on transparent, without a quiet zone'),
   @('label_ksw1.jpg', '50 FREE TEST, HEAT 1', 'a JPEG'))
 foreach ($c in $codes) {
-  $text = $qr.Invoke($null, [object[]]@((Join-Path $here $c[0])))
+  $text = $qr.Invoke($null, [object[]]@([string](Join-Path $here $c[0])))
   $lab = $parse.Invoke($null, [object[]]@($text))
   Check ($lab -ne $null -and $lab.Label -ceq $c[1]) ('the label of ' + $c[2] + ': ' + $(if ($lab) { $lab.Label } elseif ($text) { 'text ' + $text.Substring(0, [Math]::Min(20, $text.Length)) } else { 'nothing read' }))
 }
-$none = @('photo_not_label.jpg', 'square_no_code.png') | ForEach-Object { $qr.Invoke($null, [object[]]@((Join-Path $here $_))) } | Where-Object { $_ }
+$none = @('photo_not_label.jpg', 'square_no_code.png') | ForEach-Object { $qr.Invoke($null, [object[]]@([string](Join-Path $here ([string]$_)))) } | Where-Object { $_ }
 Check (@($none).Count -eq 0) 'no code in a photo (not square) or a square image without one'
-Check ($qr.Invoke($null, [object[]]@((Join-Path $here 'missing.png'))) -eq $null) 'a file that is not there: nothing'
+Check ($qr.Invoke($null, [object[]]@([string](Join-Path $here 'missing.png'))) -eq $null) 'a file that is not there: nothing'
 
 # ---- 3. The start and the length of a video from its boxes.
 function U32($v) { $b = [BitConverter]::GetBytes([uint32]$v); [Array]::Reverse($b); return ,$b }
@@ -140,12 +140,12 @@ try {
     $x.StartFrom = 'apple'; $x.Seconds = $seconds; $x.TooShort = $seconds -lt 4.5; return $x
   }
   function ListOf($type, $items) { $list = [Activator]::CreateInstance([System.Collections.Generic.List``1].MakeGenericType($type)); foreach ($i in $items) { $list.Add($i) }; return ,$list }
-  $L1 = NewLabel 17 24 5 '100 Πεταλούδα Ανδρών · Σειρά 2' (& $U 2)
-  $L2 = NewLabel 18 46 30 '200 Ελεύθερο Γυναικών · Τελικός Α' (& $U 1)
-  $L3 = NewLabel 19 15 10 '800 Ελεύθερο Γυναικών · Σειρά 2' (& $U 3)
-  $L0 = NewLabel 15 0 0 '50 Ύπτιο Γυναικών · Σειρά 1' (& $U 5)
-  $V1 = NewVideo 'v1' 17 25 0 72; $V2 = NewVideo 'v2' 18 47 12 161; $V3 = NewVideo 'v3' 18 58 10 58; $V4 = NewVideo 'v4' 19 16 0 648
-  $V5 = NewVideo 'v5' 18 50 0 3; $V6 = NewVideo 'v6' 16 0 0 30; $V7 = NewVideo 'v7' 14 30 0 40
+  $L1 = (NewLabel 17 24 5 '100 Πεταλούδα Ανδρών · Σειρά 2' (& $U 2)).psobject.BaseObject
+  $L2 = (NewLabel 18 46 30 '200 Ελεύθερο Γυναικών · Τελικός Α' (& $U 1)).psobject.BaseObject
+  $L3 = (NewLabel 19 15 10 '800 Ελεύθερο Γυναικών · Σειρά 2' (& $U 3)).psobject.BaseObject
+  $L0 = (NewLabel 15 0 0 '50 Ύπτιο Γυναικών · Σειρά 1' (& $U 5)).psobject.BaseObject
+  $V1 = (NewVideo 'v1' 17 25 0 72).psobject.BaseObject; $V2 = (NewVideo 'v2' 18 47 12 161).psobject.BaseObject; $V3 = (NewVideo 'v3' 18 58 10 58).psobject.BaseObject; $V4 = (NewVideo 'v4' 19 16 0 648).psobject.BaseObject
+  $V5 = (NewVideo 'v5' 18 50 0 3).psobject.BaseObject; $V6 = (NewVideo 'v6' 16 0 0 30).psobject.BaseObject; $V7 = (NewVideo 'v7' 14 30 0 40).psobject.BaseObject
   $labels = ListOf $tLabel @($L3, $L1, $L2, $L0)
   $videos = ListOf $tVideo @($V3, $V1, $V5, $V2, $V4, $V6, $V7)
   [void](M 'Pair').Invoke($null, [object[]]@($labels.psobject.BaseObject, $videos.psobject.BaseObject))
@@ -154,10 +154,10 @@ try {
   Check ($V5.Label -eq $null -and $V5.SharedLabel -eq $null) 'a Live Photo (3 s): no label'
   Check ($V6.Label -eq $L0 -and $V6.LabelOld -and -not $V2.LabelOld) 'a label an hour before its video: taken, to be checked'
   Check ($V7.Label -eq $null -and $V7.SharedLabel -eq $null) 'a video before the first label: none'
-  $W1 = NewVideo 'w1' 18 47 0 12; $W2 = NewVideo 'w2' 18 48 0 150
+  $W1 = (NewVideo 'w1' 18 47 0 12).psobject.BaseObject; $W2 = (NewVideo 'w2' 18 48 0 150).psobject.BaseObject
   [void](M 'Pair').Invoke($null, [object[]]@((ListOf $tLabel @($L2)).psobject.BaseObject, (ListOf $tVideo @($W1, $W2)).psobject.BaseObject))
   Check ($W2.Label -eq $L2 -and $W1.SharedLabel -eq $L2) 'a short video before the race after the same label: the race keeps the label'
-  $late = NewVideo 'late' 18 46 32 150
+  $late = (NewVideo 'late' 18 46 32 150).psobject.BaseObject
   [void](M 'Pair').Invoke($null, [object[]]@((ListOf $tLabel @($L2)).psobject.BaseObject, (ListOf $tVideo @($late)).psobject.BaseObject))
   Check ($late.Label -eq $L2) 'a label two seconds after the start of the video (the rounding of the clock): its label'
 
@@ -168,21 +168,21 @@ try {
     $x.Relay = $relay; $x.Gender = $gender; $x.Round = $round; $x.Phase = $phase; $x.Heat = $heat; $x.Category = $category
     $x.Date = [DateTime]::new(2026, 12, 18, $h, $m, 0); return $x
   }
-  $back1 = NewUnit (& $U 6) 50 'bk' $false 'F' 'heats' 'HEATS' 1 18 55 'WOMEN - GENERAL'
-  $back2 = NewUnit (& $U 7) 50 'bk' $false 'F' 'heats' 'HEATS' 2 18 58 'WOMEN - GENERAL'
-  $back3 = NewUnit (& $U 8) 50 'bk' $false 'F' 'heats' 'HEATS' 3 19 1 'WOMEN - GENERAL'
-  $free8 = NewUnit (& $U 9) 800 'fs' $false 'F' 'timed' 'TIMED FINAL' 1 19 2 'WOMEN - GENERAL'
-  $other = NewUnit (& $U 0) 100 'fly' $false 'M' 'heats' 'HEATS' 1 10 0 'MEN - GENERAL'
+  $back1 = (NewUnit (& $U 6) 50 'bk' $false 'F' 'heats' 'HEATS' 1 18 55 'WOMEN - GENERAL').psobject.BaseObject
+  $back2 = (NewUnit (& $U 7) 50 'bk' $false 'F' 'heats' 'HEATS' 2 18 58 'WOMEN - GENERAL').psobject.BaseObject
+  $back3 = (NewUnit (& $U 8) 50 'bk' $false 'F' 'heats' 'HEATS' 3 19 1 'WOMEN - GENERAL').psobject.BaseObject
+  $free8 = (NewUnit (& $U 9) 800 'fs' $false 'F' 'timed' 'TIMED FINAL' 1 19 2 'WOMEN - GENERAL').psobject.BaseObject
+  $other = (NewUnit (& $U 0) 100 'fly' $false 'M' 'heats' 'HEATS' 1 10 0 'MEN - GENERAL').psobject.BaseObject
   $v = [Activator]::CreateInstance($tVideo); $v.File = 'v'; $v.Start = [DateTimeOffset]::new(2026, 12, 18, 18, 58, 10, $local); $v.Seconds = 58
   $near = @((M 'Suggest').Invoke($null, [object[]]@($v, (ListOf $tUnit @($free8, $other, $back3, $back1, $back2)).psobject.BaseObject, 3)))
   Check ($near.Count -eq 3 -and $near[0] -eq $back2 -and $near[1] -eq $back3 -and $near[2] -eq $back1) ('the heats near its time, the nearest first, not an 800 for a video of 58 s: ' + (($near | ForEach-Object { $_.Heat.ToString() + '@' + $_.Date.ToString('HH:mm') }) -join ', '))
 
   # ---- 6. The titles: as the Apps Script writes them, and the event of a title.
-  $final = NewUnit (& $U 1) 200 'fs' $false 'F' 'final' 'FINAL A' 1 18 48 'WOMEN - GENERAL'
-  $relay = NewUnit (& $U 3) 400 'im' $true 'X' 'timed' 'TIMED FINAL' 3 19 30 'MIXED - JUNIORS'
-  $semi = NewUnit (& $U 4) 100 'fly' $false 'M' 'semi' 'SEMIFINAL 2' 2 10 0 'MEN - GENERAL'
+  $final = (NewUnit (& $U 1) 200 'fs' $false 'F' 'final' 'FINAL A' 1 18 48 'WOMEN - GENERAL').psobject.BaseObject
+  $relay = (NewUnit (& $U 3) 400 'im' $true 'X' 'timed' 'TIMED FINAL' 3 19 30 'MIXED - JUNIORS').psobject.BaseObject
+  $semi = (NewUnit (& $U 4) 100 'fly' $false 'M' 'semi' 'SEMIFINAL 2' 2 10 0 'MEN - GENERAL').psobject.BaseObject
   $titles = @(@($final, '200 Ελεύθερο Γυναικών · Τελικός Α'), @($relay, '4x100 Μικτή Α+Γ · Juniors · Σειρά 3'), @($semi, '100 Πεταλούδα Ανδρών · Ημιτελικός 2'), @($back2, '50 Ύπτιο Γυναικών · Σειρά 2'))
-  $wrong = @($titles | Where-Object { (M 'UnitTitle').Invoke($null, [object[]]@($_[0])) -cne $_[1] } | ForEach-Object { (M 'UnitTitle').Invoke($null, [object[]]@($_[0])) })
+  $wrong = @($titles | Where-Object { (M 'UnitTitle').Invoke($null, [object[]]@($_[0].psobject.BaseObject)) -cne $_[1] } | ForEach-Object { (M 'UnitTitle').Invoke($null, [object[]]@($_[0].psobject.BaseObject)) })
   Check ($wrong.Count -eq 0) ('the titles of the heats as in the list of the shortcut' + $(if ($wrong.Count) { ': ' + ($wrong -join ' | ') } else { '' }))
   $events = @(
     @('200 Ελεύθερο Γυναικών · Τελικός Α', 200, $false, 'fs', 'F', 'final'),
@@ -191,7 +191,7 @@ try {
     @('1500 Ελεύθερο Ανδρών · Σειρά 1', 1500, $false, 'fs', 'M', 'heats'),
     @('50 Πρόσθιο Γυναικών · Προκριματικά', 50, $false, 'br', 'F', 'heats'))
   foreach ($e in $events) {
-    $ev = (M 'EventOfTitle').Invoke($null, [object[]]@($e[0]))
+    $ev = (M 'EventOfTitle').Invoke($null, [object[]]@([string]$e[0]))
     Check ($ev.Distance -eq $e[1] -and $ev.Relay -eq $e[2] -and $ev.Style -eq $e[3] -and $ev.Gender -eq $e[4] -and $ev.Round -eq $e[5]) ('the event of «' + $e[0] + '»: ' + $ev.Distance + ' ' + $ev.Style + ' ' + $ev.Gender + ' ' + $ev.Round)
   }
 
@@ -201,39 +201,39 @@ try {
   $safe = (M 'SafeName').Invoke($null, [object[]]@('a/b:c*d?e"f<g>h|i   j. '))
   Check ($safe -eq 'a-b-c-d-e-f-g-h-i j') ('what a file name cannot have: ' + $safe)
   [IO.File]::WriteAllBytes((Join-Path $tmp 'x.mov'), [byte[]]@(1)); [IO.File]::WriteAllBytes((Join-Path $tmp 'x (2).mov.swim.json'), [byte[]]@(1))
-  $free = (M 'FreeName').Invoke($null, [object[]]@($tmp, 'x.mov', $null))
-  $own = (M 'FreeName').Invoke($null, [object[]]@($tmp, 'x.mov', (Join-Path $tmp 'x.mov')))
+  $free = (M 'FreeName').Invoke($null, [object[]]@([string]$tmp, 'x.mov', $null))
+  $own = (M 'FreeName').Invoke($null, [object[]]@([string]$tmp, 'x.mov', [string](Join-Path $tmp 'x.mov')))
   Check ($free -eq 'x (3).mov' -and $own -eq 'x.mov') ('a name taken (a video, the analyses of another): ' + $free + '; the video''s own name: ' + $own)
 
   # ---- 8. The heat with the analyses of a video; the video renamed with them; the labels to their folder.
-  $heat = $heats.GetMethod('HeatOf', [Type[]]@($tLabel, $tVideo)).Invoke($null, [object[]]@($L2, $V2))
+  $heat = $heats.GetMethod('HeatOf', [Type[]]@($tLabel, $tVideo)).Invoke($null, [object[]]@($L2.psobject.BaseObject, $V2.psobject.BaseObject))
   Check ($heat.Competition -eq '9001' -and $heat.Unit -eq (& $U 1) -and $heat.Distance -eq 200 -and $heat.Style -eq 'fs' -and $heat.Gender -eq 'F' -and $heat.Round -eq 'final' -and $heat.Source -eq 'label' -and $heat.LabelTime -eq '2026-12-18T18:46:30+02:00' -and $heat.Recorded -eq '2026-12-18T18:47:12+02:00') ('the heat of a label, its event from its title: ' + $heat.Distance + ' ' + $heat.Style + ' ' + $heat.Round + ' · ' + $heat.LabelTime)
   Check ($heat.Link -eq ('https://live.koe.org.gr/#/swimming-result/1/9001/' + (& $U 1))) ('its link: the heat in the live results (' + $heat.Link + ')')
   $vid = Join-Path $tmp 'IMG_0102.MOV'
   Copy-Item (Join-Path $here 'fict_phone.mov') $vid
-  [void](M 'WriteHeat').Invoke($null, [object[]]@($vid, $heat))
+  [void](M 'WriteHeat').Invoke($null, [object[]]@([string]$vid, $heat))
   $json = [IO.File]::ReadAllText($vid + '.swim.json', [Text.Encoding]::UTF8)
   $file = [Newtonsoft.Json.JsonConvert]::DeserializeObject($json, $tFile)
   Check ($file -ne $null -and $file.Heat -ne $null -and $file.Heat.Label -ceq '200 Ελεύθερο Γυναικών · Τελικός Α' -and $file.Races.Count -eq 0 -and $file.VideoPath -eq $vid) 'a new file of analyses with the heat and no analysis yet (read as the program reads it)'
   $kept = Join-Path $tmp 'IMG_0104.MOV'
   Copy-Item (Join-Path $here 'fict_phone.mov') $kept
   [IO.File]::WriteAllText($kept + '.swim.json', '{ "Version": 2, "VideoPath": "x", "ActiveRaceId": "r1", "Races": [ { "Id": "r1", "Athlete": "Δοκιμή" } ], "Calibrations": [], "Later": 5 }', [Text.Encoding]::UTF8)
-  [void](M 'WriteHeat').Invoke($null, [object[]]@($kept, $heat))
+  [void](M 'WriteHeat').Invoke($null, [object[]]@([string]$kept, $heat))
   $o = [Newtonsoft.Json.Linq.JObject]::Parse([IO.File]::ReadAllText($kept + '.swim.json', [Text.Encoding]::UTF8))
   Check ([string]$o['Races'][0]['Athlete'] -ceq 'Δοκιμή' -and [int]$o['Later'] -eq 5 -and [string]$o['Heat']['Unit'] -eq (& $U 1)) 'an analysis of before kept as it is (a field of a later version too), the heat added'
-  $back = (M 'ExistingHeat').Invoke($null, [object[]]@($kept))
+  $back = (M 'ExistingHeat').Invoke($null, [object[]]@([string]$kept))
   Check ($back -ne $null -and $back.Label -ceq $heat.Label -and $back.Distance -eq 200) 'the heat of a video read back (an import of before)'
   [IO.File]::WriteAllText((Join-Path $tmp 'IMG_0102.kva'), '<KinoveaVideoAnalysis/>')
   $target = Join-Path $tmp $name
-  $now = (M 'Rename').Invoke($null, [object[]]@($vid, $target))
+  $now = (M 'Rename').Invoke($null, [object[]]@([string]$vid, [string]$target))
   Check ($now -eq $target -and (Test-Path -LiteralPath $target) -and (Test-Path -LiteralPath ($target + '.swim.json')) -and (Test-Path -LiteralPath (Join-Path $tmp ([IO.Path]::GetFileNameWithoutExtension($name) + '.kva'))) -and -not (Test-Path -LiteralPath $vid)) 'the video renamed with its analyses and its drawings'
   $img = Join-Path $tmp 'IMG_0100.PNG'
   Copy-Item (Join-Path $here 'label_big.png') $img
-  $moved = (M 'MoveLabel').Invoke($null, [object[]]@($img))
+  $moved = (M 'MoveLabel').Invoke($null, [object[]]@([string]$img))
   Copy-Item (Join-Path $here 'label_big.png') $img
-  $moved2 = (M 'MoveLabel').Invoke($null, [object[]]@($img))
+  $moved2 = (M 'MoveLabel').Invoke($null, [object[]]@([string]$img))
   Check ($moved -eq (Join-Path (Join-Path $tmp 'ετικέτες') 'IMG_0100.PNG') -and $moved2 -eq (Join-Path (Join-Path $tmp 'ετικέτες') 'IMG_0100 (2).PNG')) ('the labels to their folder, a name taken: (2) (' + [IO.Path]::GetFileName($moved2) + ')')
-  Check ((M 'MoveLabel').Invoke($null, [object[]]@($moved)) -eq $moved) 'a label in its folder stays'
+  Check ((M 'MoveLabel').Invoke($null, [object[]]@([string]$moved)) -eq $moved) 'a label in its folder stays'
 
   # ---- 9. The heat into a race: the event of a race without marks, the link; a race with marks keeps its event.
   $into = $tManager.GetMethod('HeatIntoRace', $static)
@@ -314,7 +314,7 @@ public static class FakeKoeLive
       return $q
     }
     function Field($o, $n) { return $o.GetType().GetField($n).GetValue($o) }
-    $found = $find.Invoke($null, [object[]]@((Query (& $U 1) 4 $true)))
+    $found = $find.Invoke($null, [object[]]@((Query (& $U 1) 4 $true).psobject.BaseObject))
     $entry = Field $found 'Entry'; $unitFound = Field $found 'LinkUnit'
     $times = $(if ($entry) { @($entry.OfficialTimes()) } else { @() })
     Check ($entry -ne $null -and $entry.Lane -eq 4 -and $entry.FamilyName -eq 'ΑΘΛΗΤΡΙΑ Δ' -and (Field $found 'Choices').Count -eq 0) ('the swimmer of lane 4 of the heat, without a question (' + $(if ($entry) { $entry.FamilyName } else { Field $found 'Error' }) + ')')
@@ -322,12 +322,12 @@ public static class FakeKoeLive
     Check ($unitFound -ne $null -and $unitFound.UnitCode -eq (& $U 1) -and $unitFound.Distance -eq 200 -and (Field $found 'How') -eq 'με τη σειρά του κινητού και τον διάδρομο') ('the heat of the label decides, whatever the race''s event: ' + $(if ($unitFound) { $unitFound.Event } else { 'none' }))
     $comp = Field $found 'Competition'
     Check ($comp -ne $null -and $comp.Name -eq 'ΦΑΝΤΑΣΤΙΚΟ ΠΡΩΤΑΘΛΗΜΑ' -and $comp.City -eq 'Θεσσαλονίκη') 'the competition of the heat and its city'
-    $list = $find.Invoke($null, [object[]]@((Query (& $U 1) 0 $true)))
+    $list = $find.Invoke($null, [object[]]@((Query (& $U 1) 0 $true).psobject.BaseObject))
     $choices = @(Field $list 'Choices')
     Check ($choices.Count -eq 8 -and $choices[0].Value.Lane -eq 4 -and $choices[7].Value.Lane -eq 8) ('without a lane: the eight swimmers of the heat to choose from, the fastest first (' + $choices.Count + ')')
-    $notOut = $find.Invoke($null, [object[]]@((Query (& $U 2) 3 $true)))
+    $notOut = $find.Invoke($null, [object[]]@((Query (& $U 2) 3 $true).psobject.BaseObject))
     Check ((Field $notOut 'Entry') -eq $null -and (Field $notOut 'Error') -like 'τα αποτελέσματα της σειράς δεν βγήκαν ακόμα*') ('results not out yet: said (' + (Field $notOut 'Error') + ')')
-    $plain = $find.Invoke($null, [object[]]@((Query (& $U 1) 4 $false)))
+    $plain = $find.Invoke($null, [object[]]@((Query (& $U 1) 4 $false).psobject.BaseObject))
     Check ((Field $plain 'Entry') -eq $null -and @(Field $plain 'Choices').Count -eq 1) 'the same link without the heat of a label: asked as before (the lane alone, no time read)'
   } finally {
     $fetchField.SetValue($null, $realFetch)
