@@ -8,6 +8,9 @@
 // (the shortcut shows that list and takes the code of the line from the dictionary); a line says «time · round · event» first (the
 // iPhone cuts a long line); no full stop in a line (the iPhone reads «a.b» as «b inside a»); «⚠ Καμία σειρά…» brings the list again;
 // two meets on one day; an answer of 2.29.0 in the cache is not given.
+// 2.29.2: on a day with many meets the heats of all came together, so meets gives one dictionary per meet, like heats but with the
+// heats of that meet only and without its name in the line: the shortcut «Σειρές» asks «Ποιος αγώνας;» once and keeps that one, and
+// «Σειρά» (the same) shows its heats; heats (all the meets) is now by meet, not mixed.
 const assert = require('assert');
 const { makeContext } = require('./mock_gas');
 
@@ -75,12 +78,20 @@ function shortcut(heats, pressed) {
   return code === 'UPDATE' ? 'UPDATE' : code + ';2026-12-18T18:47:12+02:00';
 }
 
+// What the shortcut «Σειρές» keeps (2.29.2): it asks «Ποιος αγώνας;» with meets (a list made from a dictionary shows its keys and
+// gives the value of the one pressed) and saves that dictionary to the file «Σειρά» reads (written as JSON and read again).
+function seires(out, meet) {
+  assert.ok(out.meets && typeof out.meets === 'object' && !Array.isArray(out.meets), 'meets is a dictionary');
+  assert.ok(Object.prototype.hasOwnProperty.call(out.meets, meet), 'a meet of the list: ' + meet + ' | ' + Object.keys(out.meets).join(' | '));
+  return JSON.parse(JSON.stringify(out.meets[meet]));
+}
+
 // ---- The heats of the day, in the order of their time.
 {
   const { call, asked } = setup();
   const out = call({ action: 'heats', date: '2026-12-18' });
   assert.strictEqual(out.ok, true, JSON.stringify(out));
-  assert.strictEqual(out.version, '2.29.1');
+  assert.strictEqual(out.version, '2.29.2');
   assert.strictEqual(out.date, '2026-12-18');
   assert.strictEqual(out.count, 5, 'the heats of the day (not the warm up, not the heat of the next day): ' + out.count);
   assert.deepStrictEqual(out.competitions, ['Δοκιμαστικός αγώνας'], 'the swimming meet of the day only');
@@ -107,6 +118,10 @@ function shortcut(heats, pressed) {
       'the title of the label has the parts of the line: ' + k);
   });
 
+  // One meet on the day: «Ποιος αγώνας;» has one line, and its dictionary is the list of the day.
+  assert.deepStrictEqual(Object.keys(out.meets), ['Δοκιμαστικός αγώνας · 5 σειρές']);
+  assert.deepStrictEqual(seires(out, 'Δοκιμαστικός αγώνας · 5 σειρές'), out.heats, 'one meet: the same lines and codes as heats');
+
   // The shortcut: the line pressed gives the label of the QR; the first line brings the list again.
   assert.strictEqual(shortcut(out.heats, list[3]), final + ';2026-12-18T18:47:12+02:00');
   assert.ok(/^KSW2;\d+;[0-9A-F-]+;\d{4}-\d{2}-\d{2};[A-Za-z0-9_-]+=*;2026-12-18T18:47:12\+02:00$/.test(shortcut(out.heats, list[5])),
@@ -129,34 +144,73 @@ function shortcut(heats, pressed) {
   assert.strictEqual(asked.length, before, 'from the cache: no new call');
 }
 
-// ---- An answer of 2.29.0 in the cache (no list) is not given: the live results are asked again.
+// ---- An answer of 2.29.0 (no list) or 2.29.1 (no meets) in the cache is not given: the live results are asked again.
 {
   const { G, call, asked } = setup();
   G._cache.store['swimHeats|2026-12-18|'] = JSON.stringify({ ok: true, version: '2.29.0', date: '2026-12-18', count: 0, competitions: [],
     heats: { '↻ Ενημέρωση λίστας': 'UPDATE' } });
+  G._cache.store['swimHeats2|2026-12-18|'] = JSON.stringify({ ok: true, version: '2.29.1', date: '2026-12-18', count: 0, competitions: [],
+    heats: { '↻ Ενημέρωση λίστας': 'UPDATE', list: ['↻ Ενημέρωση λίστας'] } });
   const out = call({ action: 'heats', date: '2026-12-18' });
-  assert.strictEqual(out.version, '2.29.1');
+  assert.strictEqual(out.version, '2.29.2');
+  assert.ok(out.meets, 'meets');
   assert.strictEqual(out.heats.list.length, 6, 'the heats of the live results: ' + out.heats.list.length);
   assert.ok(asked.length >= 3, 'the live results asked: ' + asked.length);
 }
 
-// ---- Two meets on one day: the name of the meet at the end of the line, a full stop in it shown as «․» (only in the line).
+// ---- Three meets on one day: by meet (the one with the earliest heat first), not mixed by the time. In heats (all the meets) the
+// name of the meet at the end of the line, a full stop in it shown as «․» (only in the line); in meets one dictionary per meet, its
+// lines and titles without the name of the meet.
 {
-  const orgs = { Organizations: ORGS.Organizations.concat([{ SportCode: 1, CompetitionCode: 9004, Description: 'Κύπελλο Ν.Ο. Δοκιμής',
-    DateOfStart: '2026-12-18T00:00:00', DateOfEnd: '2026-12-18T00:00:00' }]) };
+  const orgs = { Organizations: ORGS.Organizations.concat([
+    { SportCode: 1, CompetitionCode: 9004, Description: 'Κύπελλο Ν.Ο. Δοκιμής', DateOfStart: '2026-12-18T00:00:00', DateOfEnd: '2026-12-18T00:00:00' },
+    { SportCode: 1, CompetitionCode: 9005, Description: 'Πρωινός αγώνας', DateOfStart: '2026-12-17T00:00:00', DateOfEnd: '2026-12-18T00:00:00' }]) };
   const other = { Schedules: [{ Schedules: { Schedule: { UnitCode: U(7), Event_Description_ENG: '100m BREASTSTROKE', GenderCode_ENG: 'M',
     Category_Description_ENG: 'MEN - U.16', PhaseType_ENG: 'HEATS', PhaseDescription_ENG: 'HEATS', UnitNum: 1, StartDate: '2026-12-18T18:48:00' } } }] };
-  const { call } = setup(orgs, comp => (comp === '9004' ? other : SCHEDULE));
+  const morning = { Schedules: [{ Schedules: { Schedule: [
+    { UnitCode: U(8), Event_Description_ENG: '50m BUTTERFLY', GenderCode_ENG: 'W', PhaseType_ENG: 'HEATS', PhaseDescription_ENG: 'HEATS', UnitNum: 2, StartDate: '2026-12-18T07:30:00' },
+    { UnitCode: U(9), Event_Description_ENG: '50m BUTTERFLY', GenderCode_ENG: 'W', PhaseType_ENG: 'HEATS', PhaseDescription_ENG: 'HEATS', UnitNum: 1, StartDate: '2026-12-18T07:30:00' },
+    { UnitCode: U(10), Event_Description_ENG: '50m BUTTERFLY', GenderCode_ENG: 'W', PhaseType_ENG: 'HEATS', PhaseDescription_ENG: 'HEATS', UnitNum: 1, StartDate: '2026-12-17T07:30:00' }] } }] };
+  const { call } = setup(orgs, comp => (comp === '9004' ? other : comp === '9005' ? morning : SCHEDULE));
   const out = call({ action: 'heats', date: '2026-12-18' });
-  assert.strictEqual(out.count, 6, 'the heats of both meets: ' + out.count);
-  assert.deepStrictEqual(out.competitions, ['Δοκιμαστικός αγώνας', 'Κύπελλο Ν.Ο. Δοκιμής']);
+  assert.strictEqual(out.count, 8, 'the heats of the three meets on the day: ' + out.count);
+  assert.deepStrictEqual(out.competitions, ['Δοκιμαστικός αγώνας', 'Κύπελλο Ν.Ο. Δοκιμής', 'Πρωινός αγώνας']);
   const line = '18:48 · Σειρά 1 · 100 Πρόσθιο Ανδρών · U\u202416 · Κύπελλο Ν\u2024Ο\u2024 Δοκιμής';
-  assert.deepStrictEqual(out.heats.list.slice(3, 5), ['18:48 · Τελικός Α · 200 Ελεύθερο Γυναικών · Δοκιμαστικός αγώνας', line],
-    'the same time: the order of the program, then the meet: ' + out.heats.list.join(' | '));
+  assert.deepStrictEqual(out.heats.list, [
+    '↻ Ενημέρωση λίστας',
+    '01 · Τελικός Α · 400 Μικτή Ανδρών · Δοκιμαστικός αγώνας',
+    '18:44 · Τελικός Β · 200 Ελεύθερο Γυναικών · Δοκιμαστικός αγώνας',
+    '18:48 · Τελικός Α · 200 Ελεύθερο Γυναικών · Δοκιμαστικός αγώνας',
+    '18:58 · Σειρά 2 · 50 Ύπτιο Γυναικών · Δοκιμαστικός αγώνας',
+    '19:30 · Σειρά 3 · 4x100 Μικτή Α+Γ · Juniors · Δοκιμαστικός αγώνας',
+    '07:30 · Σειρά 2 · 50 Πεταλούδα Γυναικών · Πρωινός αγώνας',
+    '07:30 · Σειρά 1 · 50 Πεταλούδα Γυναικών · Πρωινός αγώνας',
+    line], 'by meet (a heat without time first, then the meet at 07:30, then the one at 18:48), in each the time then the program: '
+    + out.heats.list.join(' | '));
   out.heats.list.forEach(k => assert.ok(k.indexOf('.') < 0, 'no full stop in a line: ' + k));
   const v = fromLabel(shortcut(out.heats, line));
   assert.deepStrictEqual(v.p.slice(0, 4), ['KSW2', '9004', U(7), '2026-12-18']);
   assert.strictEqual(v.label, '100 Πρόσθιο Ανδρών · U.16 · Σειρά 1 · Κύπελλο Ν.Ο. Δοκιμής', 'the title in the code keeps its full stops: ' + v.label);
+
+  // «Σειρές» asks «Ποιος αγώνας;»: one line per meet with its heats, and «Σειρά» shows only the heats of the meet kept.
+  assert.deepStrictEqual(Object.keys(out.meets).sort(), ['Δοκιμαστικός αγώνας · 5 σειρές', 'Κύπελλο Ν.Ο. Δοκιμής · 1 σειρά',
+    'Πρωινός αγώνας · 2 σειρές'].sort());
+  const cup = seires(out, 'Κύπελλο Ν.Ο. Δοκιμής · 1 σειρά');
+  assert.deepStrictEqual(cup.list, ['↻ Ενημέρωση λίστας', '18:48 · Σειρά 1 · 100 Πρόσθιο Ανδρών · U\u202416'], 'without the name of the meet');
+  const c = fromLabel(shortcut(cup, cup.list[1]));
+  assert.deepStrictEqual(c.p.slice(0, 4), ['KSW2', '9004', U(7), '2026-12-18'], 'the same heat');
+  assert.strictEqual(c.label, '100 Πρόσθιο Ανδρών · U.16 · Σειρά 1', 'the title without the name of the meet: ' + c.label);
+  assert.strictEqual(shortcut(cup, cup.list[0]), 'UPDATE');
+  const test = seires(out, 'Δοκιμαστικός αγώνας · 5 σειρές');
+  assert.deepStrictEqual(test.list, ['↻ Ενημέρωση λίστας', '01 · Τελικός Α · 400 Μικτή Ανδρών', '18:44 · Τελικός Β · 200 Ελεύθερο Γυναικών',
+    '18:48 · Τελικός Α · 200 Ελεύθερο Γυναικών', '18:58 · Σειρά 2 · 50 Ύπτιο Γυναικών', '19:30 · Σειρά 3 · 4x100 Μικτή Α+Γ · Juniors']);
+  test.list.slice(1).forEach(k => {
+    assert.ok(/^KSW2;9001;/.test(test[k]), 'a heat of the meet: ' + k);
+    assert.deepStrictEqual(fromLabel(test[k]).label.split(' · ').sort(), k.split(' · ').slice(1).sort(), 'the title of the line: ' + k);
+  });
+  const morningKept = seires(out, 'Πρωινός αγώνας · 2 σειρές');
+  assert.deepStrictEqual(morningKept.list, ['↻ Ενημέρωση λίστας', '07:30 · Σειρά 2 · 50 Πεταλούδα Γυναικών', '07:30 · Σειρά 1 · 50 Πεταλούδα Γυναικών'],
+    'the same time: the order of the program (not the heat of the day before)');
 }
 
 // ---- A meet given by its code (the program of that meet only).
@@ -176,6 +230,9 @@ function shortcut(heats, pressed) {
   assert.strictEqual(none.count, 0);
   assert.deepStrictEqual(none.heats.list, ['↻ Ενημέρωση λίστας', '⚠ Καμία σειρά στα live για 2026-12-25']);
   assert.strictEqual(shortcut(none.heats, '⚠ Καμία σειρά στα live για 2026-12-25'), 'UPDATE', 'no heats: pressing it brings the list again');
+  assert.deepStrictEqual(Object.keys(none.meets), ['⚠ Καμία σειρά στα live για 2026-12-25'], '«Ποιος αγώνας;» says there is none');
+  const kept = seires(none, '⚠ Καμία σειρά στα live για 2026-12-25');
+  assert.deepStrictEqual(kept, none.heats, 'and «Σειρά» shows the update and the warning');
 
   const wrongDate = call({ action: 'heats', date: '18/12/2026' });
   assert.strictEqual(wrongDate.ok, false);

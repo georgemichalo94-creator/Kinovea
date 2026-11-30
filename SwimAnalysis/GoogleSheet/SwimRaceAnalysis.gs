@@ -103,9 +103,11 @@
  *      2.29.1: το iPhone δεν κρατά τη σειρά ενός λεξικού, οπότε το heats.list δίνει τις γραμμές με τη σειρά της ώρας (η «Σειρά» δείχνει
  *      αυτή τη λίστα και παίρνει τον κωδικό από το λεξικό)· κάθε γραμμή λέει πρώτα «ώρα · σειρά · αγώνισμα» (το iPhone κόβει τις
  *      μεγάλες γραμμές) και η γραμμή «⚠ Καμία σειρά…» ξαναφέρνει τη λίστα.
+ *      2.29.2: το meets δίνει τις σειρές ανά αγώνα (η «Σειρές» ρωτά «Ποιος αγώνας;» και κρατά μόνο αυτόν), γιατί σε μέρα με πολλούς
+ *      αγώνες οι σειρές όλων έβγαιναν μαζί· το heats τώρα κατά αγώνα.
  */
 
-var SWIM_VERSION = '2.29.1';
+var SWIM_VERSION = '2.29.2';
 var SWIM_APP_ID = 'kinovea-swim';
 var SWIM_INDEX_SHEET = 'Αγώνες';
 var SWIM_SUMMARY_SHEET = 'Αναλύσεις Αγώνων';
@@ -13094,11 +13096,18 @@ var SWIM_EN_ = {
 // «list»: οι γραμμές με τη σειρά της ώρας, πρώτη η «↻ Ενημέρωση λίστας». Η «Σειρά» δείχνει το list και παίρνει τον κωδικό της γραμμής
 // που πατήθηκε από το ίδιο λεξικό. Η γραμμή λέει «ώρα · σειρά · αγώνισμα»: το iPhone κόβει τις μεγάλες γραμμές και η σειρά (ο αριθμός)
 // είναι αυτό που ξεχωρίζει τις γραμμές της ίδιας ώρας. Χωρίς τελεία στη γραμμή (το iPhone διαβάζει το «a.b» ως «b μέσα στο a»): στη
-// θέση της το «․» που φαίνεται ίδιο. Ο τίτλος μέσα στον κωδικό μένει όπως στο 2.29.0. Η «⚠ Καμία σειρά…» ξαναφέρνει τη λίστα (UPDATE).
+// θέση της το «․» (U+2024) που φαίνεται ίδιο. Ο τίτλος μέσα στον κωδικό μένει όπως στο 2.29.0. Η «⚠ Καμία σειρά…» ξαναφέρνει τη
+// λίστα (UPDATE).
+//
+// 2.29.2: σε μέρα με πολλούς αγώνες στα live (π.χ. Σάββατο με αγώνες συλλόγων σε όλη την Ελλάδα) οι σειρές όλων έβγαιναν μαζί, με
+// το όνομα του αγώνα σε κάθε γραμμή. Το meets δίνει ένα λεξικό ανά αγώνα, ίδιο με το heats αλλά μόνο με τις σειρές εκείνου και
+// χωρίς το όνομά του στη γραμμή: η «Σειρές» ρωτά μία φορά «Ποιος αγώνας;» και κρατά μόνο αυτόν, οπότε η «Σειρά» (ίδια) δείχνει μόνο
+// τις σειρές του. Το heats (όλοι οι αγώνες) μένει για όποια «Σειρές» δεν άλλαξε, τώρα κατά αγώνα και όχι ανακατεμένο.
 
 var SWIM_KOE_LIVE_ = 'https://live.koe.org.gr';
 var SWIM_HEATS_UPDATE_ = '↻ Ενημέρωση λίστας';
 var SWIM_HEATS_LIST_ = 'list';
+var SWIM_HEATS_DOT_ = '\u2024';
 
 function swimHeats_(req) {
   var tz = 'Europe/Athens';
@@ -13108,8 +13117,8 @@ function swimHeats_(req) {
 
   var wanted = String((req && req.competition) || '').trim();
   var cache = CacheService.getScriptCache();
-  // 2.29.1: νέο κλειδί, ώστε μια απάντηση του 2.29.0 στο cache (χωρίς list) να μη δοθεί.
-  var cacheKey = 'swimHeats2|' + day + '|' + wanted;
+  // Νέο κλειδί σε κάθε αλλαγή της απάντησης (2.29.1: list, 2.29.2: meets), ώστε μια παλιά απάντηση στο cache να μη δοθεί.
+  var cacheKey = 'swimHeats3|' + day + '|' + wanted;
   var hit = cache.get(cacheKey);
   if (hit) {
     try { return JSON.parse(hit); } catch (e) { /* ξανά από τα live */ }
@@ -13117,38 +13126,35 @@ function swimHeats_(req) {
 
   var comps = wanted ? [{ code: wanted, name: '' }] : swimKoeCompetitionsOn_(day);
   var units = [];
-  comps.forEach(function (c) {
-    units = units.concat(swimKoeUnitsOn_(c, day));
+  comps.forEach(function (c, ci) {
+    swimKoeUnitsOn_(c, day).forEach(function (u) {
+      u.ci = ci;
+      units.push(u);
+    });
   });
 
-  // Με τη σειρά της ώρας τους (όσες τη δίνουν τα live), αλλιώς με τη σειρά του προγράμματος.
+  // Κατά αγώνα (πρώτος αυτός με την πιο πρωινή σειρά), και σε κάθε αγώνα με τη σειρά της ώρας (όσες τη δίνουν τα live), αλλιώς
+  // με τη σειρά του προγράμματος. (2.29.1: μόνο με την ώρα, οπότε οι σειρές πολλών αγώνων έβγαιναν ανακατεμένες.)
+  var first = {};
+  units.forEach(function (u) {
+    if (!(u.ci in first) || u.time < first[u.ci]) first[u.ci] = u.time;
+  });
   units.sort(function (a, b) {
+    if (a.ci !== b.ci) return first[a.ci] !== first[b.ci] ? (first[a.ci] < first[b.ci] ? -1 : 1) : a.ci - b.ci;
     if (a.time !== b.time) return a.time < b.time ? -1 : 1;
     return a.order - b.order;
   });
 
-  var heats = {};
-  var list = [SWIM_HEATS_UPDATE_];
-  heats[SWIM_HEATS_UPDATE_] = 'UPDATE';
-  var used = {};
-  used[SWIM_HEATS_UPDATE_] = used[SWIM_HEATS_LIST_] = true;
-  units.forEach(function (u, i) {
-    var comp = comps.length > 1 && u.compName ? u.compName : '';
-    var label = u.label + (comp ? ' · ' + comp : '');
-    var head = u.time || ('0' + (i + 1)).slice(-2);
-    var shown = [head, u.round, u.event, u.cat, comp].filter(function (x) { return x; }).join(' · ').replace(/\./g, '․');
-    var key = shown;
-    for (var n = 2; used[key]; n++) key = shown + ' (' + n + ')';
-    used[key] = true;
-    heats[key] = ['KSW2', u.comp, u.unit, day, Utilities.base64EncodeWebSafe(label, Utilities.Charset.UTF_8)].join(';');
-    list.push(key);
+  var meets = {};
+  comps.forEach(function (c, ci) {
+    var mine = units.filter(function (u) { return u.ci === ci; });
+    if (!mine.length) return;
+    var name = (c.name || swimT_('Αγώνας ') + c.code) + ' · ' + mine.length + (mine.length === 1 ? swimT_(' σειρά') : swimT_(' σειρές'));
+    var key = name;
+    for (var n = 2; meets[key]; n++) key = name + ' (' + n + ')';
+    meets[key] = swimHeatsLines_(mine, day, false);
   });
-  if (!units.length) {
-    var none = ('⚠ ' + swimT_('Καμία σειρά στα live για ') + day).replace(/\./g, '․');
-    heats[none] = 'UPDATE';
-    list.push(none);
-  }
-  heats[SWIM_HEATS_LIST_] = list;
+  if (!units.length) meets[swimHeatsNone_(day)] = swimHeatsLines_([], day, false);
 
   var out = {
     ok: true,
@@ -13156,10 +13162,46 @@ function swimHeats_(req) {
     date: day,
     count: units.length,
     competitions: comps.map(function (c) { return c.name || c.code; }),
-    heats: heats
+    heats: swimHeatsLines_(units, day, comps.length > 1),
+    meets: meets
   };
   try { cache.put(cacheKey, JSON.stringify(out), 300); } catch (e) { /* πολύ μεγάλη απάντηση: χωρίς cache */ }
   return out;
+}
+
+/**
+ * (2.29.2) Το λεξικό που διαβάζει η «Σειρά»: «list» = οι γραμμές με τη σειρά τους (πρώτη η «↻ Ενημέρωση λίστας» → UPDATE) και
+ * γραμμή → κωδικός της ετικέτας. withComp: το όνομα του αγώνα στη γραμμή και στον τίτλο (όταν η λίστα έχει πολλούς αγώνες).
+ */
+function swimHeatsLines_(units, day, withComp) {
+  var dict = {};
+  var list = [SWIM_HEATS_UPDATE_];
+  dict[SWIM_HEATS_UPDATE_] = 'UPDATE';
+  var used = {};
+  used[SWIM_HEATS_UPDATE_] = used[SWIM_HEATS_LIST_] = true;
+  units.forEach(function (u, i) {
+    var comp = withComp && u.compName ? u.compName : '';
+    var label = u.label + (comp ? ' · ' + comp : '');
+    var head = u.time || ('0' + (i + 1)).slice(-2);
+    var shown = [head, u.round, u.event, u.cat, comp].filter(function (x) { return x; }).join(' · ').replace(/\./g, SWIM_HEATS_DOT_);
+    var key = shown;
+    for (var n = 2; used[key]; n++) key = shown + ' (' + n + ')';
+    used[key] = true;
+    dict[key] = ['KSW2', u.comp, u.unit, day, Utilities.base64EncodeWebSafe(label, Utilities.Charset.UTF_8)].join(';');
+    list.push(key);
+  });
+  if (!units.length) {
+    var none = swimHeatsNone_(day);
+    dict[none] = 'UPDATE';
+    list.push(none);
+  }
+  dict[SWIM_HEATS_LIST_] = list;
+  return dict;
+}
+
+/** «⚠ Καμία σειρά στα live για 2026-12-25»: πατώντας την, η λίστα ξανάρχεται (UPDATE). */
+function swimHeatsNone_(day) {
+  return ('⚠ ' + swimT_('Καμία σειρά στα live για ') + day).replace(/\./g, SWIM_HEATS_DOT_);
 }
 
 /** Οι αγώνες κολύμβησης των live της ΚΟΕ που κρατούν την ημέρα (yyyy-MM-dd): [{ code, name }]. */
