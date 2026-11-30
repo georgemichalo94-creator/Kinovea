@@ -3268,6 +3268,7 @@ namespace Kinovea.ScreenManager
             { "η αντίδραση, {0} επίσημα περάσματα και ο τελικός χρόνος μπήκαν", "the reaction time, {0} official splits and the final time went" },
             { "{0} επίσημα περάσματα και ο τελικός χρόνος μπήκαν", "{0} official splits and the final time went" },
             { "Ο φάκελος δεν διαβάστηκε: ", "The folder could not be read: " },
+            { "Φορτώθηκε 1 ανάλυση για αυτό το βίντεο.", "1 analysis loaded for this video." },
         };
     }
 }

@@ -951,7 +951,7 @@ namespace Kinovea.ScreenManager
             SwimRace race = Race;
             string oldAthlete = race.Athlete, oldId = race.AthleteId, oldGender = race.AthleteGender, oldBorn = race.AthleteBirthYear,
                 oldCategory = race.AthleteCategory, oldClub = race.AthleteClub, oldDate = race.Date, oldRound = race.Round,
-                oldCompetition = race.Competition, oldLink = race.ResultsLink, oldLocation = race.Location;
+                oldCompetition = race.Competition, oldLink = race.ResultsLink, oldLocation = race.Location, oldHeatAthlete = race.HeatAthlete;
             int oldLane = race.Lane;
             List<SwimRelayLeg> oldLegs = race.CopyRelayLegs();
             Action detailsBack = () =>
@@ -969,6 +969,7 @@ namespace Kinovea.ScreenManager
                 race.Competition = oldCompetition;
                 race.ResultsLink = oldLink;
                 race.Location = oldLocation;
+                race.HeatAthlete = oldHeatAthlete;
             };
 
             // (2.15.0) The round, the gender and the competition of the title of the pasted results, now that its times are taken (the

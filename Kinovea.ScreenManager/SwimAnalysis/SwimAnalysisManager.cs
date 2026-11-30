@@ -3945,7 +3945,8 @@ namespace Kinovea.ScreenManager
                     {
                         if (unreadable != null)
                             SwimFiles.KeepUnreadable(unreadable, BackupFolder, BackupPrefix(path), BackupExtension);
-                        Status(string.Format(SwimLang.T("Φορτώθηκαν {0} αναλύσεις για αυτό το βίντεο."), file.Races.Count), false);
+                        Status(file.Races.Count == 1 ? SwimLang.T("Φορτώθηκε 1 ανάλυση για αυτό το βίντεο.")
+                            : string.Format(SwimLang.T("Φορτώθηκαν {0} αναλύσεις για αυτό το βίντεο."), file.Races.Count), false);
                         return file;
                     }
 

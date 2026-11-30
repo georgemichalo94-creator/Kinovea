@@ -445,5 +445,14 @@ Check ($w0 -eq 'ο επίσημος τελικός χρόνος μπήκε') ('t
 Check ($w1 -eq 'η αντίδραση, 1 επίσημο πέρασμα και ο τελικός χρόνος μπήκαν') ('one split with the reaction: ' + $w1)
 Check ($w3 -eq '3 επίσημα περάσματα και ο τελικός χρόνος μπήκαν') ('three splits: ' + $w3)
 
+# ---- 14. (2.43.1) The athlete the official times of the heat gave stays with the analysis (another lane, the video opened again).
+$race = [Activator]::CreateInstance($tRace)
+$tRace.GetField('HeatAthlete').SetValue($race, '990303|ΑΘΛΗΤΡΙΑ Δ')
+$json = [Newtonsoft.Json.JsonConvert]::SerializeObject($race)
+$back = [Newtonsoft.Json.JsonConvert]::DeserializeObject($json, $tRace)
+Check ([string]$tRace.GetField('HeatAthlete').GetValue($back) -eq '990303|ΑΘΛΗΤΡΙΑ Δ') 'the athlete the heat gave, saved and read again with the analysis'
+$none = [Activator]::CreateInstance($tRace)
+Check (-not ([Newtonsoft.Json.JsonConvert]::SerializeObject($none)).Contains('HeatAthlete')) 'a race without it: nothing written for it'
+
 if ($fails -gt 0) { Write-Output ('FAILED ' + $fails); exit 1 }
 Write-Output 'all phone heat checks passed'

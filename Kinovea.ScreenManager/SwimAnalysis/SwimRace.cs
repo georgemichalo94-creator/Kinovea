@@ -921,6 +921,14 @@ namespace Kinovea.ScreenManager
         public double? OfficialReaction;
 
         /// <summary>
+        /// (2.43.1) The athlete the official times of the heat of a video of the phone gave the race without a question (who he was:
+        /// SwimAnalysisManager.AthleteKey), kept with the analysis: while he is still the race's, another lane brings the swimmer of that
+        /// lane instead, also when the video is opened again. Null: none given (official times of the analyst stay his).
+        /// </summary>
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public string HeatAthlete;
+
+        /// <summary>
         /// (2.42.0) A relay: its four swimmers in the order they swim (from the official results or chosen by the analyst), each with
         /// his athlete of the registry when known, so that the analysis of his leg goes to his card in the KOE App. Empty: not known.
         /// </summary>

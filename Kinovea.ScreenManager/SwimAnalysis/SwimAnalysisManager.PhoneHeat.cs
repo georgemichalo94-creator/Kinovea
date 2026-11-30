@@ -26,9 +26,6 @@ namespace Kinovea.ScreenManager
         /// <summary>The lane whose swimmer was last looked for, by race (the same lane again: not looked for again).</summary>
         private readonly Dictionary<string, int> heatLaneAsked = new Dictionary<string, int>();
 
-        /// <summary>The athlete the official times of the heat gave to a race (by race): his, not the analyst's, until changed.</summary>
-        private readonly Dictionary<string, string> heatAthlete = new Dictionary<string, string>();
-
         private System.Windows.Forms.Timer heatLaneTimer;
 
         /// <summary>The heat of the phone of the video (null: none).</summary>
@@ -137,7 +134,8 @@ namespace Kinovea.ScreenManager
                 return false;
 
             // Official times the analyst put in himself (typed, pasted, another link): his; the button «🔗» looks for the lane's.
-            return Race.Official == null || heatAthlete.ContainsKey(Race.Id ?? "");
+            // (2.43.1) Those of the heat stay the program's with the analysis (SwimRace.HeatAthlete), the video opened again too.
+            return Race.Official == null || Race.HeatAthlete != null;
         }
 
         /// <summary>The swimmer of the lane of the race in the heat of the video, from the KOE live results (in the background).</summary>
@@ -157,9 +155,7 @@ namespace Kinovea.ScreenManager
             heatLaneAsked[Race.Id ?? ""] = Race.Lane;
 
             // The athlete the program gave for another lane goes; one of the analyst stays and is checked against the results.
-            string given;
-            bool ours = string.IsNullOrWhiteSpace(Race.Athlete) ||
-                (heatAthlete.TryGetValue(Race.Id ?? "", out given) && given == AthleteKey(Race));
+            bool ours = string.IsNullOrWhiteSpace(Race.Athlete) || Race.HeatAthlete == AthleteKey(Race);
             LinkOfficialResults(heat.Link, ours);
         }
 
@@ -172,8 +168,9 @@ namespace Kinovea.ScreenManager
             if (Race == null || e == null)
                 return;
 
-            heatAthlete[Race.Id ?? ""] = AthleteKey(Race);
+            Race.HeatAthlete = AthleteKey(Race);
             heatLaneAsked[Race.Id ?? ""] = Race.Lane;
+            MarkDirty();
 
             // The official times are the splits every 50 m and the final time (the splits only when the results have all of them).
             int splits = times != null && times.Count > 0 ? times.Count - 1 : 0;
