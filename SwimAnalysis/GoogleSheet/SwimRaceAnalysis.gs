@@ -107,9 +107,10 @@
  *      αγώνες οι σειρές όλων έβγαιναν μαζί· το heats τώρα κατά αγώνα.
  *      2.29.3: κάθε αγώνας του meets ως κείμενο JSON: το iPhone έδειχνε τα λεξικά των αγώνων με τα περιεχόμενά τους, όχι με τα
  *      ονόματά τους.
+ *      2.29.4: στο «Ποιος αγώνας;» το κομμάτι του ονόματος που ξεχωρίζει δύο αγώνες με την ίδια αρχή, και από κάτω «N σειρές · ώρες».
  */
 
-var SWIM_VERSION = '2.29.3';
+var SWIM_VERSION = '2.29.4';
 var SWIM_APP_ID = 'kinovea-swim';
 var SWIM_INDEX_SHEET = 'Αγώνες';
 var SWIM_SUMMARY_SHEET = 'Αναλύσεις Αγώνων';
@@ -13110,6 +13111,10 @@ var SWIM_EN_ = {
 // κείμενο), οπότε η τιμή κάθε αγώνα στο meets είναι τώρα το λεξικό του ως κείμενο JSON: η λίστα δείχνει τα ονόματα, η «Σειρές»
 // αποθηκεύει το κείμενο στο kinovea-seires.json και η «Σειρά» το διαβάζει όπως πριν («Λήψη λεξικού από είσοδο»). Καμία αλλαγή στις
 // συντομεύσεις.
+//
+// 2.29.4: ο τίτλος κόβεται μετά από ~22 χαρακτήρες, οπότε δύο αγώνες με την ίδια αρχή φαίνονταν ίδιοι: τώρα «αρχή … το κομμάτι που
+// τους ξεχωρίζει» (swimMeetTitles_), και το κείμενο κάθε αγώνα αρχίζει με «N σειρές · ώρες» (ένα κλειδί → INFO που η «Σειρά» δεν
+// δείχνει), που φαίνεται από κάτω αντί για «{"↻ Ενημέρωση λίστας":"UPDATE…».
 
 var SWIM_KOE_LIVE_ = 'https://live.koe.org.gr';
 var SWIM_HEATS_UPDATE_ = '↻ Ενημέρωση λίστας';
@@ -13126,7 +13131,7 @@ function swimHeats_(req) {
   var cache = CacheService.getScriptCache();
   // Νέο κλειδί σε κάθε αλλαγή της απάντησης (2.29.1: list, 2.29.2: meets, 2.29.3: οι αγώνες ως κείμενο), ώστε μια παλιά απάντηση
   // στο cache να μη δοθεί.
-  var cacheKey = 'swimHeats4|' + day + '|' + wanted;
+  var cacheKey = 'swimHeats5|' + day + '|' + wanted;
   var hit = cache.get(cacheKey);
   if (hit) {
     try { return JSON.parse(hit); } catch (e) { /* ξανά από τα live */ }
@@ -13153,16 +13158,25 @@ function swimHeats_(req) {
     return a.order - b.order;
   });
 
-  var meets = {};
+  // «Ποιος αγώνας;»: ο τίτλος είναι το όνομα του αγώνα (2.29.4: με το κομμάτι που τον ξεχωρίζει από έναν άλλο με την ίδια αρχή, γιατί
+  // το iPhone κόβει τους μεγάλους τίτλους) και από κάτω η αρχή του κειμένου της τιμής, «N σειρές · πρώτη–τελευταία ώρα».
+  var held = [];
   comps.forEach(function (c, ci) {
     var mine = units.filter(function (u) { return u.ci === ci; });
-    if (!mine.length) return;
-    var name = (c.name || swimT_('Αγώνας ') + c.code) + ' · ' + mine.length + (mine.length === 1 ? swimT_(' σειρά') : swimT_(' σειρές'));
-    var key = name;
-    for (var n = 2; meets[key]; n++) key = name + ' (' + n + ')';
-    meets[key] = JSON.stringify(swimHeatsLines_(mine, day, false));
+    if (mine.length) held.push({ name: String(c.name || swimT_('Αγώνας ') + c.code).trim(), units: mine });
   });
-  if (!units.length) meets[swimHeatsNone_(day)] = JSON.stringify(swimHeatsLines_([], day, false));
+  var titles = swimMeetTitles_(held.map(function (h) { return h.name; }));
+  var meets = {};
+  held.forEach(function (h, i) {
+    var key = titles[i];
+    for (var n = 2; meets[key]; n++) key = titles[i] + ' (' + n + ')';
+    var dict = {};
+    dict[swimMeetAbout_(h.units)] = 'INFO';
+    var lines = swimHeatsLines_(h.units, day, false);
+    Object.keys(lines).forEach(function (k) { dict[k] = lines[k]; });
+    meets[key] = JSON.stringify(dict);
+  });
+  if (!held.length) meets[swimHeatsNone_(day)] = JSON.stringify(swimHeatsLines_([], day, false));
 
   var out = {
     ok: true,
@@ -13205,6 +13219,39 @@ function swimHeatsLines_(units, day, withComp) {
   }
   dict[SWIM_HEATS_LIST_] = list;
   return dict;
+}
+
+/**
+ * (2.29.4) Οι τίτλοι του «Ποιος αγώνας;». Το iPhone κόβει τον τίτλο μετά από ~22 χαρακτήρες, οπότε δύο αγώνες με την ίδια αρχή στο
+ * όνομα (π.χ. «… Αγωνιστικά» και «… Προαγωνιστικά») φαίνονταν ίδιοι. Όταν ένας άλλος αγώνας της ημέρας έχει τους ίδιους πρώτους 12+
+ * χαρακτήρες: η αρχή του ονόματος (ολόκληρες λέξεις, ως 14 χαρακτήρες) + « … » + το όνομα από τη λέξη όπου τα δύο χωρίζουν.
+ */
+function swimMeetTitles_(names) {
+  return names.map(function (name, i) {
+    var shared = 0;
+    names.forEach(function (other, j) {
+      if (j === i) return;
+      var k = 0;
+      while (k < name.length && k < other.length && name.charAt(k) === other.charAt(k)) k++;
+      if (k > shared) shared = k;
+    });
+    if (shared < 12) return name;
+    var cut = name.lastIndexOf(' ', Math.min(shared, name.length - 1)) + 1;
+    var tail = name.slice(cut).trim();
+    var words = name.split(/\s+/);
+    var head = words[0];
+    for (var w = 1; w < words.length && (head + ' ' + words[w]).length <= 14; w++) head += ' ' + words[w];
+    if (!tail || cut <= head.length + 1) return name;
+    return head + ' … ' + tail;
+  });
+}
+
+/** (2.29.4) «41 σειρές · 09:00–13:10»: η αρχή του κειμένου ενός αγώνα, που το iPhone δείχνει κάτω από τον τίτλο του. */
+function swimMeetAbout_(units) {
+  var times = units.map(function (u) { return u.time; }).filter(function (t) { return t; }).sort();
+  var about = units.length + (units.length === 1 ? swimT_(' σειρά') : swimT_(' σειρές'));
+  if (times.length) about += ' · ' + (times[0] === times[times.length - 1] ? times[0] : times[0] + '–' + times[times.length - 1]);
+  return about;
 }
 
 /** «⚠ Καμία σειρά στα live για 2026-12-25»: πατώντας την, η λίστα ξανάρχεται (UPDATE). */

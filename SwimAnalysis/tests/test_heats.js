@@ -14,6 +14,8 @@
 // 2.29.3: «Ποιος αγώνας;» showed each meet by the contents of its dictionary (the iPhone shows the name only for a value of text),
 // so the value of each meet in meets is its dictionary as JSON text: the list shows the names, «Σειρές» saves the text, and «Σειρά»
 // reads it as before (Get Dictionary from Input).
+// 2.29.4: the iPhone cuts a long title, so two meets with the same start looked the same: the title keeps the start and the part that
+// tells them apart; the text of each meet starts with «N σειρές · times» (a key → INFO that «Σειρά» does not show), shown under it.
 const assert = require('assert');
 const { makeContext } = require('./mock_gas');
 
@@ -93,12 +95,23 @@ function seires(out, meet) {
   return kept;
 }
 
+// What the iPhone shows under the title of a meet (2.29.4): the start of its text, the first key, «N σειρές · times» → INFO, which is
+// not a line of the list.
+function about(out, meet) {
+  const first = Object.keys(JSON.parse(out.meets[meet]))[0];
+  assert.ok(out.meets[meet].startsWith('{' + JSON.stringify(first) + ':"INFO"'), 'the text starts with what is shown: ' + out.meets[meet].slice(0, 60));
+  assert.ok(JSON.parse(out.meets[meet]).list.indexOf(first) < 0, 'not a line of the list');
+  assert.ok(first.indexOf('.') < 0, 'no full stop');
+  return first;
+}
+const noAbout = kept => { const o = Object.assign({}, kept); delete o[Object.keys(kept)[0]]; return o; };
+
 // ---- The heats of the day, in the order of their time.
 {
   const { call, asked } = setup();
   const out = call({ action: 'heats', date: '2026-12-18' });
   assert.strictEqual(out.ok, true, JSON.stringify(out));
-  assert.strictEqual(out.version, '2.29.3');
+  assert.strictEqual(out.version, '2.29.4');
   assert.strictEqual(out.date, '2026-12-18');
   assert.strictEqual(out.count, 5, 'the heats of the day (not the warm up, not the heat of the next day): ' + out.count);
   assert.deepStrictEqual(out.competitions, ['Δοκιμαστικός αγώνας'], 'the swimming meet of the day only');
@@ -126,8 +139,9 @@ function seires(out, meet) {
   });
 
   // One meet on the day: «Ποιος αγώνας;» has one line, and its dictionary is the list of the day.
-  assert.deepStrictEqual(Object.keys(out.meets), ['Δοκιμαστικός αγώνας · 5 σειρές']);
-  assert.deepStrictEqual(seires(out, 'Δοκιμαστικός αγώνας · 5 σειρές'), out.heats, 'one meet: the same lines and codes as heats');
+  assert.deepStrictEqual(Object.keys(out.meets), ['Δοκιμαστικός αγώνας']);
+  assert.strictEqual(about(out, 'Δοκιμαστικός αγώνας'), '5 σειρές · 18:44–19:30', 'under the title: the heats and their times');
+  assert.deepStrictEqual(noAbout(seires(out, 'Δοκιμαστικός αγώνας')), out.heats, 'one meet: the same lines and codes as heats');
 
   // The shortcut: the line pressed gives the label of the QR; the first line brings the list again.
   assert.strictEqual(shortcut(out.heats, list[3]), final + ';2026-12-18T18:47:12+02:00');
@@ -161,8 +175,10 @@ function seires(out, meet) {
     heats: { '↻ Ενημέρωση λίστας': 'UPDATE', list: ['↻ Ενημέρωση λίστας'] } });
   G._cache.store['swimHeats3|2026-12-18|'] = JSON.stringify({ ok: true, version: '2.29.2', date: '2026-12-18', count: 0, competitions: [],
     heats: { '↻ Ενημέρωση λίστας': 'UPDATE', list: ['↻ Ενημέρωση λίστας'] }, meets: { 'Αγώνας · 0 σειρές': { list: [] } } });
+  G._cache.store['swimHeats4|2026-12-18|'] = JSON.stringify({ ok: true, version: '2.29.3', date: '2026-12-18', count: 0, competitions: [],
+    heats: { '↻ Ενημέρωση λίστας': 'UPDATE', list: ['↻ Ενημέρωση λίστας'] }, meets: { 'Αγώνας · 0 σειρές': '{"list":[]}' } });
   const out = call({ action: 'heats', date: '2026-12-18' });
-  assert.strictEqual(out.version, '2.29.3');
+  assert.strictEqual(out.version, '2.29.4');
   assert.ok(out.meets, 'meets');
   assert.strictEqual(out.heats.list.length, 6, 'the heats of the live results: ' + out.heats.list.length);
   assert.ok(asked.length >= 3, 'the live results asked: ' + asked.length);
@@ -203,24 +219,54 @@ function seires(out, meet) {
   assert.strictEqual(v.label, '100 Πρόσθιο Ανδρών · U.16 · Σειρά 1 · Κύπελλο Ν.Ο. Δοκιμής', 'the title in the code keeps its full stops: ' + v.label);
 
   // «Σειρές» asks «Ποιος αγώνας;»: one line per meet with its heats, and «Σειρά» shows only the heats of the meet kept.
-  assert.deepStrictEqual(Object.keys(out.meets).sort(), ['Δοκιμαστικός αγώνας · 5 σειρές', 'Κύπελλο Ν.Ο. Δοκιμής · 1 σειρά',
-    'Πρωινός αγώνας · 2 σειρές'].sort());
-  const cup = seires(out, 'Κύπελλο Ν.Ο. Δοκιμής · 1 σειρά');
+  assert.deepStrictEqual(Object.keys(out.meets).sort(), ['Δοκιμαστικός αγώνας', 'Κύπελλο Ν.Ο. Δοκιμής', 'Πρωινός αγώνας'].sort(),
+    'names without a common start stay as they are');
+  assert.strictEqual(about(out, 'Κύπελλο Ν.Ο. Δοκιμής'), '1 σειρά · 18:48');
+  assert.strictEqual(about(out, 'Πρωινός αγώνας'), '2 σειρές · 07:30', 'one time when all are at the same time');
+  const cup = seires(out, 'Κύπελλο Ν.Ο. Δοκιμής');
   assert.deepStrictEqual(cup.list, ['↻ Ενημέρωση λίστας', '18:48 · Σειρά 1 · 100 Πρόσθιο Ανδρών · U\u202416'], 'without the name of the meet');
   const c = fromLabel(shortcut(cup, cup.list[1]));
   assert.deepStrictEqual(c.p.slice(0, 4), ['KSW2', '9004', U(7), '2026-12-18'], 'the same heat');
   assert.strictEqual(c.label, '100 Πρόσθιο Ανδρών · U.16 · Σειρά 1', 'the title without the name of the meet: ' + c.label);
   assert.strictEqual(shortcut(cup, cup.list[0]), 'UPDATE');
-  const test = seires(out, 'Δοκιμαστικός αγώνας · 5 σειρές');
+  const test = seires(out, 'Δοκιμαστικός αγώνας');
   assert.deepStrictEqual(test.list, ['↻ Ενημέρωση λίστας', '01 · Τελικός Α · 400 Μικτή Ανδρών', '18:44 · Τελικός Β · 200 Ελεύθερο Γυναικών',
     '18:48 · Τελικός Α · 200 Ελεύθερο Γυναικών', '18:58 · Σειρά 2 · 50 Ύπτιο Γυναικών', '19:30 · Σειρά 3 · 4x100 Μικτή Α+Γ · Juniors']);
   test.list.slice(1).forEach(k => {
     assert.ok(/^KSW2;9001;/.test(test[k]), 'a heat of the meet: ' + k);
     assert.deepStrictEqual(fromLabel(test[k]).label.split(' · ').sort(), k.split(' · ').slice(1).sort(), 'the title of the line: ' + k);
   });
-  const morningKept = seires(out, 'Πρωινός αγώνας · 2 σειρές');
+  const morningKept = seires(out, 'Πρωινός αγώνας');
   assert.deepStrictEqual(morningKept.list, ['↻ Ενημέρωση λίστας', '07:30 · Σειρά 2 · 50 Πεταλούδα Γυναικών', '07:30 · Σειρά 1 · 50 Πεταλούδα Γυναικών'],
     'the same time: the order of the program (not the heat of the day before)');
+}
+
+// ---- Two meets with the same start in their names (the iPhone cuts the title): the start and the part that tells them apart.
+{
+  const orgs = { Organizations: [
+    { SportCode: 1, CompetitionCode: 9101, Description: 'Κύπελλο Δοκιμής Νέων Αγωνιστικά', DateOfStart: '2026-12-18T00:00:00', DateOfEnd: '2026-12-18T00:00:00' },
+    { SportCode: 1, CompetitionCode: 9102, Description: 'Κύπελλο Δοκιμής Νέων Προαγωνιστικά', DateOfStart: '2026-12-18T00:00:00', DateOfEnd: '2026-12-18T00:00:00' }] };
+  const one = n => ({ Schedules: [{ Schedules: { Schedule: { UnitCode: U(20 + n), Event_Description_ENG: '50m FREESTYLE', GenderCode_ENG: 'W',
+    PhaseType_ENG: 'HEATS', PhaseDescription_ENG: 'HEATS', UnitNum: n, StartDate: '2026-12-18T09:00:00' } } }] });
+  const { G, call } = setup(orgs, comp => one(comp === '9101' ? 1 : 2));
+  const out = call({ action: 'heats', date: '2026-12-18' });
+  assert.deepStrictEqual(Object.keys(out.meets).sort(), ['Κύπελλο … Αγωνιστικά', 'Κύπελλο … Προαγωνιστικά'], Object.keys(out.meets).join(' | '));
+  assert.ok(Object.keys(out.meets).every(k => k.length <= 24), 'short enough for the title of the iPhone');
+  assert.deepStrictEqual(seires(out, 'Κύπελλο … Προαγωνιστικά').list, ['↻ Ενημέρωση λίστας', '09:00 · Σειρά 2 · 50 Ελεύθερο Γυναικών']);
+  assert.strictEqual(fromLabel(seires(out, 'Κύπελλο … Αγωνιστικά')['09:00 · Σειρά 1 · 50 Ελεύθερο Γυναικών']).p[1], '9101', 'the heat of that meet');
+
+  // The rule alone: no common start of 12 letters → the name; the part from the word where the names part; the same names; a name
+  // that is the start of another; a start that already holds the part.
+  const t = names => G.swimMeetTitles_(names);
+  assert.deepStrictEqual(t(['Χειμερινό Πρωτάθλημα', 'Κύπελλο Νέων']), ['Χειμερινό Πρωτάθλημα', 'Κύπελλο Νέων']);
+  assert.deepStrictEqual(t(['6ο ΚΥΠΕΛΛΟ ΚΟΛΥΜΒΗΣΗΣ ΔΟΚΙΜΗΣ ΑΓΩΝΙΣΤΙΚΑ', '6ο ΚΥΠΕΛΛΟ ΚΟΛΥΜΒΗΣΗΣ ΔΟΚΙΜΗΣ ΠΡΟΑΓΩΝΙΣΤΙΚΑ', 'ΑΛΛΟΣ ΑΓΩΝΑΣ']),
+    ['6ο ΚΥΠΕΛΛΟ … ΑΓΩΝΙΣΤΙΚΑ', '6ο ΚΥΠΕΛΛΟ … ΠΡΟΑΓΩΝΙΣΤΙΚΑ', 'ΑΛΛΟΣ ΑΓΩΝΑΣ']);
+  assert.deepStrictEqual(t(['ΔΟΚΙΜΑΣΤΙΚΟ ΚΥΠΕΛΛΟ ΝΕΩΝ Α', 'ΔΟΚΙΜΑΣΤΙΚΟ ΚΥΠΕΛΛΟ ΝΕΩΝ Β']), ['ΔΟΚΙΜΑΣΤΙΚΟ … Α', 'ΔΟΚΙΜΑΣΤΙΚΟ … Β']);
+  assert.deepStrictEqual(t(['ΔΙΑΣΥΛΛΟΓΙΚΗ ΗΜΕΡΙΔΑ ΔΟΚΙΜΗΣ', 'ΔΙΑΣΥΛΛΟΓΙΚΗ ΠΕΡΙΦΕΡΕΙΑΚΗ ΔΟΚΙΜΗΣ']), ['ΔΙΑΣΥΛΛΟΓΙΚΗ ΗΜΕΡΙΔΑ ΔΟΚΙΜΗΣ',
+    'ΔΙΑΣΥΛΛΟΓΙΚΗ ΠΕΡΙΦΕΡΕΙΑΚΗ ΔΟΚΙΜΗΣ'], 'the start already shows the part that tells them apart');
+  assert.deepStrictEqual(t(['ΚΥΠΕΛΛΟ ΔΟΚΙΜΗΣ ΝΕΩΝ', 'ΚΥΠΕΛΛΟ ΔΟΚΙΜΗΣ ΝΕΩΝ']), ['ΚΥΠΕΛΛΟ … ΝΕΩΝ', 'ΚΥΠΕΛΛΟ … ΝΕΩΝ'], 'the same names (told apart below)');
+  assert.deepStrictEqual(t(['ΚΥΠΕΛΛΟ ΔΟΚΙΜΗΣ ΝΕΩΝ', 'ΚΥΠΕΛΛΟ ΔΟΚΙΜΗΣ ΝΕΩΝ ΚΑΙ ΠΑΙΔΩΝ']), ['ΚΥΠΕΛΛΟ … ΝΕΩΝ', 'ΚΥΠΕΛΛΟ … ΚΑΙ ΠΑΙΔΩΝ']);
+  assert.deepStrictEqual(t(['Ένας']), ['Ένας']);
 }
 
 // ---- A meet given by its code (the program of that meet only).
