@@ -164,13 +164,13 @@ namespace Kinovea.ScreenManager
             grid.RowTemplate.Height = 30;
             grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
             grid.ColumnHeadersHeight = 30;
-            grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "", FillWeight = 4, MinimumWidth = 34, FlatStyle = FlatStyle.Flat });
+            grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "", FillWeight = 4, MinimumWidth = 34, FlatStyle = FlatStyle.Standard });
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = SwimLang.T("Λήψη"), FillWeight = 8, MinimumWidth = 60, ReadOnly = true });
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = SwimLang.T("Διάρκεια"), FillWeight = 8, MinimumWidth = 64, ReadOnly = true });
-            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = SwimLang.T("Ετικέτα"), FillWeight = 15, MinimumWidth = 100, ReadOnly = true });
-            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = SwimLang.T("Σειρά"), FillWeight = 30, MinimumWidth = 200 });
-            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = SwimLang.T("Επίσημα"), FillWeight = 11, MinimumWidth = 90, ReadOnly = true });
-            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = SwimLang.T("Νέο όνομα"), FillWeight = 30, MinimumWidth = 180, ReadOnly = true });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = SwimLang.T("Ετικέτα"), FillWeight = 13, MinimumWidth = 100, ReadOnly = true });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = SwimLang.T("Σειρά"), FillWeight = 28, MinimumWidth = 200 });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = SwimLang.T("Επίσημα"), FillWeight = 10, MinimumWidth = 84, ReadOnly = true });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = SwimLang.T("Νέο όνομα"), FillWeight = 35, MinimumWidth = 180, ReadOnly = true });
             foreach (DataGridViewColumn c in grid.Columns)
                 c.SortMode = DataGridViewColumnSortMode.NotSortable;
             grid.CurrentCellDirtyStateChanged += (s, e) =>
@@ -786,6 +786,9 @@ namespace Kinovea.ScreenManager
             }
 
             filling = false;
+
+            // Nothing chosen at first (a row lit looked chosen to be imported).
+            grid.ClearSelection();
             RefreshNames();
         }
 

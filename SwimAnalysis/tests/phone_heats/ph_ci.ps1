@@ -346,6 +346,8 @@ public static class FakeKoeLive
     [IO.File]::WriteAllBytes((Join-Path $folder $c[0]), (Movie $t.ToUniversalTime() $c[4] $t.ToString('yyyy-MM-ddTHH:mm:sszzz', $inv).Replace('+02:00', '+0200')))
   }
   $fetchField.SetValue($null, [Delegate]::CreateDelegate($fetchField.FieldType, [FakeKoeLive].GetMethod('Fetch')))
+  # Drawn as in Kinovea (Program.cs: EnableVisualStyles), the check boxes of the list included.
+  [System.Windows.Forms.Application]::EnableVisualStyles()
   try {
     $tSettings = T 'SwimSettings'
     $settings = [Activator]::CreateInstance($tSettings)
@@ -375,6 +377,7 @@ public static class FakeKoeLive
       Check ($button.Text -eq 'Εισαγωγή 3 βίντεο' -and $button.Enabled) ('the button: ' + $button.Text)
       $tbMeet = $tForm.GetField('tbMeet', $all).GetValue($form)
       Check ($tbMeet.Text -eq 'live.koe.org.gr · ΦΑΝΤΑΣΤΙΚΟ ΠΡΩΤΑΘΛΗΜΑ') ('the competition: ' + $tbMeet.Text)
+      Check ($grid.SelectedRows.Count -eq 0 -and $grid.SelectedCells.Count -eq 0) ('no row lit at first (' + $grid.SelectedRows.Count + ' rows, ' + $grid.SelectedCells.Count + ' cells)')
       if ($out) {
         try {
           $bmp = New-Object System.Drawing.Bitmap($form.Width, $form.Height)
