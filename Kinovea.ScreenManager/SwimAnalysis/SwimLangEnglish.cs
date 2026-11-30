@@ -3254,6 +3254,20 @@ namespace Kinovea.ScreenManager
             { "Κράτησαν το όνομά τους (ανοιχτά σε κάποιο πρόγραμμα): ", "Kept their name (open in a program): " },
             { "Δεν έγιναν: ", "Not done: " },
             { "Βίντεο από τους υποφακέλους: ", "Videos from the subfolders: " },
+            { "1 ετικέτα QR", "1 QR label" },
+            { "Τα επίσημα αποτελέσματα της σειράς είναι έτοιμα.", "The official results of the heat are ready." },
+            { "Τα επίσημα αποτελέσματα της σειράς δεν βγήκαν ακόμα.", "The official results of the heat are not out yet." },
+            { "Έτοιμο 1 βίντεο με τη σειρά του", "1 video ready with its heat" },
+            { " (με νέο όνομα)", " (renamed)" },
+            { ", 1 ετικέτα στον υποφάκελο «ετικέτες»", ", 1 label in the subfolder «ετικέτες»" },
+            { "✓ {0} (διάδρομος {1}): {2} στην ανάλυση. «Αναίρεση» (Ctrl+Z): πίσω.", "✓ {0} (lane {1}): {2} into the analysis. \"Undo\" (Ctrl+Z): back." },
+            { "η αντίδραση και ο επίσημος τελικός χρόνος μπήκαν", "the reaction time and the official final time went" },
+            { "ο επίσημος τελικός χρόνος μπήκε", "the official final time went" },
+            { "η αντίδραση, 1 επίσημο πέρασμα και ο τελικός χρόνος μπήκαν", "the reaction time, 1 official split and the final time went" },
+            { "1 επίσημο πέρασμα και ο τελικός χρόνος μπήκαν", "1 official split and the final time went" },
+            { "η αντίδραση, {0} επίσημα περάσματα και ο τελικός χρόνος μπήκαν", "the reaction time, {0} official splits and the final time went" },
+            { "{0} επίσημα περάσματα και ο τελικός χρόνος μπήκαν", "{0} official splits and the final time went" },
+            { "Ο φάκελος δεν διαβάστηκε: ", "The folder could not be read: " },
         };
     }
 }

@@ -175,12 +175,11 @@ namespace Kinovea.ScreenManager
             heatAthlete[Race.Id ?? ""] = AthleteKey(Race);
             heatLaneAsked[Race.Id ?? ""] = Race.Lane;
 
-            int count = times != null ? times.Count : 0;
-            string what = e.Reaction.HasValue
-                ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("η αντίδραση και {0} επίσημα περάσματα"), count)
-                : string.Format(CultureInfo.InvariantCulture, SwimLang.T("{0} επίσημα περάσματα"), count);
+            // The official times are the splits every 50 m and the final time (the splits only when the results have all of them).
+            int splits = times != null && times.Count > 0 ? times.Count - 1 : 0;
+            string what = OfficialWhat(splits, e.Reaction.HasValue);
             string who = !string.IsNullOrWhiteSpace(Race.Athlete) ? Race.Athlete.Trim() : (e.Name.Length > 0 ? e.Name : e.NameLatin);
-            string text = string.Format(CultureInfo.InvariantCulture, SwimLang.T("✓ {0} (διάδρομος {1}): {2} μπήκαν στην ανάλυση. «Αναίρεση» (Ctrl+Z): πίσω."),
+            string text = string.Format(CultureInfo.InvariantCulture, SwimLang.T("✓ {0} (διάδρομος {1}): {2} στην ανάλυση. «Αναίρεση» (Ctrl+Z): πίσω."),
                 who, e.Lane > 0 ? e.Lane : Race.Lane, what);
 
             // A warning of the times themselves stays with it (official times that do not fit the race).
@@ -188,6 +187,21 @@ namespace Kinovea.ScreenManager
                 Status(text + " " + LastStatus, true);
             else
                 Status(text, false);
+        }
+
+        /// <summary>
+        /// What of the official times went in, with its verb: «ο επίσημος τελικός χρόνος μπήκε», «2 επίσημα περάσματα και ο τελικός χρόνος
+        /// μπήκαν», with the reaction before them.
+        /// </summary>
+        internal static string OfficialWhat(int splits, bool reaction)
+        {
+            if (splits <= 0)
+                return reaction ? SwimLang.T("η αντίδραση και ο επίσημος τελικός χρόνος μπήκαν") : SwimLang.T("ο επίσημος τελικός χρόνος μπήκε");
+            if (splits == 1)
+                return reaction ? SwimLang.T("η αντίδραση, 1 επίσημο πέρασμα και ο τελικός χρόνος μπήκαν") : SwimLang.T("1 επίσημο πέρασμα και ο τελικός χρόνος μπήκαν");
+            return string.Format(CultureInfo.InvariantCulture, reaction
+                ? SwimLang.T("η αντίδραση, {0} επίσημα περάσματα και ο τελικός χρόνος μπήκαν")
+                : SwimLang.T("{0} επίσημα περάσματα και ο τελικός χρόνος μπήκαν"), splits);
         }
 
         /// <summary>Who the race's athlete is, to see whether he changed.</summary>

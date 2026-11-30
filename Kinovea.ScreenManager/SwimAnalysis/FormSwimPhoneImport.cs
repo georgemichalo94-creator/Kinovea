@@ -967,7 +967,8 @@ namespace Kinovea.ScreenManager
             if (!busy)
             {
                 chips.Controls.Add(Chip(string.Format(CultureInfo.InvariantCulture, SwimLang.T("{0} βίντεο"), rows.Count), SwimTheme.Raised, SwimTheme.Text));
-                chips.Controls.Add(Chip(string.Format(CultureInfo.InvariantCulture, SwimLang.T("{0} ετικέτες QR"), labels.Count), SwimTheme.Raised, SwimTheme.Text));
+                chips.Controls.Add(Chip(labels.Count == 1 ? SwimLang.T("1 ετικέτα QR") : string.Format(CultureInfo.InvariantCulture, SwimLang.T("{0} ετικέτες QR"), labels.Count),
+                    SwimTheme.Raised, SwimTheme.Text));
                 if (withLabel > 0)
                     chips.Controls.Add(Chip(string.Format(CultureInfo.InvariantCulture, SwimLang.T("{0} με ετικέτα"), withLabel), Color.FromArgb(6, 38, 31), SwimTheme.Green));
                 if (check > 0)
@@ -995,7 +996,11 @@ namespace Kinovea.ScreenManager
                     : SwimLang.T("Δεν βρέθηκαν ετικέτες QR: πέρασε και τις φωτογραφίες του κινητού στον ίδιο φάκελο."));
 
             List<Row> withHeat = rows.Where(r => r.Heat != null && r.Video.Existing == null).ToList();
-            if (online == true && cbOfficial.Checked && withHeat.Count > 0)
+            if (online == true && cbOfficial.Checked && withHeat.Count == 1)
+                parts.Add(withHeat[0].Results == true
+                    ? SwimLang.T("Τα επίσημα αποτελέσματα της σειράς είναι έτοιμα.")
+                    : SwimLang.T("Τα επίσημα αποτελέσματα της σειράς δεν βγήκαν ακόμα."));
+            else if (online == true && cbOfficial.Checked && withHeat.Count > 1)
                 parts.Add(string.Format(CultureInfo.InvariantCulture, SwimLang.T("Επίσημα αποτελέσματα έτοιμα για {0} από {1} σειρές."),
                     withHeat.Count(r => r.Results == true), withHeat.Count));
             else if (online == false)
@@ -1093,9 +1098,11 @@ namespace Kinovea.ScreenManager
                 }
             }
 
-            string message = string.Format(CultureInfo.InvariantCulture, SwimLang.T("Έτοιμα {0} βίντεο με τη σειρά τους"), done) +
-                (renamed > 0 ? string.Format(CultureInfo.InvariantCulture, SwimLang.T(" ({0} με νέο όνομα)"), renamed) : "") +
-                (moved > 0 ? string.Format(CultureInfo.InvariantCulture, SwimLang.T(", {0} ετικέτες στον υποφάκελο «ετικέτες»"), moved) : "") + ".\n\n" +
+            string message = (done == 1 ? SwimLang.T("Έτοιμο 1 βίντεο με τη σειρά του") : string.Format(CultureInfo.InvariantCulture, SwimLang.T("Έτοιμα {0} βίντεο με τη σειρά τους"), done)) +
+                (renamed > 0 && renamed == done && done == 1 ? SwimLang.T(" (με νέο όνομα)") : "") +
+                (renamed > 0 && !(renamed == done && done == 1) ? string.Format(CultureInfo.InvariantCulture, SwimLang.T(" ({0} με νέο όνομα)"), renamed) : "") +
+                (moved == 1 ? SwimLang.T(", 1 ετικέτα στον υποφάκελο «ετικέτες»") : "") +
+                (moved > 1 ? string.Format(CultureInfo.InvariantCulture, SwimLang.T(", {0} ετικέτες στον υποφάκελο «ετικέτες»"), moved) : "") + ".\n\n" +
                 SwimLang.T("Άνοιξε ένα βίντεο και γράψε τον διάδρομο του αθλητή στα «Στοιχεία και αποτελέσματα»: τα επίσημα περάσματα μπαίνουν μόνα τους.");
             if (kept.Count > 0)
                 message += "\n\n" + SwimLang.T("Κράτησαν το όνομά τους (ανοιχτά σε κάποιο πρόγραμμα): ") + string.Join(", ", kept.ToArray());

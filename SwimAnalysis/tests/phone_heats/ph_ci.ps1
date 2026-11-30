@@ -430,9 +430,20 @@ $map = $a.GetType('Kinovea.ScreenManager.SwimLangEnglish', $true).GetField('Map'
 $keys = @('📱 Βίντεο κινητού με σειρές…', 'Εισαγωγή σειρών από κινητό', '✓ {0} (διάδρομος {1}): {2} μπήκαν στην ανάλυση. «Αναίρεση» (Ctrl+Z): πίσω.',
   'με τη σειρά του κινητού και τον διάδρομο', 'Χωρίς σειρά: θα βρεθεί από τον αθλητή', 'Εισαγωγή {0} βίντεο', 'Επίσημα αποτελέσματα έτοιμα για {0} από {1} σειρές.',
   'τα αποτελέσματα της σειράς δεν βγήκαν ακόμα στα live της ΚΟΕ (ή δεν διαβάστηκαν): όταν βγουν, πάτα «🔗 Επίσημα αποτελέσματα» ή γράψε ξανά τον διάδρομο',
-  'Βίντεο από τους υποφακέλους: ')
+  'Βίντεο από τους υποφακέλους: ', '1 ετικέτα QR', 'Τα επίσημα αποτελέσματα της σειράς είναι έτοιμα.', 'Έτοιμο 1 βίντεο με τη σειρά του',
+  '✓ {0} (διάδρομος {1}): {2} στην ανάλυση. «Αναίρεση» (Ctrl+Z): πίσω.', 'ο επίσημος τελικός χρόνος μπήκε', '{0} επίσημα περάσματα και ο τελικός χρόνος μπήκαν',
+  'Ο φάκελος δεν διαβάστηκε: ')
 $missing = @($keys | Where-Object { -not $map.ContainsKey($_) })
 Check ($missing.Count -eq 0) ('the English of the new texts (' + $missing.Count + ' missing)')
+
+# ---- 13. What of the official times went in: the final time alone (results without all the splits), one split, several.
+$what = (T 'SwimAnalysisManager').GetMethod('OfficialWhat', $static)
+$w0 = [string]$what.Invoke($null, [object[]]@([int]0, $false))
+$w1 = [string]$what.Invoke($null, [object[]]@([int]1, $true))
+$w3 = [string]$what.Invoke($null, [object[]]@([int]3, $false))
+Check ($w0 -eq 'ο επίσημος τελικός χρόνος μπήκε') ('the final time alone: ' + $w0)
+Check ($w1 -eq 'η αντίδραση, 1 επίσημο πέρασμα και ο τελικός χρόνος μπήκαν') ('one split with the reaction: ' + $w1)
+Check ($w3 -eq '3 επίσημα περάσματα και ο τελικός χρόνος μπήκαν') ('three splits: ' + $w3)
 
 if ($fails -gt 0) { Write-Output ('FAILED ' + $fails); exit 1 }
 Write-Output 'all phone heat checks passed'
