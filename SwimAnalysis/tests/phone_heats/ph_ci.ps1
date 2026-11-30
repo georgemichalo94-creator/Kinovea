@@ -333,6 +333,20 @@ public static class FakeKoeLive
     $fetchField.SetValue($null, $realFetch)
   }
 
+  # ---- 10b. The folder of the phone copied as it is (DCIM\202612__): its videos and labels a level down; a folder with videos: not deeper.
+  $dcim = Join-Path $tmp 'DCIM'
+  $month = Join-Path $dcim '202612__'
+  New-Item -ItemType Directory -Path (Join-Path $month 'ετικέτες') | Out-Null
+  Copy-Item (Join-Path $here 'label_big.png') (Join-Path $month 'IMG_0300.PNG')
+  Copy-Item (Join-Path $here 'label_small.png') (Join-Path (Join-Path $month 'ετικέτες') 'IMG_0299.PNG')
+  Copy-Item (Join-Path $here 'fict_phone.mov') (Join-Path $month 'IMG_0301.MOV')
+  $filesOf = (T 'FormSwimPhoneImport').GetMethod('Files', $static)
+  $found = @($filesOf.Invoke($null, [object[]]@([string]$dcim)) | ForEach-Object { [IO.Path]::GetFileName([string]$_) })
+  Check ($found.Count -eq 3 -and $found -contains 'IMG_0300.PNG' -and $found -contains 'IMG_0299.PNG' -and $found -contains 'IMG_0301.MOV') ('a folder without videos: its folders a level down (' + ($found -join ', ') + ')')
+  Copy-Item (Join-Path $here 'fict_phone.mov') (Join-Path $dcim 'IMG_0302.MOV')
+  $found = @($filesOf.Invoke($null, [object[]]@([string]$dcim)) | ForEach-Object { [IO.Path]::GetFileName([string]$_) })
+  Check ($found.Count -eq 1 -and $found[0] -eq 'IMG_0302.MOV') ('a folder with videos: not deeper (' + ($found -join ', ') + ')')
+
   # ---- 11. The window on a fictional folder of the phone (the program of the fictional live results again).
   $folder = Join-Path $tmp 'phone'
   New-Item -ItemType Directory -Path $folder | Out-Null
@@ -410,7 +424,8 @@ public static class FakeKoeLive
 $map = $a.GetType('Kinovea.ScreenManager.SwimLangEnglish', $true).GetField('Map', $static).GetValue($null)
 $keys = @('📱 Βίντεο κινητού με σειρές…', 'Εισαγωγή σειρών από κινητό', '✓ {0} (διάδρομος {1}): {2} μπήκαν στην ανάλυση. «Αναίρεση» (Ctrl+Z): πίσω.',
   'με τη σειρά του κινητού και τον διάδρομο', 'Χωρίς σειρά: θα βρεθεί από τον αθλητή', 'Εισαγωγή {0} βίντεο', 'Επίσημα αποτελέσματα έτοιμα για {0} από {1} σειρές.',
-  'τα αποτελέσματα της σειράς δεν βγήκαν ακόμα στα live της ΚΟΕ (ή δεν διαβάστηκαν): όταν βγουν, πάτα «🔗 Επίσημα αποτελέσματα» ή γράψε ξανά τον διάδρομο')
+  'τα αποτελέσματα της σειράς δεν βγήκαν ακόμα στα live της ΚΟΕ (ή δεν διαβάστηκαν): όταν βγουν, πάτα «🔗 Επίσημα αποτελέσματα» ή γράψε ξανά τον διάδρομο',
+  'Βίντεο από τους υποφακέλους: ')
 $missing = @($keys | Where-Object { -not $map.ContainsKey($_) })
 Check ($missing.Count -eq 0) ('the English of the new texts (' + $missing.Count + ' missing)')
 

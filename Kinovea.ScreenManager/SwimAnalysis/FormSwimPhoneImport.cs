@@ -382,23 +382,67 @@ namespace Kinovea.ScreenManager
             });
         }
 
-        /// <summary>The files of the folder and of its labels' folder (not deeper).</summary>
-        private static IEnumerable<string> Files(string path)
+        /// <summary>
+        /// The files of the folder and of its labels' folder; a folder without videos (the DCIM of the iPhone copied as it is, the folders
+        /// of the months of an import): those of its folders a level down, each with its labels' folder (not deeper).
+        /// </summary>
+        private static List<string> Files(string path)
         {
             List<string> files = new List<string>();
+            AddFiles(files, path);
+            if (files.Any(IsVideo))
+                return files;
+
+            string[] subs;
             try
             {
-                files.AddRange(Directory.GetFiles(path));
-                string sub = Path.Combine(path, SwimPhoneHeats.LabelsFolder);
-                if (Directory.Exists(sub))
-                    files.AddRange(Directory.GetFiles(sub));
+                subs = Directory.GetDirectories(path);
             }
             catch (Exception)
             {
-                // A folder gone or not allowed: nothing.
+                return files;
+            }
+
+            foreach (string sub in subs.OrderBy(s => s, StringComparer.OrdinalIgnoreCase))
+            {
+                if (!string.Equals(Path.GetFileName(sub), SwimPhoneHeats.LabelsFolder, StringComparison.OrdinalIgnoreCase))
+                    AddFiles(files, sub);
             }
 
             return files;
+        }
+
+        /// <summary>The files of a folder and of its labels' folder.</summary>
+        private static void AddFiles(List<string> files, string path)
+        {
+            try
+            {
+                files.AddRange(Directory.GetFiles(path));
+                string labels = Path.Combine(path, SwimPhoneHeats.LabelsFolder);
+                if (Directory.Exists(labels))
+                    files.AddRange(Directory.GetFiles(labels));
+            }
+            catch (Exception)
+            {
+                // A folder gone or not allowed: nothing from it.
+            }
+        }
+
+        private static bool IsVideo(string file)
+        {
+            return SwimPhoneHeats.VideoExtensions.Contains(Path.GetExtension(file).ToLowerInvariant());
+        }
+
+        /// <summary>The folders a level down the videos were found in (none: the videos are in the folder itself).</summary>
+        private List<string> VideoSubfolders()
+        {
+            string top = (folder ?? "").TrimEnd('\\', '/');
+            return rows.Select(r => Path.GetDirectoryName(r.Video.File) ?? "")
+                .Where(d => !string.Equals(d.TrimEnd('\\', '/'), top, StringComparison.OrdinalIgnoreCase))
+                .Select(d => Path.GetFileName(d.TrimEnd('\\', '/')))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(d => d, StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
 
         /// <summary>The row of a video: its label's heat, or what to choose from once the program is read.</summary>
@@ -926,6 +970,9 @@ namespace Kinovea.ScreenManager
                 return;
 
             List<string> parts = new List<string>();
+            List<string> subfolders = VideoSubfolders();
+            if (subfolders.Count > 0)
+                parts.Add(SwimLang.T("Βίντεο από τους υποφακέλους: ") + string.Join(", ", subfolders.Take(4).ToArray()) + (subfolders.Count > 4 ? "…" : "."));
             if (rows.Count == 0)
                 parts.Add(SwimLang.T("Ο φάκελος δεν έχει βίντεο (.mov, .mp4)."));
             else if (labels.Count == 0)

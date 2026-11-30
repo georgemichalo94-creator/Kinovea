@@ -3253,6 +3253,7 @@ namespace Kinovea.ScreenManager
             { "Άνοιξε ένα βίντεο και γράψε τον διάδρομο του αθλητή στα «Στοιχεία και αποτελέσματα»: τα επίσημα περάσματα μπαίνουν μόνα τους.", "Open a video and type the swimmer's lane in \"Details and results\": the official splits go in by themselves." },
             { "Κράτησαν το όνομά τους (ανοιχτά σε κάποιο πρόγραμμα): ", "Kept their name (open in a program): " },
             { "Δεν έγιναν: ", "Not done: " },
+            { "Βίντεο από τους υποφακέλους: ", "Videos from the subfolders: " },
         };
     }
 }
