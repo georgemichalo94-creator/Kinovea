@@ -95,9 +95,13 @@
  *      περιγραφή μένει «ΑΡΧΕΙΟ ΑΝΑΛΥΣΗΣ ΑΓΩΝΑ», της λίστας του AppSheet). Στην αναφορά: τα ονόματα στα σκέλη, οι αλλαγές σε δική τους
  *      σελίδα με τα δύο στιγμιότυπα κάθε αλλαγής (το Kinovea τα βάζει στη θέση του {{SNAP:id}} όταν τυπώνει τις σελίδες), και η
  *      εκκίνηση κάθε κολυμβητή στη σκυτάλη απέναντι στο ατομικό του ρεκόρ στο αγώνισμα του σκέλους του (swimRelayPbs_).
+ *  28. Οι σειρές της ημέρας για τη συντόμευση «Σειρά» του iPhone (2.29.0): action «heats» (με το token, χωρίς κλείδωμα) δίνει τις
+ *      σειρές των αγώνων μιας ημέρας από τα live της ΚΟΕ (live.koe.org.gr), «ώρα · αγώνισμα · σειρά» → «KSW1;αγώνας;σειρά;ημέρα;τίτλος».
+ *      Η συντόμευση φτιάχνει από αυτό την ετικέτα QR στη Συλλογή πριν από το βίντεο, και το Kinovea βρίσκει τη σειρά του βίντεο.
+ *      Μόνο το πρόγραμμα (σειρές, ώρες), χωρίς ονόματα αθλητών· 5 λεπτά στο cache (swimHeats_).
  */
 
-var SWIM_VERSION = '2.28.0';
+var SWIM_VERSION = '2.29.0';
 var SWIM_APP_ID = 'kinovea-swim';
 var SWIM_INDEX_SHEET = 'Αγώνες';
 var SWIM_SUMMARY_SHEET = 'Αναλύσεις Αγώνων';
@@ -281,7 +285,9 @@ function swimHandleRequest_(req) {
     // 2.16.5: η μάθηση της τεχνικής ανάλυσης (ίδια μορφή, δικό της φύλλο).
     techLearningPull: function () { return swimLearningPull_(req, SWIM_TECH_LEARNING_SHEET); },
     image: function () { return swimSaveSnapshot_(req); },
-    images: function () { return swimSaveImages_(req); }
+    images: function () { return swimSaveImages_(req); },
+    // 2.29.0: οι σειρές της ημέρας από τα live της ΚΟΕ, για τη συντόμευση «Σειρά» του iPhone.
+    heats: function () { return swimHeats_(req); }
   };
   if (Object.prototype.hasOwnProperty.call(unlocked, action)) {
     try { return swimJson_(unlocked[action]()); } catch (err) { return fail(err); }
@@ -13070,3 +13076,188 @@ var SWIM_EN_ = {
   'η καλύτερη από {0} στροφές': 'the best of {0} turns',
   'η καλύτερη από {0} εκκινήσεις': 'the best of {0} starts'
 };
+
+// ===================== (2.29.0) Οι σειρές της ημέρας για τη συντόμευση «Σειρά» του iPhone =====================
+//
+// Η συντόμευση στέλνει { action: 'heats', token, date? (yyyy-MM-dd, αλλιώς σήμερα), competition? (κωδικός αγώνα των live) } και
+// παίρνει { ok, date, count, competitions, heats }: heats = «ώρα · αγώνισμα · σειρά» → «KSW1;αγώνας;σειρά;ημέρα;τίτλος». Η πρώτη
+// γραμμή, «↻ Ενημέρωση λίστας» → «UPDATE», ξαναφέρνει τη λίστα. Πατώντας μια σειρά, η συντόμευση προσθέτει την ώρα της στιγμής,
+// φτιάχνει την ετικέτα QR στη Συλλογή και ανοίγει την κάμερα· το Kinovea δίνει στο βίντεο που ακολουθεί αυτή τη σειρά.
+// Μόνο το πρόγραμμα των live (αγωνίσματα, σειρές, ώρες), χωρίς ονόματα αθλητών.
+
+var SWIM_KOE_LIVE_ = 'https://live.koe.org.gr';
+var SWIM_HEATS_UPDATE_ = '↻ Ενημέρωση λίστας';
+
+function swimHeats_(req) {
+  var tz = 'Europe/Athens';
+  var day = String((req && req.date) || '').trim() || Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day))
+    return { ok: false, version: SWIM_VERSION, error: swimT_('Λάθος ημερομηνία (yyyy-MM-dd): ') + day };
+
+  var wanted = String((req && req.competition) || '').trim();
+  var cache = CacheService.getScriptCache();
+  var cacheKey = 'swimHeats|' + day + '|' + wanted;
+  var hit = cache.get(cacheKey);
+  if (hit) {
+    try { return JSON.parse(hit); } catch (e) { /* ξανά από τα live */ }
+  }
+
+  var comps = wanted ? [{ code: wanted, name: '' }] : swimKoeCompetitionsOn_(day);
+  var units = [];
+  comps.forEach(function (c) {
+    units = units.concat(swimKoeUnitsOn_(c, day));
+  });
+
+  // Με τη σειρά της ώρας τους (όσες τη δίνουν τα live), αλλιώς με τη σειρά του προγράμματος.
+  units.sort(function (a, b) {
+    if (a.time !== b.time) return a.time < b.time ? -1 : 1;
+    return a.order - b.order;
+  });
+
+  var heats = {};
+  heats[SWIM_HEATS_UPDATE_] = 'UPDATE';
+  var used = {};
+  units.forEach(function (u, i) {
+    var label = u.label + (comps.length > 1 && u.compName ? ' · ' + u.compName : '');
+    var head = u.time || ('0' + (i + 1)).slice(-2);
+    var key = head + ' · ' + label;
+    for (var n = 2; used[key]; n++) key = head + ' · ' + label + ' (' + n + ')';
+    used[key] = true;
+    heats[key] = ['KSW1', u.comp, u.unit, day, label.replace(/;/g, ',')].join(';');
+  });
+  if (!units.length) heats['⚠ ' + swimT_('Καμία σειρά στα live για ') + day] = 'NONE';
+
+  var out = {
+    ok: true,
+    version: SWIM_VERSION,
+    date: day,
+    count: units.length,
+    competitions: comps.map(function (c) { return c.name || c.code; }),
+    heats: heats
+  };
+  try { cache.put(cacheKey, JSON.stringify(out), 300); } catch (e) { /* πολύ μεγάλη απάντηση: χωρίς cache */ }
+  return out;
+}
+
+/** Οι αγώνες κολύμβησης των live της ΚΟΕ που κρατούν την ημέρα (yyyy-MM-dd): [{ code, name }]. */
+function swimKoeCompetitionsOn_(day) {
+  var year = Number(day.slice(0, 4));
+  var found = [];
+  var seen = {};
+  // Η αγωνιστική περίοδος ενός αγώνα είναι η χρονιά που τελειώνει: ο Δεκέμβριος ανήκει στην επόμενη.
+  [year, year + 1].forEach(function (season) {
+    var o = swimKoeGet_('/api-gen/Organizations?RacingSeason=' + season + '&SportCode=1');
+    var list = (o && o.Organizations) || [];
+    list.forEach(function (t) {
+      if (Number(t.SportCode) !== 1) return;
+      var code = String(t.CompetitionCode || '').trim();
+      var from = swimKoeWhen_(t.DateOfStart).day;
+      var to = swimKoeWhen_(t.DateOfEnd).day || from;
+      if (!code || seen[code] || !from || day < from || day > to) return;
+      seen[code] = true;
+      found.push({ code: code, name: String(t.Description || t.Description_ENG || '').trim() });
+    });
+  });
+  return found;
+}
+
+/** Οι σειρές ενός αγώνα την ημέρα: [{ comp, compName, unit, time ('HH:mm' ή ''), order, label }]. */
+function swimKoeUnitsOn_(c, day) {
+  var o = swimKoeGet_('/api/Schedules?OrganizationID=&CompetitionCode=' + encodeURIComponent(c.code));
+  var out = [];
+  var order = 0;
+  ((o && o.Schedules) || []).forEach(function (s) {
+    var list = (s && s.Schedules && s.Schedules.Schedule) || [];
+    if (!Array.isArray(list)) list = [list];
+    list.forEach(function (t) {
+      order++;
+      var unit = String((t && t.UnitCode) || '').trim();
+      var when = swimKoeWhen_(t && t.StartDate);
+      if (!unit || when.day !== day) return;
+      var label = swimHeatLabel_(t);
+      if (!label) return;
+      out.push({ comp: c.code, compName: c.name, unit: unit, time: when.time, order: order, label: label });
+    });
+  });
+  return out;
+}
+
+/** Ημέρα ('yyyy-MM-dd') και ώρα ('HH:mm', '' όταν δεν δίνεται) της Ελλάδας από μια ημερομηνία των live. */
+function swimKoeWhen_(text) {
+  var s = String(text || '').trim();
+  var m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+  if (!m) {
+    var g = s.match(/^(\d{1,2})[\/.](\d{1,2})[\/.](\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
+    if (!g) return { day: '', time: '' };
+    var gt = g[4] ? ('0' + g[4]).slice(-2) + ':' + g[5] : '';
+    return { day: g[3] + '-' + ('0' + g[2]).slice(-2) + '-' + ('0' + g[1]).slice(-2), time: gt === '00:00' ? '' : gt };
+  }
+
+  var hasTime = !!m[4] && (m[4] + ':' + m[5]) !== '00:00';
+  // Ώρα με ζώνη (Z, +02:00): η ώρα της Ελλάδας.
+  if (/(Z|[+-]\d{2}:?\d{2})$/.test(s)) {
+    var d = new Date(s);
+    if (!isNaN(d.getTime())) {
+      var tz = 'Europe/Athens';
+      return { day: Utilities.formatDate(d, tz, 'yyyy-MM-dd'), time: hasTime ? Utilities.formatDate(d, tz, 'HH:mm') : '' };
+    }
+  }
+  return { day: m[1] + '-' + m[2] + '-' + m[3], time: hasTime ? m[4] + ':' + m[5] : '' };
+}
+
+/** «200 Ελεύθερο Γυναικών · Τελικός Α» από μια σειρά του προγράμματος των live ('' όταν δεν είναι αγώνισμα). */
+function swimHeatLabel_(t) {
+  var plain = swimHeatPlain_(String(t.Event_Description_ENG || t.Event_Description || '')).toUpperCase();
+  var relay = plain.match(/(\d+)\s*[XΧ]\s*(\d+)\s*M/);
+  var single = plain.match(/(\d+)\s*M/);
+  var dist = relay ? relay[1] + 'x' + relay[2] : (single ? single[1] : '');
+  if (!dist) return '';
+
+  var mixedWord = plain.indexOf('ΜΙΚΤ') >= 0 || plain.indexOf('ΜΕΙΚΤ') >= 0;
+  var style = '';
+  if (plain.indexOf('MEDLEY') >= 0 || (mixedWord && (plain.indexOf('ΑΤΟΜΙΚ') >= 0 || plain.indexOf('ΟΜΑΔΙΚ') >= 0))) style = 'Μικτή';
+  else if (plain.indexOf('BACK') >= 0 || plain.indexOf('ΥΠΤΙΟ') >= 0) style = 'Ύπτιο';
+  else if (plain.indexOf('BREAST') >= 0 || plain.indexOf('ΠΡΟΣΘΙΟ') >= 0) style = 'Πρόσθιο';
+  else if (plain.indexOf('FLY') >= 0 || plain.indexOf('ΠΕΤΑΛΟΥΔΑ') >= 0) style = 'Πεταλούδα';
+  else if (plain.indexOf('FREE') >= 0 || plain.indexOf('ΕΛΕΥΘΕΡΟ') >= 0) style = 'Ελεύθερο';
+  else if (mixedWord) style = 'Μικτή';
+
+  var g = String(t.GenderCode_ENG || '').trim().toUpperCase();
+  var gender = g === 'M' ? 'Ανδρών' : (g === 'W' || g === 'F') ? 'Γυναικών' : g === 'X' ? 'Α+Γ' : '';
+  var parts = [[dist, style, gender].filter(function (x) { return x; }).join(' ')];
+  var cat = swimHeatCategory_(t.Category_Description_ENG);
+  if (cat) parts.push(cat);
+  var round = swimHeatRound_(t.PhaseType_ENG, t.PhaseDescription_ENG, Number(t.UnitNum) || 0);
+  if (round) parts.push(round);
+  return parts.join(' · ');
+}
+
+/** Η κατηγορία όταν δεν είναι η γενική («Juniors»), αλλιώς ''. */
+function swimHeatCategory_(cat) {
+  var s = swimHeatPlain_(String(cat || '')).toUpperCase().replace(/^(MEN|WOMEN|MIXED|BOYS|GIRLS)\s*-\s*/, '').trim();
+  if (!s || /GENERAL|OPEN|ABSOLUTE|ΓΕΝΙΚ|ΑΝΟΙΧΤ|ΑΝΔΡ|ΓΥΝΑΙΚ/.test(s)) return '';
+  return s.charAt(0) + s.slice(1).toLowerCase();
+}
+
+/** «Σειρά 3», «Ημιτελικός 1», «Τελικός Α», ή '' (ο γύρος από τα live, όπως το Kinovea: SwimOfficialResults.Round). */
+function swimHeatRound_(type, description, num) {
+  var s = (String(type || '') + ' ' + String(description || '')).toUpperCase();
+  var m = s.match(/FINAL\s*([A-D])\b/) || s.match(/\b([A-D])\s*FINAL/);
+  var letter = m ? { A: 'Α', B: 'Β', C: 'Γ', D: 'Δ' }[m[1]] : '';
+  if (s.indexOf('TIM') >= 0 || s.indexOf('SERIES') >= 0) return num ? 'Σειρά ' + num : 'Σειρές';
+  if (s.indexOf('SEMI') >= 0) return 'Ημιτελικός' + (num ? ' ' + num : '');
+  if (s.indexOf('PRE') >= 0 || s.indexOf('QUALIF') >= 0 || s.indexOf('HEAT') >= 0) return num ? 'Σειρά ' + num : 'Προκριματικά';
+  if (s.indexOf('FIN') >= 0) return 'Τελικός' + (letter ? ' ' + letter : '');
+  return num ? 'Σειρά ' + num : '';
+}
+
+function swimHeatPlain_(s) {
+  return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
+}
+
+function swimKoeGet_(path) {
+  var resp = UrlFetchApp.fetch(SWIM_KOE_LIVE_ + path, { muteHttpExceptions: true, headers: { Accept: 'application/json' } });
+  var code = resp.getResponseCode();
+  if (code !== 200) throw new Error(swimT_('Τα live της ΚΟΕ δεν απάντησαν') + ' (' + code + ')');
+  return JSON.parse(resp.getContentText());
+}
