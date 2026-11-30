@@ -105,9 +105,11 @@
  *      μεγάλες γραμμές) και η γραμμή «⚠ Καμία σειρά…» ξαναφέρνει τη λίστα.
  *      2.29.2: το meets δίνει τις σειρές ανά αγώνα (η «Σειρές» ρωτά «Ποιος αγώνας;» και κρατά μόνο αυτόν), γιατί σε μέρα με πολλούς
  *      αγώνες οι σειρές όλων έβγαιναν μαζί· το heats τώρα κατά αγώνα.
+ *      2.29.3: κάθε αγώνας του meets ως κείμενο JSON: το iPhone έδειχνε τα λεξικά των αγώνων με τα περιεχόμενά τους, όχι με τα
+ *      ονόματά τους.
  */
 
-var SWIM_VERSION = '2.29.2';
+var SWIM_VERSION = '2.29.3';
 var SWIM_APP_ID = 'kinovea-swim';
 var SWIM_INDEX_SHEET = 'Αγώνες';
 var SWIM_SUMMARY_SHEET = 'Αναλύσεις Αγώνων';
@@ -13103,6 +13105,11 @@ var SWIM_EN_ = {
 // το όνομα του αγώνα σε κάθε γραμμή. Το meets δίνει ένα λεξικό ανά αγώνα, ίδιο με το heats αλλά μόνο με τις σειρές εκείνου και
 // χωρίς το όνομά του στη γραμμή: η «Σειρές» ρωτά μία φορά «Ποιος αγώνας;» και κρατά μόνο αυτόν, οπότε η «Σειρά» (ίδια) δείχνει μόνο
 // τις σειρές του. Το heats (όλοι οι αγώνες) μένει για όποια «Σειρές» δεν άλλαξε, τώρα κατά αγώνα και όχι ανακατεμένο.
+//
+// 2.29.3: το «Ποιος αγώνας;» έδειχνε κάθε αγώνα με τα περιεχόμενα του λεξικού του (το iPhone δείχνει το όνομα μόνο όταν η τιμή είναι
+// κείμενο), οπότε η τιμή κάθε αγώνα στο meets είναι τώρα το λεξικό του ως κείμενο JSON: η λίστα δείχνει τα ονόματα, η «Σειρές»
+// αποθηκεύει το κείμενο στο kinovea-seires.json και η «Σειρά» το διαβάζει όπως πριν («Λήψη λεξικού από είσοδο»). Καμία αλλαγή στις
+// συντομεύσεις.
 
 var SWIM_KOE_LIVE_ = 'https://live.koe.org.gr';
 var SWIM_HEATS_UPDATE_ = '↻ Ενημέρωση λίστας';
@@ -13117,8 +13124,9 @@ function swimHeats_(req) {
 
   var wanted = String((req && req.competition) || '').trim();
   var cache = CacheService.getScriptCache();
-  // Νέο κλειδί σε κάθε αλλαγή της απάντησης (2.29.1: list, 2.29.2: meets), ώστε μια παλιά απάντηση στο cache να μη δοθεί.
-  var cacheKey = 'swimHeats3|' + day + '|' + wanted;
+  // Νέο κλειδί σε κάθε αλλαγή της απάντησης (2.29.1: list, 2.29.2: meets, 2.29.3: οι αγώνες ως κείμενο), ώστε μια παλιά απάντηση
+  // στο cache να μη δοθεί.
+  var cacheKey = 'swimHeats4|' + day + '|' + wanted;
   var hit = cache.get(cacheKey);
   if (hit) {
     try { return JSON.parse(hit); } catch (e) { /* ξανά από τα live */ }
@@ -13152,9 +13160,9 @@ function swimHeats_(req) {
     var name = (c.name || swimT_('Αγώνας ') + c.code) + ' · ' + mine.length + (mine.length === 1 ? swimT_(' σειρά') : swimT_(' σειρές'));
     var key = name;
     for (var n = 2; meets[key]; n++) key = name + ' (' + n + ')';
-    meets[key] = swimHeatsLines_(mine, day, false);
+    meets[key] = JSON.stringify(swimHeatsLines_(mine, day, false));
   });
-  if (!units.length) meets[swimHeatsNone_(day)] = swimHeatsLines_([], day, false);
+  if (!units.length) meets[swimHeatsNone_(day)] = JSON.stringify(swimHeatsLines_([], day, false));
 
   var out = {
     ok: true,

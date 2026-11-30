@@ -11,6 +11,9 @@
 // 2.29.2: on a day with many meets the heats of all came together, so meets gives one dictionary per meet, like heats but with the
 // heats of that meet only and without its name in the line: the shortcut «Σειρές» asks «Ποιος αγώνας;» once and keeps that one, and
 // «Σειρά» (the same) shows its heats; heats (all the meets) is now by meet, not mixed.
+// 2.29.3: «Ποιος αγώνας;» showed each meet by the contents of its dictionary (the iPhone shows the name only for a value of text),
+// so the value of each meet in meets is its dictionary as JSON text: the list shows the names, «Σειρές» saves the text, and «Σειρά»
+// reads it as before (Get Dictionary from Input).
 const assert = require('assert');
 const { makeContext } = require('./mock_gas');
 
@@ -78,12 +81,16 @@ function shortcut(heats, pressed) {
   return code === 'UPDATE' ? 'UPDATE' : code + ';2026-12-18T18:47:12+02:00';
 }
 
-// What the shortcut «Σειρές» keeps (2.29.2): it asks «Ποιος αγώνας;» with meets (a list made from a dictionary shows its keys and
-// gives the value of the one pressed) and saves that dictionary to the file «Σειρά» reads (written as JSON and read again).
+// What the shortcut «Σειρές» keeps: it asks «Ποιος αγώνας;» with meets (a list made from a dictionary shows its keys when the
+// values are text, 2.29.3, and gives the value of the one pressed), saves that text to the file «Σειρά» reads, and «Σειρά» reads it
+// as a dictionary (Get Dictionary from Input).
 function seires(out, meet) {
   assert.ok(out.meets && typeof out.meets === 'object' && !Array.isArray(out.meets), 'meets is a dictionary');
   assert.ok(Object.prototype.hasOwnProperty.call(out.meets, meet), 'a meet of the list: ' + meet + ' | ' + Object.keys(out.meets).join(' | '));
-  return JSON.parse(JSON.stringify(out.meets[meet]));
+  Object.keys(out.meets).forEach(k => assert.strictEqual(typeof out.meets[k], 'string', 'the value of a meet is text (its name shows): ' + k));
+  const kept = JSON.parse(out.meets[meet]);
+  assert.ok(kept && typeof kept === 'object' && Array.isArray(kept.list), 'the text is the dictionary of the meet with its list');
+  return kept;
 }
 
 // ---- The heats of the day, in the order of their time.
@@ -91,7 +98,7 @@ function seires(out, meet) {
   const { call, asked } = setup();
   const out = call({ action: 'heats', date: '2026-12-18' });
   assert.strictEqual(out.ok, true, JSON.stringify(out));
-  assert.strictEqual(out.version, '2.29.2');
+  assert.strictEqual(out.version, '2.29.3');
   assert.strictEqual(out.date, '2026-12-18');
   assert.strictEqual(out.count, 5, 'the heats of the day (not the warm up, not the heat of the next day): ' + out.count);
   assert.deepStrictEqual(out.competitions, ['Δοκιμαστικός αγώνας'], 'the swimming meet of the day only');
@@ -144,15 +151,18 @@ function seires(out, meet) {
   assert.strictEqual(asked.length, before, 'from the cache: no new call');
 }
 
-// ---- An answer of 2.29.0 (no list) or 2.29.1 (no meets) in the cache is not given: the live results are asked again.
+// ---- An answer of 2.29.0 (no list), 2.29.1 (no meets) or 2.29.2 (meets of dictionaries) in the cache is not given: the live results
+// are asked again.
 {
   const { G, call, asked } = setup();
   G._cache.store['swimHeats|2026-12-18|'] = JSON.stringify({ ok: true, version: '2.29.0', date: '2026-12-18', count: 0, competitions: [],
     heats: { '↻ Ενημέρωση λίστας': 'UPDATE' } });
   G._cache.store['swimHeats2|2026-12-18|'] = JSON.stringify({ ok: true, version: '2.29.1', date: '2026-12-18', count: 0, competitions: [],
     heats: { '↻ Ενημέρωση λίστας': 'UPDATE', list: ['↻ Ενημέρωση λίστας'] } });
+  G._cache.store['swimHeats3|2026-12-18|'] = JSON.stringify({ ok: true, version: '2.29.2', date: '2026-12-18', count: 0, competitions: [],
+    heats: { '↻ Ενημέρωση λίστας': 'UPDATE', list: ['↻ Ενημέρωση λίστας'] }, meets: { 'Αγώνας · 0 σειρές': { list: [] } } });
   const out = call({ action: 'heats', date: '2026-12-18' });
-  assert.strictEqual(out.version, '2.29.2');
+  assert.strictEqual(out.version, '2.29.3');
   assert.ok(out.meets, 'meets');
   assert.strictEqual(out.heats.list.length, 6, 'the heats of the live results: ' + out.heats.list.length);
   assert.ok(asked.length >= 3, 'the live results asked: ' + asked.length);
