@@ -392,6 +392,9 @@ public static class FakeKoeLive
       $tbMeet = $tForm.GetField('tbMeet', $all).GetValue($form)
       Check ($tbMeet.Text -eq 'live.koe.org.gr · ΦΑΝΤΑΣΤΙΚΟ ΠΡΩΤΑΘΛΗΜΑ') ('the competition: ' + $tbMeet.Text)
       Check ($grid.SelectedRows.Count -eq 0 -and $grid.SelectedCells.Count -eq 0) ('no row lit at first (' + $grid.SelectedRows.Count + ' rows, ' + $grid.SelectedCells.Count + ' cells)')
+      # Each check box drawn as what goes in (the current cell is drawn from its editing value).
+      $unlike = @($rows | Where-Object { [bool]$_.Cells[0].EditedFormattedValue -ne [bool]$_.Cells[0].Value } | ForEach-Object { $_.Index })
+      Check ($unlike.Count -eq 0 -and ($grid.CurrentCell -eq $null -or $grid.CurrentCell.ColumnIndex -ne 0)) ('the check boxes show what goes in (rows unlike: ' + ($unlike -join ',') + ')')
       if ($out) {
         try {
           $bmp = New-Object System.Drawing.Bitmap($form.Width, $form.Height)
@@ -404,6 +407,8 @@ public static class FakeKoeLive
       $combo.Value = [string]$combo.Items[1]
       [System.Windows.Forms.Application]::DoEvents()
       Check ([bool]$rows[3].Cells[0].Value -and $button.Text -eq 'Εισαγωγή 4 βίντεο') ('a heat chosen for it: it goes in (' + $button.Text + ')')
+      $unlike = @($rows | Where-Object { [bool]$_.Cells[0].EditedFormattedValue -ne [bool]$_.Cells[0].Value } | ForEach-Object { $_.Index })
+      Check ($unlike.Count -eq 0) ('the check boxes show what goes in after the choice (rows unlike: ' + ($unlike -join ',') + ')')
       if ($out) {
         try {
           $bmp = New-Object System.Drawing.Bitmap($form.Width, $form.Height)

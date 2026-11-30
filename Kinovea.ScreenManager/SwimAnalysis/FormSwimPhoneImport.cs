@@ -831,7 +831,21 @@ namespace Kinovea.ScreenManager
 
             filling = false;
 
-            // Nothing chosen at first (a row lit looked chosen to be imported).
+            // The first check box, made the current cell when the rows were added (before its value was set), was drawn as it was then: the
+            // first video looked left out while it went in. The current cell is one without a check box (each box then shows its value),
+            // and no row is lit (a row lit looked chosen).
+            if (grid.Rows.Count > 0)
+            {
+                try
+                {
+                    grid.CurrentCell = grid.Rows[0].Cells[ColTaken];
+                }
+                catch (InvalidOperationException)
+                {
+                    grid.CancelEdit();
+                }
+            }
+
             grid.ClearSelection();
             RefreshNames();
         }
