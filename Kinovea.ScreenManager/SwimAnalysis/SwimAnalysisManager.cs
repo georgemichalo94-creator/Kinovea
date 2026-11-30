@@ -2731,9 +2731,13 @@ namespace Kinovea.ScreenManager
             VideoFile.Races.Add(race);
             Race = race;
             VideoFile.ActiveRaceId = race.Id;
+
+            // (2.43.0) Another swimmer of the heat of a video of the phone: its link (his official times once his lane is given).
+            bool heat = ApplyPhoneHeat(race).Length > 0;
             EnsureReference();
             ClearUndo();
-            Status(SwimLang.T("Νέα ανάλυση στο ίδιο βίντεο (ίδιο σήμα εκκίνησης). Συμπλήρωσε το όνομα του αθλητή."), false);
+            Status(heat ? SwimLang.T("Νέα ανάλυση στο ίδιο βίντεο (ίδιο σήμα εκκίνησης). Γράψε τον διάδρομο του αθλητή: τα επίσημα περάσματά του μπαίνουν μόνα τους.")
+                : SwimLang.T("Νέα ανάλυση στο ίδιο βίντεο (ίδιο σήμα εκκίνησης). Συμπλήρωσε το όνομα του αθλητή."), false);
             Changed(false);
             if (form != null)
                 form.RefreshAll();
@@ -2749,7 +2753,11 @@ namespace Kinovea.ScreenManager
             CancelPick();
             VideoFile.Races.Remove(Race);
             if (VideoFile.Races.Count == 0)
-                VideoFile.Races.Add(CreateDefaultRace());
+            {
+                SwimRace first = CreateDefaultRace();
+                ApplyPhoneHeat(first);
+                VideoFile.Races.Add(first);
+            }
 
             Race = VideoFile.Races[VideoFile.Races.Count - 1];
             VideoFile.ActiveRaceId = Race.Id;
@@ -2786,6 +2794,9 @@ namespace Kinovea.ScreenManager
                 RefreshPbCandidates();
             if (form != null)
                 form.RefreshReferences();
+
+            // (2.43.0) The lane of a race of a video of the phone given: the official times of its swimmer in the heat, a little after.
+            ScheduleHeatLane();
         }
 
         public void ManualValuesChanged()
@@ -3716,6 +3727,7 @@ namespace Kinovea.ScreenManager
             lastMeasurement = null;
             lastRegion = null;
             SaveNow();
+            StopHeatLane();
             videoPath = path;
             VideoFile = Load(path);
             Race = VideoFile.Races.FirstOrDefault(r => r.Id == VideoFile.ActiveRaceId) ?? VideoFile.Races.LastOrDefault();
@@ -3726,6 +3738,9 @@ namespace Kinovea.ScreenManager
             }
 
             VideoFile.ActiveRaceId = Race.Id;
+
+            // (2.43.0) A video of the phone with its heat: the event of the heat in its new analysis, its link for the official times.
+            string heatNote = ApplyPhoneHeat(Race);
             EnsureReference();
             ClearUndo();
             Recompute();
@@ -3734,6 +3749,8 @@ namespace Kinovea.ScreenManager
                 form.RefreshAll();
             if (check.Length > 0)
                 Status(check, true);
+            else if (heatNote.Length > 0)
+                Status(heatNote, false);
             SendPendingRaces();
         }
 

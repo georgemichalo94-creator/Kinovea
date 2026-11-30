@@ -96,8 +96,9 @@
  *      σελίδα με τα δύο στιγμιότυπα κάθε αλλαγής (το Kinovea τα βάζει στη θέση του {{SNAP:id}} όταν τυπώνει τις σελίδες), και η
  *      εκκίνηση κάθε κολυμβητή στη σκυτάλη απέναντι στο ατομικό του ρεκόρ στο αγώνισμα του σκέλους του (swimRelayPbs_).
  *  28. Οι σειρές της ημέρας για τη συντόμευση «Σειρά» του iPhone (2.29.0): action «heats» (με το token, χωρίς κλείδωμα) δίνει τις
- *      σειρές των αγώνων μιας ημέρας από τα live της ΚΟΕ (live.koe.org.gr), «ώρα · αγώνισμα · σειρά» → «KSW1;αγώνας;σειρά;ημέρα;τίτλος».
- *      Η συντόμευση φτιάχνει από αυτό την ετικέτα QR στη Συλλογή πριν από το βίντεο, και το Kinovea βρίσκει τη σειρά του βίντεο.
+ *      σειρές των αγώνων μιας ημέρας από τα live της ΚΟΕ (live.koe.org.gr), «ώρα · αγώνισμα · σειρά» → «KSW2;αγώνας;σειρά;ημέρα;τίτλος»
+ *      (ο τίτλος σε base64url: η ετικέτα μόνο με λατινικούς χαρακτήρες). Η συντόμευση φτιάχνει από αυτό την ετικέτα QR στη Συλλογή
+ *      πριν από το βίντεο, και το Kinovea (2.43.0, Αρχείο › Βίντεο κινητού με σειρές) βρίσκει τη σειρά του βίντεο.
  *      Μόνο το πρόγραμμα (σειρές, ώρες), χωρίς ονόματα αθλητών· 5 λεπτά στο cache (swimHeats_).
  */
 
@@ -13080,9 +13081,10 @@ var SWIM_EN_ = {
 // ===================== (2.29.0) Οι σειρές της ημέρας για τη συντόμευση «Σειρά» του iPhone =====================
 //
 // Η συντόμευση στέλνει { action: 'heats', token, date? (yyyy-MM-dd, αλλιώς σήμερα), competition? (κωδικός αγώνα των live) } και
-// παίρνει { ok, date, count, competitions, heats }: heats = «ώρα · αγώνισμα · σειρά» → «KSW1;αγώνας;σειρά;ημέρα;τίτλος». Η πρώτη
-// γραμμή, «↻ Ενημέρωση λίστας» → «UPDATE», ξαναφέρνει τη λίστα. Πατώντας μια σειρά, η συντόμευση προσθέτει την ώρα της στιγμής,
-// φτιάχνει την ετικέτα QR στη Συλλογή και ανοίγει την κάμερα· το Kinovea δίνει στο βίντεο που ακολουθεί αυτή τη σειρά.
+// παίρνει { ok, date, count, competitions, heats }: heats = «ώρα · αγώνισμα · σειρά» → «KSW2;αγώνας;σειρά;ημέρα;τίτλος» (ο τίτλος
+// σε base64url του UTF-8: η ετικέτα QR μένει σε λατινικούς χαρακτήρες και διαβάζεται ίδια σε κάθε υπολογιστή). Η πρώτη γραμμή,
+// «↻ Ενημέρωση λίστας» → «UPDATE», ξαναφέρνει τη λίστα. Πατώντας μια σειρά, η συντόμευση προσθέτει την ώρα της στιγμής, φτιάχνει
+// την ετικέτα QR στη Συλλογή και ανοίγει την κάμερα· το Kinovea (2.43.0) δίνει στο βίντεο που ακολουθεί αυτή τη σειρά.
 // Μόνο το πρόγραμμα των live (αγωνίσματα, σειρές, ώρες), χωρίς ονόματα αθλητών.
 
 var SWIM_KOE_LIVE_ = 'https://live.koe.org.gr';
@@ -13123,7 +13125,7 @@ function swimHeats_(req) {
     var key = head + ' · ' + label;
     for (var n = 2; used[key]; n++) key = head + ' · ' + label + ' (' + n + ')';
     used[key] = true;
-    heats[key] = ['KSW1', u.comp, u.unit, day, label.replace(/;/g, ',')].join(';');
+    heats[key] = ['KSW2', u.comp, u.unit, day, Utilities.base64EncodeWebSafe(label, Utilities.Charset.UTF_8)].join(';');
   });
   if (!units.length) heats['⚠ ' + swimT_('Καμία σειρά στα live για ') + day] = 'NONE';
 
@@ -13256,7 +13258,8 @@ function swimHeatPlain_(s) {
 }
 
 function swimKoeGet_(path) {
-  var resp = UrlFetchApp.fetch(SWIM_KOE_LIVE_ + path, { muteHttpExceptions: true, headers: { Accept: 'application/json' } });
+  // Τα live απαντούν 401 χωρίς τη σελίδα από όπου έρχεται η κλήση (όπως ο φυλλομετρητής· SwimOfficialResults.RefererFor).
+  var resp = UrlFetchApp.fetch(SWIM_KOE_LIVE_ + path, { muteHttpExceptions: true, headers: { Accept: 'application/json', Referer: SWIM_KOE_LIVE_ + '/' } });
   var code = resp.getResponseCode();
   if (code !== 200) throw new Error(swimT_('Τα live της ΚΟΕ δεν απάντησαν') + ' (' + code + ')');
   return JSON.parse(resp.getContentText());

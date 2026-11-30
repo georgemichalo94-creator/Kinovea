@@ -283,6 +283,9 @@ namespace Kinovea.ScreenManager
         public string PackageFolder = "";
         public string PackageSignature = "";
 
+        /// <summary>(2.43.0) The folder of the videos of the phone last imported with their heats (Αρχείο › Βίντεο κινητού με σειρές).</summary>
+        public string PhoneFolder = "";
+
         /// <summary>
         /// (2.25.0) Where the box of the packages made in the background stands, from the bottom right corner of the window of Kinovea
         /// ("dx,dy"; empty: its usual place). It goes where the analyst drags it.

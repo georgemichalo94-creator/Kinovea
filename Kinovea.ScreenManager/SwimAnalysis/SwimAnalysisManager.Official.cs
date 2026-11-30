@@ -52,6 +52,17 @@ namespace Kinovea.ScreenManager
 
             /// <summary>(2.42.0) A relay: the registry numbers of its swimmers already known (its team is found by them too).</summary>
             public List<string> LegIds = new List<string>();
+
+            /// <summary>
+            /// (2.43.0) The heat of a video of the phone (its label): its competition and heat in the KOE live results decide, whatever
+            /// the link; the swimmer of the lane given is its own (no question, see OfferOfficial).
+            /// </summary>
+            public bool Heat;
+            public int HeatCompetition;
+            public string HeatUnit = "";
+
+            /// <summary>(2.43.0) The lane alone decides: the race's athlete is the one of the lane looked for before (he goes).</summary>
+            public bool LaneDecides;
         }
 
         /// <summary>What was found: the swimmer's result (or the swimmers to choose from), and why not.</summary>
@@ -113,6 +124,12 @@ namespace Kinovea.ScreenManager
         /// </summary>
         public void LinkOfficialResults(string link)
         {
+            LinkOfficialResults(link, false);
+        }
+
+        /// <summary>(2.43.0) laneDecides: the lane of a race of a video of the phone given (LookUpHeatLane), its swimmer whoever the race's athlete.</summary>
+        private void LinkOfficialResults(string link, bool laneDecides)
+        {
             if (Race == null)
                 return;
             if (officialWorker != null && officialWorker.IsBusy)
@@ -141,7 +158,26 @@ namespace Kinovea.ScreenManager
 
             OfficialQuery q = NewOfficialQuery(Race.ResultsLink, remembered);
 
-            Status(SwimLang.T("🔗 Αναζήτηση του αγώνα στα επίσημα αποτελέσματα…"), false);
+            // (2.43.0) The lane of the heat of a video of the phone looked for now: not again when the details of the heat go in.
+            if (q.Heat && Race.Lane > 0)
+            {
+                StopHeatLane();
+                heatLaneAsked[Race.Id ?? ""] = Race.Lane;
+            }
+
+            if (laneDecides && q.Heat)
+            {
+                q.LaneDecides = true;
+                q.AthleteId = "";
+                q.Athlete = "";
+                q.Nation = "";
+                q.BirthYear = 0;
+                q.LegIds = new List<string>();
+            }
+
+            Status(q.Heat && q.Lane > 0
+                ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("📱 Διάδρομος {0}: τα επίσημα αποτελέσματα της σειράς από τα live της ΚΟΕ…"), q.Lane)
+                : SwimLang.T("🔗 Αναζήτηση του αγώνα στα επίσημα αποτελέσματα…"), false);
             string raceId = Race.Id;
             officialWorker = new BackgroundWorker();
             officialWorker.DoWork += (s, e) => e.Result = FindOfficial(q);
@@ -189,6 +225,16 @@ namespace Kinovea.ScreenManager
                 q.BirthYear = born;
             if (Race.Relay && Race.RelayLegs != null)
                 q.LegIds = Race.RelayLegs.Where(l => l.HasAthlete).Select(l => l.AthleteId.Trim()).Distinct().ToList();
+
+            // (2.43.0) The heat of a video of the phone, when the link is its own: its competition and heat decide.
+            SwimPhoneHeat heat = PhoneHeat;
+            if (heat != null && heat.Official && heat.CompetitionCode > 0 && !string.IsNullOrWhiteSpace(heat.Unit) && SameLink(q.Link, heat.Link))
+            {
+                q.Heat = true;
+                q.HeatCompetition = heat.CompetitionCode;
+                q.HeatUnit = heat.Unit.Trim();
+            }
+
             return q;
         }
 
@@ -387,7 +433,13 @@ namespace Kinovea.ScreenManager
             int code = 0;
             string unitCode = "";
             Match m = Regex.Match(q.Link ?? "", @"#/[a-z\-]+/\d+/(\d+)(?:/([0-9A-Fa-f\-]{36}))?");
-            if (units == null && m.Success)
+            if (units == null && q.Heat && q.HeatCompetition > 0 && !string.IsNullOrEmpty(q.HeatUnit))
+            {
+                // (2.43.0) The heat of a video of the phone (its label): its competition and heat.
+                code = q.HeatCompetition;
+                unitCode = q.HeatUnit;
+            }
+            else if (units == null && m.Success)
             {
                 code = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
                 unitCode = m.Groups[2].Success ? m.Groups[2].Value : "";
@@ -609,7 +661,8 @@ namespace Kinovea.ScreenManager
                     return found;
                 }
 
-                found.Error = found.AthleteNotFound ? SwimLang.T("ο αθλητής δεν βρέθηκε στο αγώνισμα (έλεγξε τη φάση και το όνομα, ή γράψε τον διάδρομο)")
+                found.Error = q.Heat && found.LinkUnit != null && withTime.Count == 0 ? HeatNotOut()
+                    : found.AthleteNotFound ? SwimLang.T("ο αθλητής δεν βρέθηκε στο αγώνισμα (έλεγξε τη φάση και το όνομα, ή γράψε τον διάδρομο)")
                     : SwimLang.T("διάλεξε πρώτα τον αθλητή ή γράψε τον διάδρομο");
                 return found;
             }
@@ -617,6 +670,13 @@ namespace Kinovea.ScreenManager
             List<KeyValuePair<SwimOfficialUnit, SwimOfficialEntry>> lane = all.Where(x => x.Value.Lane == q.Lane && x.Value.Time.HasValue).ToList();
             if (lane.Count == 0)
             {
+                // (2.43.0) The heat of a video of the phone without results yet (they come out a few minutes after it).
+                if (q.Heat && found.LinkUnit != null && !all.Any(x => x.Value.Time.HasValue))
+                {
+                    found.Error = HeatNotOut();
+                    return found;
+                }
+
                 found.Error = SwimLang.T("κανείς με χρόνο στον διάδρομο ") + q.Lane.ToString(CultureInfo.InvariantCulture) + SwimLang.T(" του αγωνίσματος") +
                     (found.AthleteNotFound ? SwimLang.T(", και ο αθλητής δεν βρέθηκε") : "");
                 return found;
@@ -628,6 +688,15 @@ namespace Kinovea.ScreenManager
             bool sure = !found.AthleteNotFound && found.Missing == 0 && !found.Truncated && q.Final.HasValue &&
                 Math.Abs(lane[0].Value.Time.Value - q.Final.Value) <= 0.5 &&
                 (lane.Count == 1 || Math.Abs(lane[1].Value.Time.Value - q.Final.Value) > 1.0);
+
+            // (2.43.0) The heat of a video of the phone: its swimmer of the lane is the race's (the time on the video, when there is one,
+            // is checked before it goes in: OfferOfficial).
+            if (q.Heat && found.LinkUnit != null && !found.AthleteNotFound && found.Missing == 0 && lane.Count == 1)
+            {
+                sure = true;
+                found.How = SwimLang.T("με τη σειρά του κινητού και τον διάδρομο");
+            }
+
             if (!sure)
             {
                 found.Choices = lane;
@@ -830,7 +899,9 @@ namespace Kinovea.ScreenManager
             // (2.42.0) A relay with its swimmers: the team is the race's (its name), each swimmer his leg's (RelayLegs).
             List<SwimRelayLeg> relayLegs = found.Unit.Relay && Race.Relay && e.Members.Count > 0 ? RelayLegsOf(e, q.Registry, Race.RelayLegs) : null;
             SwimAthlete athlete = relayLegs != null ? null : RegistryAthlete(e, q.Registry);
-            bool keepAthlete = !found.ByAthlete && !string.IsNullOrWhiteSpace(Race.Athlete) && (athlete == null || athlete.Id != (Race.AthleteId ?? ""));
+            // (2.43.0) Not the athlete of the lane looked for before in the heat of a video of the phone: the lane given decides.
+            bool keepAthlete = !q.LaneDecides && !found.ByAthlete && !string.IsNullOrWhiteSpace(Race.Athlete) &&
+                (athlete == null || athlete.Id != (Race.AthleteId ?? ""));
             List<double> times = e.OfficialTimes();
             StringBuilder b = new StringBuilder();
             b.Append(SwimLang.T("Βρέθηκε ")).Append(found.How).Append(":\n\n");
@@ -863,7 +934,14 @@ namespace Kinovea.ScreenManager
             if (found.Missing > 0)
                 b.Append(SwimLang.T("(Δεν διαβάστηκαν τα αποτελέσματα ")).Append(found.Missing.ToString(CultureInfo.InvariantCulture)).Append(SwimLang.T(" σειρών.)\n"));
             b.Append(SwimLang.T("\nΝα μπουν στην ανάλυση; (Ο τερματισμός και οι τοίχοι στους επίσημους χρόνους, όσα σημάδια δεν έχεις ελέγξει μετακινούνται.)"));
-            if (MessageBox.Show(DialogOwner, b.ToString(), title, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+
+            // (2.43.0) The swimmer of the lane of the heat of a video of the phone (or the one chosen in the list of its heat) goes in
+            // without a question («Αναίρεση» takes him out): asked as before when the time on the video is another, the race keeps an
+            // athlete of the analyst who is not him, or the athlete of the race has another lane in the heat.
+            bool auto = q.Heat && found.LinkUnit != null && !keepAthlete && times != null && times.Count > 0 &&
+                !(onVideo.HasValue && e.Time.HasValue && Math.Abs(e.Time.Value - onVideo.Value) > 1.0) &&
+                !(found.ByAthlete && q.Lane > 0 && e.Lane > 0 && e.Lane != q.Lane);
+            if (!auto && MessageBox.Show(DialogOwner, b.ToString(), title, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             {
                 Status(SwimLang.T("🔗 Δεν μπήκαν επίσημοι χρόνοι."), false);
                 return;
@@ -896,6 +974,16 @@ namespace Kinovea.ScreenManager
             // (2.15.0) The round, the gender and the competition of the title of the pasted results, now that its times are taken (the
             // references follow the gender: below).
             bool titleDetails = found.TitleEvent != null && ApplyEventDetails(Race, found.TitleEvent).Count > 0;
+
+            // (2.43.0) The lane decides: the athlete of the lane looked for before goes (the program's, not the analyst's).
+            if (q.LaneDecides && (relayLegs != null || athlete == null || athlete.Id != (Race.AthleteId ?? "")))
+            {
+                Race.Athlete = "";
+                Race.AthleteId = "";
+                Race.AthleteBirthYear = "";
+                Race.AthleteCategory = "";
+                Race.AthleteClub = "";
+            }
 
             if (!keepAthlete && athlete != null && athlete.Id != (Race.AthleteId ?? ""))
                 SetAthlete(athlete);
@@ -954,6 +1042,10 @@ namespace Kinovea.ScreenManager
             // (2.42.0) Not from a relay's team.
             if (!keepAthlete && relayLegs == null && !found.Unit.Relay)
                 RememberOfficialAthlete(e, athlete, found.ByAthlete, found.Unit.Source == "paste");
+
+            // (2.43.0) What went in without a question said (with «Αναίρεση»), and the athlete it gave kept as the program's.
+            if (auto)
+                HeatOfficialIn(e, times);
         }
 
         /// <summary>

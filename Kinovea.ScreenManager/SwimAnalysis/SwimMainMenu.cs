@@ -398,8 +398,12 @@ namespace Kinovea.ScreenManager
             HashSet<ToolStripItem> placed = new HashSet<ToolStripItem>();
             Func<string, ToolStripItem> named = n => had.Values.SelectMany(l => l).FirstOrDefault(i => i.Name == n);
 
-            // Αρχείο: open, recent, the folder watched; the drawings of the video; closing (leaving at the end).
-            Put(file, placed, named, "mnuOpenFile", "mnuHistory", "mnuOpenReplayWatcher",
+            // Αρχείο: open, recent, the folder watched, (2.43.0) the videos of the phone with their heats; the drawings of the video;
+            // closing (leaving at the end).
+            ToolStripMenuItem phone = Entry("📱 Βίντεο κινητού με σειρές…", null, () => FormSwimPhoneImport.ShowFor(strip.FindForm()));
+            phone.Name = "swimPhoneHeats";
+            Tip(phone, "Τα βίντεο του κινητού με τη σειρά της ετικέτας «Σειρά» πριν από το καθένα: νέο όνομα, το αγώνισμα στην ανάλυση και τα επίσημα περάσματα μόλις γράψεις τον διάδρομο.");
+            Put(file, placed, named, "mnuOpenFile", "mnuHistory", "mnuOpenReplayWatcher", phone,
                 Header("Σχέδια και σημειώσεις του βίντεο"), "mnuLoadAnnotations", "mnuSave", "mnuSaveAs", "mnuUnloadAnnotations",
                 null, "mnuCloseFile", "mnuCloseFile2");
 

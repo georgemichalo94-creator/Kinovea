@@ -1674,5 +1674,12 @@ namespace Kinovea.ScreenManager
 
         /// <summary>Perspective calibrations of the water surface (shared by all the swimmers of the video).</summary>
         public List<SwimCalibration> Calibrations = new List<SwimCalibration>();
+
+        /// <summary>
+        /// (2.43.0) The heat of a video of the phone (the label of the shortcut «Σειρά» before it, Αρχείο › Βίντεο κινητού με σειρές): the
+        /// event of its new analyses and, once the lane is given, the official times of its swimmer. Null for the other videos.
+        /// </summary>
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public SwimPhoneHeat Heat;
     }
 }

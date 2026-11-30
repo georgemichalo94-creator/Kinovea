@@ -522,6 +522,23 @@ jobs:
         path: relays
         if-no-files-found: ignore
 
+    - name: Swim videos of the phone with their heats
+      id: phoneheats
+      continue-on-error: true
+      shell: pwsh
+      timeout-minutes: 6
+      run: |
+        # (2.43.0) The videos of the phone with the labels of the shortcut «Σειρά», on fictional labels, videos and live results: the
+        # labels and their QR codes, the start and the length of a video from its boxes, each video with its label, the heats near a
+        # video without one, the names, the heat with the analyses of a video, the heat into a race, the official times of the swimmer
+        # of a lane of the heat without a question; the window on a fictional folder (its pictures); the English of the new texts.
+        $out = & powershell -NoProfile -ExecutionPolicy Bypass -File .\SwimAnalysis\tests\phone_heats\ph_ci.ps1 -sm Kinovea\bin\x64\Release\Kinovea.ScreenManager.dll -bin Kinovea\bin\x64\Release -out phone-heats 2>&1
+        $code = $LASTEXITCODE
+        $out | ForEach-Object { Write-Output $_ }
+        $bad = @($out | Where-Object { "$_" -like 'FAIL *' })
+        if ($code -ne 0 -or $bad.Count -gt 0) { Write-Output ('::error title=Swim phone heats::exit ' + $code + ' | ' + (($bad + ($out | Select-Object -Last 6)) -join ' | ')); exit 1 }
+        Write-Output ('::notice title=Swim phone heats::' + ($out | Select-Object -Last 1))
+
     - name: Swim capture wall images
       if: always()
       continue-on-error: true
@@ -769,6 +786,16 @@ jobs:
             $up11 = "https://uploads.github.com/repos/${{ github.repository }}/releases/$($release.id)/assets?name=relays.zip"
             $a11 = Invoke-RestMethod $up11 -Method Post -Headers $headers -InFile relays.zip -ContentType "application/zip"
             Write-Output "::notice title=Draft release relay pictures::$($a11.name) $($a11.size) bytes"
+          }
+          # (2.43.0) The pictures of the window of the videos of the phone with their heats (a fictional folder), for a look.
+          if ((Test-Path phone-heats) -and @(Get-ChildItem phone-heats).Count -gt 0) {
+            Compress-Archive -Path phone-heats\* -DestinationPath phone-heats.zip -Force
+            foreach ($a in @($release.assets)) {
+              if ($a -and $a.name -eq 'phone-heats.zip') { Invoke-RestMethod "$api/releases/assets/$($a.id)" -Method Delete -Headers $headers | Out-Null }
+            }
+            $up12 = "https://uploads.github.com/repos/${{ github.repository }}/releases/$($release.id)/assets?name=phone-heats.zip"
+            $a12 = Invoke-RestMethod $up12 -Method Post -Headers $headers -InFile phone-heats.zip -ContentType "application/zip"
+            Write-Output "::notice title=Draft release phone heat pictures::$($a12.name) $($a12.size) bytes"
           }
         } catch {
           $detail = $_.ErrorDetails.Message
