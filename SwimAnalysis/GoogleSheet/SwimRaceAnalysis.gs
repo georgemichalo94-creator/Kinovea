@@ -108,9 +108,15 @@
  *      2.29.3: κάθε αγώνας του meets ως κείμενο JSON: το iPhone έδειχνε τα λεξικά των αγώνων με τα περιεχόμενά τους, όχι με τα
  *      ονόματά τους.
  *      2.29.4: στο «Ποιος αγώνας;» το κομμάτι του ονόματος που ξεχωρίζει δύο αγώνες με την ίδια αρχή, και από κάτω «N σειρές · ώρες».
+ * 2.30.0 (με το Kinovea 2.44.0): οι ζώνες ΔΑΚ (ELITE / ΥΨΗΛΟ / ΜΕΤΡΙΟ / ΧΑΜΗΛΟ) του στροφόμετρου από τις αναλύσεις μας, ανά φύλο, στυλ,
+ *      απόσταση και πισίνα: ELITE ως το καλύτερο 10% του μέσου ΔΑΚ, ΥΨΗΛΟ ως το 25%, ΜΕΤΡΙΟ ως το 75%, από 10 αναλύσεις και πάνω.
+ *      Το φύλλο «Ζώνες ΔΑΚ» (στο αρχείο των αναφορών) ενημερώνεται σε κάθε αποθήκευση ανάλυσης και στην καταχώριση της βιβλιοθήκης·
+ *      το μενού «Ζώνες ΔΑΚ» τις ξαναβγάζει όλες από το ευρετήριο· με «Χειροκίνητα» μια γραμμή κρατά τα όριά της. Το Kinovea τις παίρνει
+ *      με τις αναλύσεις του αγωνίσματος (analyses: dakZones) και τις στέλνει πίσω με τον αγώνα (race.dakZones): ίδιες στο βίντεο και
+ *      στο PDF. Δεν μετρούν προπονήσεις, DQ, ομαδικά, σκέλη ομαδικών και οι αγώνες του παλιού Excel με χεριές ανά 50.
  */
 
-var SWIM_VERSION = '2.29.4';
+var SWIM_VERSION = '2.30.0';
 var SWIM_APP_ID = 'kinovea-swim';
 var SWIM_INDEX_SHEET = 'Αγώνες';
 var SWIM_SUMMARY_SHEET = 'Αναλύσεις Αγώνων';
@@ -133,6 +139,12 @@ var SWIM_REPORT_FOLDER = 'Swim Race Reports';
  * στη γραμμή όπου τελειώνει κάθε 50άρι, κάτω από το πλακίδιο του ΔΑΚ και στην πρώτη σελίδα του PDF («Με μια ματιά»).
  */
 var SWIM_DAK50 = true;
+
+/**
+ * (2.30.0) Οι ζώνες ΔΑΚ (φύλλο «Ζώνες ΔΑΚ») ενημερώνονται σε κάθε αποθήκευση ανάλυσης και στην καταχώριση της βιβλιοθήκης (false: όπως
+ * πριν, για τις συγκρίσεις με τις παλιές εκδόσεις στα tests).
+ */
+var SWIM_DAK_ZONES = true;
 
 /**
  * (2.9.5) Τα γραφήματα του PDF: τα γραφήματα του Google (όσα δεν έχουν εικόνα του Kinovea για τις τιμές τους) χωρίς τις τιμές
@@ -285,6 +297,10 @@ function swimHandleRequest_(req) {
       var out = { ok: true, version: SWIM_VERSION, analyses: swimAnalysesFor_(q) };
       // 2.8.0: και οι αναλύσεις άλλων αθλητών του αγωνίσματος, για σύγκριση στο βίντεο (με τους χρόνους τους).
       if (q.others) out.others = swimEventAnalyses_(q);
+      // 2.30.0: οι ζώνες ΔΑΚ του αγωνίσματος (το στροφόμετρο του βίντεο)· null όταν το αγώνισμα δεν έχει (ή δεν υπάρχει το φύλλο).
+      if (q.others) {
+        try { out.dakZones = swimDakZonesFor_(q); } catch (e) { out.dakZones = null; }
+      }
       return out;
     },
     benchmarks: function () { return { ok: true, version: SWIM_VERSION, levels: SWIM_BENCH_LEVELS, benchmarks: swimBenchmarks_() }; },
@@ -1105,6 +1121,11 @@ function swimUpsertRace_(rawRace, opts) {
   if (race.kind !== 'training') swimWriteSummary_(race, analysis, kpi, sheetUrl);
   // (2.28.0) Ομαδικό: και μία γραμμή για κάθε κολυμβητή του KOE App, με το σκέλος του.
   if (swimIsRelayOfFour_(race)) swimWriteRelaySummaries_(race, analysis, sheetUrl);
+  // (2.30.0) Ο μέσος ΔΑΚ της ανάλυσης (ο ίδιος με το PDF) στις ζώνες του αγωνίσματός της· ένα λάθος εδώ δεν σταματά την ανάλυση.
+  if (SWIM_DAK_ZONES) {
+    try { swimDakNote_(ss, race, kpi.dak); } catch (e) { /* χωρίς ενημέρωση των ζωνών */ }
+    step('dak');
+  }
 
   var result = {
     ok: true,
@@ -1891,6 +1912,9 @@ function swimNormalizeRace_(raw) {
     // Τα γραφήματα του report σχεδιασμένα από το Kinovea (εικόνες στο Drive), με το hash των τιμών από τις οποίες σχεδιάστηκαν.
     chartImages: swimChartImages_(r.chartImages)
   };
+  // (2.30.0) Οι ζώνες ΔΑΚ με τις οποίες το Kinovea σχεδίασε το στροφόμετρο του βίντεο (null: όπως είναι στο φύλλο «Ζώνες ΔΑΚ»)· μόνο
+  // όταν τις στέλνει (ο αγώνας χωρίς αυτές μένει όπως ήταν).
+  if (r.dakZones !== undefined) race.dakZones = swimDakZonesNorm_(r.dakZones);
 
   // 2.15.0: η αποδέσμευση όπως μαρκαρίστηκε στο βίντεο, όταν στο feetOff είναι ο επίσημος χρόνος αντίδρασης: η πτήση μετριέται
   // από αυτήν (όπως στο Kinovea), αφού η είσοδος είναι κι αυτή χρόνος του βίντεο. Μόνο όταν υπάρχει (ίδιο αντικείμενο αλλιώς).
@@ -7848,6 +7872,308 @@ function swimBenchmarksFor_(race, list) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// (2.30.0) Ζώνες ΔΑΚ: ELITE / ΥΨΗΛΟ / ΜΕΤΡΙΟ / ΧΑΜΗΛΟ από τον μέσο ΔΑΚ των αναλύσεών μας, ανά φύλο, στυλ, απόσταση και πισίνα
+//
+// Το φύλλο «Ζώνες ΔΑΚ» (στο αρχείο των αναφορών) έχει μία γραμμή ανά αγώνισμα: πόσες αναλύσεις μετρούν, τα όρια (ELITE ως το καλύτερο
+// 10%, ΥΨΗΛΟ ως το 25%, ΜΕΤΡΙΟ ως το 75%· πάνω από αυτό ΧΑΜΗΛΟ), την κλίμακα του καντράν και, στην κρυφή στήλη «Τιμές», τον μέσο ΔΑΚ
+// κάθε ανάλυσης (Race ID → τιμή). Κάθε αποθήκευση ανάλυσης ενημερώνει τη γραμμή της (swimDakNote_)· το μενού «Ζώνες ΔΑΚ» τις
+// ξαναβγάζει όλες από το ευρετήριο (swimDakRebuild_). Με «Χειροκίνητα» τα όρια μιας γραμμής μένουν όπως τα έγραψε ο χρήστης.
+// Το Kinovea τις παίρνει με τις αναλύσεις του αγωνίσματος, τις κρατά στον αγώνα και τις στέλνει πίσω (race.dakZones): το βίντεο και
+// το PDF δείχνουν τις ίδιες. Η σύγκριση γίνεται στα δύο δεκαδικά, όπως φαίνεται ο ΔΑΚ.
+// ---------------------------------------------------------------------------------------------
+
+var SWIM_DAK_SHEET = 'Ζώνες ΔΑΚ';
+var SWIM_DAK_HEADERS = ['Φύλο', 'Στυλ', 'Απόσταση', 'Πισίνα', 'Αναλύσεις', 'ELITE ως', 'ΥΨΗΛΟ ως', 'ΜΕΤΡΙΟ ως', 'Κλίμακα από', 'Κλίμακα ως',
+  'Χειροκίνητα', 'Ενημέρωση', 'Τιμές'];
+var SWIM_DAK_COL = { n: 4, elite: 5, high: 6, avg: 7, min: 8, max: 9, manual: 10, updated: 11, values: 12 };
+
+/** Από πόσες αναλύσεις βγαίνουν ζώνες, και τα ποσοστά των ορίων: ELITE ως το καλύτερο 10%, ΥΨΗΛΟ ως το 25%, ΜΕΤΡΙΟ ως το 75%. */
+var SWIM_DAK_MIN = 10;
+var SWIM_DAK_SHARES = { elite: 0.10, high: 0.25, avg: 0.75 };
+var SWIM_DAK_GENDERS = { M: 'Ανδρών', F: 'Γυναικών' };
+var SWIM_DAK_NAMES = ['ELITE', 'ΥΨΗΛΟ', 'ΜΕΤΡΙΟ', 'ΧΑΜΗΛΟ'];
+
+/**
+ * Το αγώνισμα ενός αγώνα για τις ζώνες ({ key, gender, style, distance, pool, poolUnit }), null όταν δεν μετρά: προπόνηση, DQ, ομαδικό,
+ * σκέλος ομαδικού, χεριές ανά 50 του παλιού Excel (ο ΔΑΚ τους είναι όλου του 50, με τη στροφή), χωρίς φύλο.
+ */
+function swimDakEvent_(race) {
+  if (!race || race.kind === 'training' || race.dq || race.relay || race.relayLeg || race.strokesPer50) return null;
+  var g = swimGenderCode_(race.gender);
+  var style = swimStyleCode_(race.style) || (['fs', 'bk', 'br', 'fly', 'im'].indexOf(race.style) >= 0 ? race.style : null);
+  var distance = swimNum_(race.distance), pool = swimNum_(race.pool) || 50;
+  if (!g || !style || !(distance > 0)) return null;
+  var unit = race.poolUnit === 'yd' ? 'yd' : 'm';
+  return { key: [g, style, distance, pool, unit].join('|'), gender: g, style: style, distance: distance, pool: pool, poolUnit: unit };
+}
+
+/** Μια τιμή του ΔΑΚ στα δύο δεκαδικά (όπως φαίνεται), null αν δεν είναι τιμή. */
+function swimDak2_(v) {
+  var n = swimNum_(v);
+  return n !== null && n > 0 && n < 100 ? Math.round(n * 100 + 1e-9) / 100 : null;
+}
+
+/**
+ * Τα όρια από τις τιμές (με γραμμική παρεμβολή, όπως το PERCENTILE του φύλλου), στα δύο δεκαδικά, και η κλίμακα του καντράν
+ * (ανά 0.5, 0.6 του εύρους ELITE–ΜΕΤΡΙΟ πέρα από τα δύο άκρα): { n, elite, high, avg, min, max }· με λιγότερες από SWIM_DAK_MIN τιμές
+ * μόνο { n }.
+ */
+function swimDakZonesOf_(values) {
+  var v = (values || []).map(swimDak2_).filter(function (x) { return x !== null; }).sort(function (a, b) { return a - b; });
+  var n = v.length;
+  if (n < SWIM_DAK_MIN) return { n: n };
+  var at = function (p) {
+    var r = p * (n - 1), i = Math.floor(r + 1e-9), f = r - i;
+    return i + 1 < n ? v[i] + (v[i + 1] - v[i]) * f : v[i];
+  };
+  var e = swimDak2_(at(SWIM_DAK_SHARES.elite)), h = swimDak2_(at(SWIM_DAK_SHARES.high)), a = swimDak2_(at(SWIM_DAK_SHARES.avg));
+  return swimDakScale_({ n: n, elite: e, high: h, avg: a });
+}
+
+/** Η κλίμακα του καντράν για τα όρια (όταν δεν τη δίνει ο χρήστης): ανά 0.5, τουλάχιστον 2 μονάδες. */
+function swimDakScale_(z) {
+  var span = Math.max(0.6, z.avg - z.elite);
+  var lo = Math.floor((z.elite - 0.6 * span) * 2 + 1e-9) / 2, hi = Math.ceil((z.avg + 0.6 * span) * 2 - 1e-9) / 2;
+  if (hi - lo < 2) { lo = Math.floor(((lo + hi) / 2 - 1) * 2) / 2; hi = lo + 2; }
+  z.min = typeof z.min === 'number' && z.min < z.elite ? z.min : Math.max(0, lo);
+  z.max = typeof z.max === 'number' && z.max > z.avg ? z.max : hi;
+  return z;
+}
+
+/**
+ * Οι ζώνες όπως έρχονται από το Kinovea (race.dakZones) ή από το φύλλο: { n, elite, high, avg, min, max, manual } με ELITE ≤ ΥΨΗΛΟ ≤
+ * ΜΕΤΡΙΟ, αλλιώς null.
+ */
+function swimDakZonesNorm_(z) {
+  if (!z || typeof z !== 'object') return null;
+  var e = swimDak2_(z.elite), h = swimDak2_(z.high), a = swimDak2_(z.avg);
+  if (e === null || h === null || a === null || e > h || h > a) return null;
+  var out = { n: Math.max(0, Math.round(swimNum_(z.n) || 0)), elite: e, high: h, avg: a, manual: !!z.manual };
+  var lo = swimNum_(z.min), hi = swimNum_(z.max);
+  if (lo !== null) out.min = lo;
+  if (hi !== null) out.max = hi;
+  return swimDakScale_(out);
+}
+
+/** Η ζώνη μιας τιμής (0 ELITE, 1 ΥΨΗΛΟ, 2 ΜΕΤΡΙΟ, 3 ΧΑΜΗΛΟ) στα δύο δεκαδικά, όπως φαίνεται· null χωρίς ζώνες ή τιμή. */
+function swimDakZoneOf_(zones, value) {
+  var z = swimDakZonesNorm_(zones), v = swimDak2_(value);
+  if (!z || v === null) return null;
+  return v <= z.elite ? 0 : (v <= z.high ? 1 : (v <= z.avg ? 2 : 3));
+}
+
+function swimDakSheet_(ss) {
+  var sh = ss.getSheetByName(SWIM_DAK_SHEET);
+  if (sh) return sh;
+  sh = ss.insertSheet(SWIM_DAK_SHEET);
+  sh.getRange(1, 1, 1, SWIM_DAK_HEADERS.length).setValues([SWIM_DAK_HEADERS]).setFontWeight('bold').setBackground(SWIM_COLORS.header);
+  sh.getRange(1, 5).setNote('Πόσες αναλύσεις αγώνων με χεριές μετρούν (όχι προπονήσεις, DQ, ομαδικά, ούτε οι αγώνες του παλιού Excel με χεριές ανά 50). ' +
+    'Ζώνες βγαίνουν από ' + SWIM_DAK_MIN + ' και πάνω.');
+  sh.getRange(1, 6).setNote('Ο μέσος ΔΑΚ ως το καλύτερο 10% των αναλύσεων (μικρότερος ΔΑΚ = καλύτερα).');
+  sh.getRange(1, 7).setNote('Ως το καλύτερο 25%.');
+  sh.getRange(1, 8).setNote('Ως το 75%. Πάνω από αυτό: ΧΑΜΗΛΟ.');
+  sh.getRange(1, 11).setNote('Τσεκαρισμένο: τα όρια και η κλίμακα της γραμμής μένουν όπως τα έγραψες (δεν ξαναβγαίνουν από τις αναλύσεις).');
+  sh.setFrozenRows(1);
+  [80, 90, 80, 70, 85, 80, 80, 85, 90, 90, 95, 125, 120].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+  sh.hideColumns(SWIM_DAK_COL.values + 1);
+  return sh;
+}
+
+/** Οι γραμμές του φύλλου: [{ row, key, gender, style, distance, pool, poolUnit, values: { raceId: ΔΑΚ }, manual, typed }]. */
+function swimDakRows_(sh) {
+  var last = sh.getLastRow();
+  if (last < 2) return [];
+  var data = sh.getRange(2, 1, last - 1, SWIM_DAK_HEADERS.length).getValues();
+  var out = [];
+  data.forEach(function (r, i) {
+    var g = swimGenderCode_(r[0]), style = swimStyleCode_(r[1]), distance = swimNum_(r[2]);
+    if (!g || !style || !(distance > 0)) return;
+    var pool = swimPoolValue_(r[3]), unit = swimPoolUnit_(null, r[3]);
+    var values = {};
+    try {
+      var parsed = JSON.parse(String(r[SWIM_DAK_COL.values] || '{}'));
+      if (parsed && typeof parsed === 'object') values = parsed;
+    } catch (e) { values = {}; }
+    var m = r[SWIM_DAK_COL.manual];
+    out.push({ row: i + 2, key: [g, style, distance, pool, unit].join('|'), gender: g, style: style, distance: distance, pool: pool, poolUnit: unit,
+      values: values, manual: m === true || /^(TRUE|ΝΑΙ|YES|X|✓)$/.test(swimNormText_(m)),
+      typed: { elite: r[SWIM_DAK_COL.elite], high: r[SWIM_DAK_COL.high], avg: r[SWIM_DAK_COL.avg], min: r[SWIM_DAK_COL.min], max: r[SWIM_DAK_COL.max] } });
+  });
+  return out;
+}
+
+/** Οι ζώνες μιας γραμμής: όπως τις έγραψε ο χρήστης (Χειροκίνητα, όταν είναι σωστές), αλλιώς από τις τιμές της. */
+function swimDakRowZones_(row) {
+  var ids = Object.keys(row.values);
+  var z = swimDakZonesOf_(ids.map(function (id) { return row.values[id]; }));
+  if (row.manual) {
+    var typed = swimDakZonesNorm_({ n: z.n, elite: row.typed.elite, high: row.typed.high, avg: row.typed.avg, min: row.typed.min, max: row.typed.max, manual: true });
+    if (typed) return typed;
+  }
+  return z;
+}
+
+/** Γράφει μια γραμμή του φύλλου (στη θέση της, ή στο τέλος όταν είναι νέα). */
+function swimDakWriteRow_(sh, row, stamp) {
+  var z = swimDakRowZones_(row);
+  var at = row.row || Math.max(1, sh.getLastRow()) + 1;
+  row.row = at;
+  var num = function (v) { return typeof v === 'number' && isFinite(v) ? v : ''; };
+  sh.getRange(at, 1, 1, SWIM_DAK_HEADERS.length).setValues([[SWIM_DAK_GENDERS[row.gender] || row.gender, SWIM_STYLE_NAMES[row.style] || row.style,
+    row.distance, swimPoolLabel_({ pool: row.pool, poolUnit: row.poolUnit }), z.n, num(z.elite), num(z.high), num(z.avg), num(z.min), num(z.max),
+    !!row.manual, stamp, JSON.stringify(row.values)]]);
+  sh.getRange(at, SWIM_DAK_COL.elite + 1, 1, 5).setNumberFormat('0.00');
+  sh.getRange(at, SWIM_DAK_COL.manual + 1).setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
+}
+
+function swimDakStamp_() {
+  return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy HH:mm');
+}
+
+/**
+ * (2.30.0) Ο μέσος ΔΑΚ μιας ανάλυσης στη γραμμή του αγωνίσματός της (σε κάθε αποθήκευση): μπαίνει ή αλλάζει, και βγαίνει από άλλη
+ * γραμμή (όταν άλλαξε το αγώνισμα, το φύλο ή η πισίνα, ή όταν δεν μετρά πια: DQ, χωρίς χεριές). Τα όρια των γραμμών που άλλαξαν
+ * ξαναβγαίνουν. Επιστρέφει πόσες γραμμές άλλαξαν.
+ */
+function swimDakNote_(ss, race, dak) {
+  return swimDakNoteMany_(ss, [{ race: race, dak: dak }]);
+}
+
+/** Το ίδιο για πολλές αναλύσεις μαζί (η καταχώριση της βιβλιοθήκης): μία ανάγνωση του φύλλου, κάθε γραμμή που άλλαξε γράφεται μία φορά. */
+function swimDakNoteMany_(ss, list) {
+  var items = (list || []).filter(function (x) { return x && x.race && x.race.id; }).map(function (x) {
+    var ev = swimDakEvent_(x.race);
+    return { id: String(x.race.id), ev: ev, value: ev ? swimDak2_(x.dak) : null };
+  });
+  if (!items.length) return 0;
+  var sh = ss.getSheetByName(SWIM_DAK_SHEET);
+  // Χωρίς το φύλλο, και τίποτα να γραφτεί (π.χ. μια προπόνηση): δεν φτιάχνεται.
+  if (!sh && !items.some(function (x) { return x.value !== null; })) return 0;
+  sh = sh || swimDakSheet_(ss);
+  var rows = swimDakRows_(sh), byKey = {}, changed = [];
+  rows.forEach(function (r) { byKey[r.key] = r; });
+  var mark = function (r) { if (changed.indexOf(r) < 0) changed.push(r); };
+  items.forEach(function (x) {
+    rows.forEach(function (r) {
+      var has = Object.prototype.hasOwnProperty.call(r.values, x.id);
+      if (x.value !== null && r.key === x.ev.key) {
+        if (!has || r.values[x.id] !== x.value) { r.values[x.id] = x.value; mark(r); }
+      } else if (has) {
+        delete r.values[x.id];
+        mark(r);
+      }
+    });
+    if (x.value !== null && !byKey[x.ev.key]) {
+      var row = { row: null, key: x.ev.key, gender: x.ev.gender, style: x.ev.style, distance: x.ev.distance, pool: x.ev.pool, poolUnit: x.ev.poolUnit,
+        values: {}, manual: false, typed: {} };
+      row.values[x.id] = x.value;
+      rows.push(row);
+      byKey[row.key] = row;
+      mark(row);
+    }
+  });
+  var stamp = swimDakStamp_();
+  changed.forEach(function (r) { swimDakWriteRow_(sh, r, stamp); });
+  return changed.length;
+}
+
+/**
+ * (2.30.0) Όλες οι ζώνες από την αρχή, από το ευρετήριο: ο μέσος ΔΑΚ κάθε ανάλυσης που μετρά (το JSON της, κατά κομμάτια). Οι γραμμές
+ * «Χειροκίνητα» κρατούν τα όριά τους. Επιστρέφει { races, counted, events, withZones }.
+ */
+function swimDakRebuild_(ss) {
+  ss = ss || swimReportsSpreadsheet_();
+  var index = swimIndexSheet_(ss);
+  var last = index.getLastRow();
+  var sh = swimDakSheet_(ss);
+  var old = swimDakRows_(sh), keep = {};
+  old.forEach(function (r) { if (r.manual) keep[r.key] = r; });
+  var rows = {}, order = [], races = 0, counted = 0;
+  var CHUNK = 200;
+  for (var first = 2; first <= last; first += CHUNK) {
+    var n = Math.min(CHUNK, last - first + 1);
+    var ids = index.getRange(first, SWIM_IDX.id + 1, n, 1).getValues();
+    var texts = index.getRange(first, SWIM_IDX.json + 1, n, 1).getValues();
+    for (var i = 0; i < n; i++) {
+      var id = String(ids[i][0] === null || ids[i][0] === undefined ? '' : ids[i][0]).trim();
+      if (!id || !texts[i][0]) continue;
+      races++;
+      var race;
+      try { race = swimNormalizeRace_(JSON.parse(swimIndexText_(texts[i][0]))); } catch (e) { continue; }
+      race.id = id;
+      var ev = swimDakEvent_(race);
+      if (!ev) continue;
+      var dak;
+      try { dak = swimDak2_(swimAnalyze_(race).summary.avgDak); } catch (e) { dak = null; }
+      if (dak === null) continue;
+      counted++;
+      if (!rows[ev.key]) {
+        rows[ev.key] = { row: null, key: ev.key, gender: ev.gender, style: ev.style, distance: ev.distance, pool: ev.pool, poolUnit: ev.poolUnit,
+          values: {}, manual: !!keep[ev.key], typed: keep[ev.key] ? keep[ev.key].typed : {} };
+        order.push(ev.key);
+      }
+      rows[ev.key].values[id] = dak;
+    }
+  }
+  // Οι γραμμές «Χειροκίνητα» μένουν και χωρίς αναλύσεις.
+  Object.keys(keep).forEach(function (k) {
+    if (!rows[k]) { rows[k] = keep[k]; rows[k].values = {}; order.push(k); }
+  });
+  var styles = ['fs', 'bk', 'br', 'fly', 'im'];
+  order.sort(function (a, b) {
+    var x = rows[a], y = rows[b];
+    return styles.indexOf(x.style) - styles.indexOf(y.style) || x.distance - y.distance || (x.gender < y.gender ? 1 : (x.gender > y.gender ? -1 : 0)) ||
+      y.pool - x.pool || (x.poolUnit < y.poolUnit ? -1 : (x.poolUnit > y.poolUnit ? 1 : 0));
+  });
+  if (sh.getLastRow() >= 2) sh.getRange(2, 1, sh.getLastRow() - 1, SWIM_DAK_HEADERS.length).clearContent();
+  var stamp = swimDakStamp_(), withZones = 0;
+  order.forEach(function (k, j) {
+    var r = rows[k];
+    r.row = j + 2;
+    swimDakWriteRow_(sh, r, stamp);
+    if (swimDakRowZones_(r).elite !== undefined) withZones++;
+  });
+  return { races: races, counted: counted, events: order.length, withZones: withZones };
+}
+
+/**
+ * (2.30.0) Οι ζώνες του αγωνίσματος ενός αγώνα (ή του ερωτήματος του Kinovea, με style, distance, pool, poolUnit, gender, relay):
+ * { n, elite, high, avg, min, max, manual } όταν βγαίνουν, { n } με λίγες αναλύσεις, null όταν δεν μετρά ή δεν υπάρχει το φύλλο.
+ */
+function swimDakZonesFor_(query, ss) {
+  var q = query || {};
+  var ev = swimDakEvent_(swimNormalizeRace_({ kind: q.kind, style: q.style, distance: q.distance, relay: q.relay, relayLeg: q.relayLeg, pool: q.pool,
+    poolUnit: q.poolUnit, gender: q.gender, dq: q.dq, strokesPer50: q.strokesPer50, checkpoints: [] }));
+  if (!ev) return null;
+  ss = ss || swimReportsSpreadsheet_();
+  var sh = ss.getSheetByName(SWIM_DAK_SHEET);
+  if (!sh) return null;
+  var rows = swimDakRows_(sh);
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i].key !== ev.key) continue;
+    var z = swimDakRowZones_(rows[i]);
+    if (z.elite === undefined) return { n: z.n };
+    return { n: z.n, elite: z.elite, high: z.high, avg: z.avg, min: z.min, max: z.max, manual: !!z.manual };
+  }
+  return { n: 0 };
+}
+
+/** Μενού: οι ζώνες από όλες τις αναλύσεις και το φύλλο τους. */
+function swimOpenDakZones() {
+  var ss = swimReportsSpreadsheet_();
+  var res = swimDakRebuild_(ss);
+  var sh = swimDakSheet_(ss);
+  var url = ss.getUrl() + '#gid=' + sh.getSheetId();
+  var html = '<div style="font-family:Arial;font-size:13px;line-height:1.5">' +
+    '<p><a href="' + url + '" target="_blank">Άνοιγμα του φύλλου "' + SWIM_DAK_SHEET + '"</a></p>' +
+    '<p>Από ' + res.counted + ' αναλύσεις (από τις ' + res.races + ' του ευρετηρίου): ' + res.events + ' αγωνίσματα, τα ' + res.withZones +
+    ' με ζώνες (από ' + SWIM_DAK_MIN + ' αναλύσεις και πάνω).</p>' +
+    '<p>ELITE ως το καλύτερο 10%, ΥΨΗΛΟ ως το 25%, ΜΕΤΡΙΟ ως το 75%, πάνω από αυτό ΧΑΜΗΛΟ (μικρότερος ΔΑΚ = καλύτερα). ' +
+    'Με «Χειροκίνητα» τα όρια μιας γραμμής μένουν όπως τα γράφεις. Κάθε νέα ανάλυση ενημερώνει τη γραμμή της.</p></div>';
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(520).setHeight(260), 'Ζώνες ΔΑΚ');
+}
+
+// ---------------------------------------------------------------------------------------------
 // Ευρετήριο αγώνων
 // ---------------------------------------------------------------------------------------------
 
@@ -11440,7 +11766,7 @@ function swimLibraryImport_(file) {
   }
 
   var now = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy HH:mm');
-  var newIdx = [], newSum = [], refs = [], status = [], errors = [];
+  var newIdx = [], newSum = [], refs = [], status = [], errors = [], daks = [];
   var res = { imported: 0, updated: 0, references: 0, errors: errors };
   rows.forEach(function (row, i) {
     if (row[SWIM_LIB.on] !== true || String(row[SWIM_LIB.action]) === SWIM_LIB_ACTIONS[2]) return;
@@ -11473,6 +11799,7 @@ function swimLibraryImport_(file) {
     var sv = swimSummaryValues_(race, analysis, swimKpisFromAnalysis_(analysis), '', sumPdf[id] || '');
     if (sumRow[id]) summary.getRange(sumRow[id], 1, 1, sv.length).setValues([sv]);
     else { newSum.push(sv); sumRow[id] = -1; }
+    daks.push({ race: race, dak: analysis.summary.avgDak });
     if (row[SWIM_LIB.elite] === true) {
       var label = [race.athlete + (race.relayLeg ? ' (σκέλος)' : ''), [race.competition, race.round].filter(function (x) { return x; }).join(' ')]
         .filter(function (x) { return x; }).join(' – ');
@@ -11495,6 +11822,10 @@ function swimLibraryImport_(file) {
   refs.forEach(function (ref) {
     try { swimSaveReference_(ref); res.references++; } catch (e) { errors.push(ref.name + ': ' + (e && e.message ? e.message : e)); }
   });
+  // (2.30.0) Οι καταχωρισμένοι αγώνες στις ζώνες ΔΑΚ (όσοι μετρούν: όχι με χεριές ανά 50).
+  if (SWIM_DAK_ZONES) {
+    try { swimDakNoteMany_(reports, daks); } catch (e) { errors.push('Ζώνες ΔΑΚ: ' + (e && e.message ? e.message : e)); }
+  }
   if (status.length) {
     var stCol = rows.map(function (r) { return [r[SWIM_LIB.status]]; });
     var onCol = rows.map(function (r) { return [r[SWIM_LIB.on] === true]; });
@@ -11801,8 +12132,9 @@ function swimMergeAux_(plan, dryRun) {
   if (!plan.target) return out;
   var tss = plan.target.ss;
   var known = {};
+  // (2.30.0) Οι ζώνες ΔΑΚ δεν μεταφέρονται: κάθε ανάλυση που μεταφέρεται γράφει τον ΔΑΚ της στις ζώνες του target (swimUpsertRace_).
   [SWIM_INDEX_SHEET, SWIM_EVALS_SHEET, SWIM_LEARNING_SHEET, SWIM_TECH_LEARNING_SHEET, SWIM_REFERENCES_SHEET, SWIM_ELITE_SHEET, SWIM_BENCH_SHEET,
-    SWIM_LIBRARY_SHEET]
+    SWIM_LIBRARY_SHEET, SWIM_DAK_SHEET]
     .forEach(function (n) { known[n] = true; });
   var rowsOf = function (sh) {
     if (!sh || sh.getLastRow() < 2) return [];
@@ -12042,6 +12374,7 @@ function swimOnOpen(e) {
     .addItem('Elite αναφορές (άνοιγμα)', 'swimOpenReferences')
     .addItem('Η επιλεγμένη ανάλυση ως elite αναφορά', 'swimReferenceSelected')
     .addItem('Επίπεδα 2015–2024 (άνοιγμα)', 'swimOpenBenchmarks')
+    .addItem('Ζώνες ΔΑΚ (υπολογισμός από όλες τις αναλύσεις)', 'swimOpenDakZones')
     .addItem('Elite καρέ (άνοιγμα)', 'swimOpenEliteFrames')
     .addSeparator()
     .addItem('Δοκιμαστικός αγώνας (demo)', 'swimCreateDemo')
