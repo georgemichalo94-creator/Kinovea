@@ -94,7 +94,16 @@ foreach ($line in $cases) {
       $exchange = $race.Relay -and ($race.Distance % 4 -eq 0) -and ($w % ($race.Distance / 4) -eq 0)
       $change = ($styleAt.Invoke($null, @($race, [double]$w)) -ne $styleAt.Invoke($null, @($race, [double]($w + $race.Pool))))
       $title = $group[0].Group
-      if ($exchange -and $title -notlike 'ΑΛΛΑΓΗ ΣΚΥΤΑΛΗΣ*') { Fail $n ($what + ': the exchange at ' + $w + ' is "' + $title + '"') }
+      # (2.46.0) The exchange of a relay: the start of the next leg (its touch, F, E with its distance, K, B), its times from the touch.
+      $legNo = $(if ($exchange) { [int]($w / ($race.Distance / 4)) + 1 } else { 0 })
+      if ($exchange -and $title -ne ('ΣΚΕΛΟΣ ' + $legNo + ' · ΕΚΚΙΝΗΣΗ')) { Fail $n ($what + ': the exchange at ' + $w + ' is "' + $title + '"') }
+      if ($exchange) {
+        $en = @($ev | Where-Object { $_.Id -eq ('entry' + $w) })
+        if ($en.Count -ne 1 -or $en[0].Group -ne $title -or [string]$en[0].Distance -ne 'TurnEntry' -or $en[0].Wall -ne $w) { Fail $n ($what + ': the entry after the exchange at ' + $w + ' is not in its group with its distance') }
+        $legEvents = @($ev | Where-Object { $_.Group -eq $title })
+        $notFrom = @($legEvents | Where-Object { $null -ne $_.Time -and ($null -eq $_.LegFrom -or [Math]::Abs(($_.Time - $_.LegFrom) - $_.ShownTime) -gt 1e-9) })
+        if ($notFrom.Count -gt 0) { Fail $n ($what + ': the start of the leg at ' + $w + ' writes ' + $notFrom[0].Id + ' from the race, not from the touch') }
+      }
       elseif (-not $exchange -and $change -and $title -notlike 'ΑΛΛΑΓΗ ΣΤΥΛ*') { Fail $n ($what + ': the change of style at ' + $w + ' is "' + $title + '"') }
       elseif (-not $exchange -and -not $change -and $title -notlike 'ΣΤΡΟΦΗ*') { Fail $n ($what + ': the turn at ' + $w + ' is "' + $title + '"') }
       $b = @($group | Where-Object { $_.Id -eq ('breakout' + $w) })[0]
@@ -126,7 +135,10 @@ foreach ($line in $cases) {
     if ($marked.Count -gt 0) { Fail $n ($what + ': a marked checkpoint without a time (' + $marked[0].Id + ')') }
     $distances = @($ev | Where-Object { [string]$_.Distance -ne 'None' })
     $turns = [Math]::Max(0, [int][Math]::Ceiling($race.Distance / $race.Pool) - 1)
-    if ($distances.Count -ne 3 + $turns) { Fail $n ($what + ': ' + $distances.Count + ' distances to change instead of ' + (3 + $turns)) }
+    # (2.46.0) The entry after each exchange of a relay too.
+    $exchanges = 0
+    for ($w = $race.Pool; $w -lt $race.Distance; $w += $race.Pool) { if ($race.Relay -and ($race.Distance % 4 -eq 0) -and ($w % ($race.Distance / 4) -eq 0)) { $exchanges++ } }
+    if ($distances.Count -ne 3 + $turns + $exchanges) { Fail $n ($what + ': ' + $distances.Count + ' distances to change instead of ' + (3 + $turns + $exchanges)) }
 
     # The event the list follows: at the time of each event, that event (or a later one at the same time); before the start none.
     if ([int]$currentIndex.Invoke($null, [object[]]@($list, [System.Nullable[double]](-1.0))) -ne -1) { Fail $n ($what + ': an event before the start') }

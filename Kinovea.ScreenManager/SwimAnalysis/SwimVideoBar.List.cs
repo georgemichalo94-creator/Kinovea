@@ -360,7 +360,8 @@ namespace Kinovea.ScreenManager
                 Write(g, value, valueFont, vr, color, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
             }
 
-            string time = timed ? FormatRaceTime(e.Time.Value) : "–";
+            // (2.46.0) The start of a leg of a relay: its times from the touch (the leg from 0).
+            string time = timed ? FormatRaceTime(e.ShownTime.Value) : "–";
             Color timeColor = !timed ? SwimTheme.Faint : next ? SwimTheme.Amber : (e.Checkpoint > 0 && !e.Marked ? SwimTheme.Dim : Color.White);
             Size ts = TextRenderer.MeasureText(g, time, timeFont, Size.Empty, TextFormatFlags.NoPadding);
             float timeRight = Math.Min(colT, valueLeft - S(5));

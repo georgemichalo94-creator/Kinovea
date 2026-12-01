@@ -41,7 +41,10 @@ namespace Kinovea.ScreenManager
         Skeleton,
 
         /// <summary>(2.15.0) Two clicks on one frame of the glide: the toes, then the top of the head (the body length).</summary>
-        BodyLength
+        BodyLength,
+
+        /// <summary>(2.46.0) A relay: the entry of the head of the next swimmer after an exchange, from its wall (SwimTurnManual.EntryDist).</summary>
+        TurnEntry
     }
 
     public class SwimPoint

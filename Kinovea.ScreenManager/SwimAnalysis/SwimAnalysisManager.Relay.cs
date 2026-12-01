@@ -264,6 +264,69 @@ namespace Kinovea.ScreenManager
         }
         #endregion
 
+        #region The legs, each from its start (2.46.0)
+        /// <summary>
+        /// (2.46.0) A relay of four: the leg a race time is in (1–4). The next leg begins at the touch of its exchange (the time of the
+        /// wall, the official one where given): the start signal of the leg. 0: not a relay of four, or no time.
+        /// </summary>
+        public int RelayLegAt(double? raceTime)
+        {
+            if (Race == null || !Race.IsRelayOfFour || !raceTime.HasValue || Computed == null || Computed.Turns == null)
+                return 0;
+
+            int leg = 1;
+            foreach (SwimTurnComputed x in Computed.Turns.Where(t => t.Exchange && t.Touch.HasValue).OrderBy(t => t.Wall))
+            {
+                if (raceTime.Value >= x.Touch.Value - LegTolerance)
+                    leg = Math.Max(leg, SwimRelay.ExchangeAt(Race, x.Wall) + 1);
+            }
+
+            return leg;
+        }
+
+        /// <summary>The race time a leg is in from its signal, within half a frame of 100 fps (a time between two frames of the video).</summary>
+        private const double LegTolerance = 0.005;
+
+        /// <summary>(2.46.0) The wall where a leg (2–4) of a relay of four starts (its exchange); 0 for the first leg or none.</summary>
+        public int RelayLegWall(int leg)
+        {
+            return Race != null && Race.IsRelayOfFour && leg >= 2 && leg <= 4 ? (leg - 1) * Race.LegDistance : 0;
+        }
+
+        /// <summary>(2.46.0) The start signal of a leg (2–4): the race time of the touch of its exchange; null: none yet.</summary>
+        public double? RelayLegSignal(int leg)
+        {
+            int wall = RelayLegWall(leg);
+            if (wall <= 0 || Computed == null || Computed.Turns == null)
+                return null;
+
+            SwimTurnComputed x = Computed.Turns.FirstOrDefault(t => t.Wall == wall);
+            return x != null ? x.Touch : null;
+        }
+
+        /// <summary>
+        /// (2.46.0) The leg (2–4) whose start a race time is in: from the touch of its exchange to the first checkpoint after it that is
+        /// marked (as the start of the race lasts until its first checkpoint); 0 otherwise.
+        /// </summary>
+        public int RelayStartLegAt(double? raceTime)
+        {
+            int leg = RelayLegAt(raceTime);
+            int wall = RelayLegWall(leg);
+            if (wall <= 0 || Race == null || !Race.StartTimestamp.HasValue || Timing == null || !Timing.IsValid)
+                return 0;
+
+            long start = Race.StartTimestamp.Value;
+            foreach (int d in Race.Checkpoints.Where(x => x > wall))
+            {
+                SwimMark split = Race.GetSplit(d);
+                if (split != null && Timing.Seconds(split.Timestamp, start) <= raceTime.Value + LegTolerance)
+                    return 0;
+            }
+
+            return leg;
+        }
+        #endregion
+
         #region The snapshots of the exchanges
         /// <summary>The frames of feet off a block kept until the touch before them is marked (an early start marked first).</summary>
         private readonly List<KeyValuePair<string, Bitmap>> exchangeWaiting = new List<KeyValuePair<string, Bitmap>>();

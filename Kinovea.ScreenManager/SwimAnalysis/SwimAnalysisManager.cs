@@ -1254,6 +1254,16 @@ namespace Kinovea.ScreenManager
                     return;
                 }
             }
+            else if (target == SwimPickTarget.TurnEntry)
+            {
+                // (2.46.0) A relay: the entry after the exchange asked for (the leg of the bar or the window), else the one of the video.
+                wall = SwimRelay.ExchangeAt(Race, wallHint) > 0 ? wallHint : RelayLegWall(RelayLegAt(CurrentRaceTime));
+                if (wall <= 0)
+                {
+                    Status(SwimLang.T("Η απόσταση εισόδου μετά από αλλαγή μετριέται στα σκέλη 2–4 μιας σκυταλοδρομίας."), true);
+                    return;
+                }
+            }
 
             long? frame = MeasureFrame(target, wall);
             // (2.15.0) To the frame of the mark itself (a distance is where the head is at that moment: 0.4 s after the breakout the
@@ -1612,6 +1622,7 @@ namespace Kinovea.ScreenManager
                 case SwimPickTarget.StartUnderwater: what = SwimLang.T("Κάνε κλικ στο κεφάλι, εκεί που φτάνει στην επιφάνεια."); break;
                 case SwimPickTarget.StartBreakout: what = SwimLang.T("Κάνε κλικ στο κεφάλι, εκεί που βγαίνει από το νερό."); break;
                 case SwimPickTarget.TurnUnderwater: what = string.Format(CultureInfo.InvariantCulture, SwimLang.T("Στροφή {0}{1}: κάνε κλικ στο κεφάλι, εκεί που βγαίνει από το νερό."), wall, UnitLabel); break;
+                case SwimPickTarget.TurnEntry: what = string.Format(CultureInfo.InvariantCulture, SwimLang.T("Αλλαγή {0}{1}: κάνε κλικ στο κεφάλι του επόμενου, εκεί που μπαίνει στο νερό."), wall, UnitLabel); break;
                 case SwimPickTarget.FinishLastStroke: what = SwimLang.T("Κάνε κλικ στο σημείο εισόδου του χεριού στην τελευταία χεριά."); break;
                 case SwimPickTarget.PhaseEntry: what = SwimLang.T("Κάνε κλικ στο κεφάλι εκεί που μπαίνει στο νερό (απόσταση από τη γραμμή 0)."); break;
                 case SwimPickTarget.PhaseBreakout: what = SwimLang.T("Κάνε κλικ στο κεφάλι εκεί που βγαίνει από το νερό (απόσταση από τη γραμμή 0)."); break;
@@ -1631,6 +1642,7 @@ namespace Kinovea.ScreenManager
                 case SwimPickTarget.StartUnderwater: return SwimLang.T("Απόσταση κάτω από το νερό");
                 case SwimPickTarget.StartBreakout: return SwimLang.T("Απόσταση εξόδου (κεφάλι)");
                 case SwimPickTarget.TurnUnderwater: return string.Format(CultureInfo.InvariantCulture, SwimLang.T("Στροφή {0}{1}: απόσταση κάτω από το νερό"), wall, UnitLabel);
+                case SwimPickTarget.TurnEntry: return string.Format(CultureInfo.InvariantCulture, SwimLang.T("Αλλαγή {0}{1}: απόσταση εισόδου (κεφάλι)"), wall, UnitLabel);
                 case SwimPickTarget.FinishLastStroke: return SwimLang.T("Τερματισμός: απόσταση τελευταίας χεριάς");
                 case SwimPickTarget.PhaseEntry: return PendingPhaseTitle() + SwimLang.T(": απόσταση εισόδου");
                 case SwimPickTarget.PhaseBreakout: return PendingPhaseTitle() + SwimLang.T(": απόσταση εξόδου");
@@ -1648,6 +1660,7 @@ namespace Kinovea.ScreenManager
             switch (target)
             {
                 case SwimPickTarget.TurnUnderwater:
+                case SwimPickTarget.TurnEntry:
                     return Math.Abs(x - WallX(wall));
                 case SwimPickTarget.FinishLastStroke:
                     return Math.Abs(x - WallX(Race.Distance));
@@ -1682,6 +1695,7 @@ namespace Kinovea.ScreenManager
                     break;
                 case SwimPickTarget.EntryHands:
                 case SwimPickTarget.EntryHips:
+                case SwimPickTarget.TurnEntry:
                     most = 7;
                     break;
                 case SwimPickTarget.FinishLastStroke:
@@ -1739,6 +1753,7 @@ namespace Kinovea.ScreenManager
                     LearnUnderwater(wall, estimate, value);
                     break;
                 }
+                case SwimPickTarget.TurnEntry: Race.GetTurn(wall, true).EntryDist = value; break;
                 case SwimPickTarget.FinishLastStroke: Race.FinishLastStrokeDist = value; break;
                 case SwimPickTarget.PhaseEntry: entryPassed = SetPhaseEntryDistance(pendingPhaseId, value); break;
                 case SwimPickTarget.PhaseBreakout: Race.GetPhaseValues(pendingPhaseId, true).BreakoutDist = value; break;
@@ -1789,6 +1804,15 @@ namespace Kinovea.ScreenManager
                     line1 = 0;
                     line2 = 5;
                     break;
+                case SwimPickTarget.TurnEntry:
+                    {
+                        // (2.46.0) The entry after an exchange: its wall and its 5.
+                        double wx = WallX(wall);
+                        double dir = wx == 0 ? 1 : -1;
+                        line1 = wx;
+                        line2 = wx + dir * 5;
+                        break;
+                    }
                 case SwimPickTarget.StartUnderwater:
                 case SwimPickTarget.StartBreakout:
                     line1 = 5;
@@ -1877,6 +1901,20 @@ namespace Kinovea.ScreenManager
                 case SwimPickTarget.StartUnderwater:
                 case SwimPickTarget.StartBreakout:
                     return first(SwimMarkType.Breakout, start, firstWall);
+                case SwimPickTarget.TurnEntry:
+                    {
+                        // (2.46.0) The entry of the next swimmer after the exchange of this wall, as the calculation takes it (E after his
+                        // feet leave the block, before his breakout).
+                        SwimTurnComputed exchange = Computed != null && Computed.Turns != null ? Computed.Turns.FirstOrDefault(t => t.Wall == wall) : null;
+                        if (exchange == null || !exchange.Entry.HasValue)
+                            return null;
+
+                        double entry = exchange.Entry.Value;
+                        SwimMark mark = Race.Marks.Where(m => m.Type == SwimMarkType.Entry)
+                            .OrderBy(m => Math.Abs(Timing.Seconds(m.Timestamp, start) - entry))
+                            .FirstOrDefault();
+                        return mark != null && Math.Abs(Timing.Seconds(mark.Timestamp, start) - entry) < 0.0105 ? (long?)mark.Timestamp : null;
+                    }
                 case SwimPickTarget.TurnUnderwater:
                     {
                         SwimMark split = Race.GetSplit(wall);

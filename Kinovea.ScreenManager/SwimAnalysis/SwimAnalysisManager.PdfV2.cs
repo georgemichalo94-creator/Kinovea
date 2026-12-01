@@ -194,8 +194,11 @@ namespace Kinovea.ScreenManager
         /// <summary>A picture that is not there: one transparent pixel (the page keeps its place and its background).</summary>
         private const string NoPicture = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
-        /// <summary>The widest a picture of a snapshot goes into the pages (pixels): sharp in print, a small PDF.</summary>
-        private const int SnapshotPdfWidth = 1100;
+        /// <summary>
+        /// The widest a picture of a snapshot goes into the pages (pixels): sharp in print, a small PDF. (2.46.0) 1460: the snapshots of an
+        /// exchange go across the whole page (726 points), at twice its points (1100 until 2.45.1, for the small ones beside each other).
+        /// </summary>
+        private const int SnapshotPdfWidth = 1460;
 
         /// <summary>
         /// (2.42.0) The pages with the pictures of the snapshots they ask for: {{SNAP:id}} becomes the picture of the race's snapshot of that

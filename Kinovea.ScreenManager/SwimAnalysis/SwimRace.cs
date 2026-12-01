@@ -120,6 +120,13 @@ namespace Kinovea.ScreenManager
         public double? TurnTime;
 
         /// <summary>
+        /// (2.46.0) A relay: where the head of the next swimmer enters the water after the exchange of this wall, from the wall (the
+        /// leg starts there as the race from the start wall); typed or measured, null: none.
+        /// </summary>
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public double? EntryDist;
+
+        /// <summary>
         /// (2.9.8) UnderwaterDist is the estimate from the times (written with a breakout, SwimAnalysisManager.EstimateUnderwaterDistance),
         /// not measured on the video or typed: the speeds of the breakout are not computed from it (SwimTechCalculator).
         /// </summary>

@@ -26,7 +26,10 @@ namespace Kinovea.ScreenManager
         TurnBreakout,
 
         /// <summary>The last stroke to the wall of the finish (SwimRace.FinishLastStrokeDist).</summary>
-        FinishLastStroke
+        FinishLastStroke,
+
+        /// <summary>(2.46.0) A relay: the entry of the head of the next swimmer after an exchange, from its wall (SwimTurnManual.EntryDist).</summary>
+        TurnEntry
     }
 
     /// <summary>
@@ -94,6 +97,18 @@ namespace Kinovea.ScreenManager
         public double? RunningFrom;
 
         public string Tip;
+
+        /// <summary>
+        /// (2.46.0) A relay: the race time of the start signal of its leg (the touch of the exchange): the list writes its time from there
+        /// (the leg starts again from 0), its race time in the tip. Null: the race time.
+        /// </summary>
+        public double? LegFrom;
+
+        /// <summary>The time written in the list: of its leg (LegFrom), else of the race; null when it has none.</summary>
+        public double? ShownTime
+        {
+            get { return Time.HasValue && LegFrom.HasValue ? Time.Value - LegFrom.Value : Time; }
+        }
 
         /// <summary>The time to show on the video for it (the mark, else the time), null when it has none.</summary>
         public double? VideoTime
@@ -199,26 +214,27 @@ namespace Kinovea.ScreenManager
 
                 SwimTurnComputed turn = (c.Turns ?? new List<SwimTurnComputed>()).FirstOrDefault(t => t.Wall == end);
                 bool exchange = turn != null ? turn.Exchange : race.Relay && distance % 4 == 0 && end % (distance / 4) == 0;
+                if (exchange)
+                {
+                    // (2.46.0) A relay: the next leg starts at the exchange as the race at the signal (the analyst: «να ξεκινάει από την
+                    // αρχή η ανάλυση ... σαν σήμα εκκίνησης ο τερματισμός του προηγούμενου από το επίσημο πέρασμα»).
+                    LegStart(list, race, c, rowAt, turn, end, distance, unit, next, kicks);
+                    continue;
+                }
+
                 string styleIn = SwimPresets.StyleAt(race, end);
                 string styleOut = SwimPresets.StyleAt(race, end + pool);
-                string title = exchange ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("ΑΛΛΑΓΗ ΣΚΥΤΑΛΗΣ {0}{1}"), end, unit)
-                    : styleIn != styleOut ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("ΑΛΛΑΓΗ ΣΤΥΛ {0}{1}"), end, unit)
+                string title = styleIn != styleOut ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("ΑΛΛΑΓΗ ΣΤΥΛ {0}{1}"), end, unit)
                     : string.Format(CultureInfo.InvariantCulture, SwimLang.T("ΣΤΡΟΦΗ {0}{1}"), end, unit);
 
                 SwimRow wallRow;
                 if (rowAt.TryGetValue(end, out wallRow))
                     list.Add(Checkpoint(wallRow, title, 2, SwimLang.T("Επαφή ") + end.ToString(CultureInfo.InvariantCulture) + unit, unit, next));
 
-                string pushoffLabel = exchange ? SwimLang.T("Αποκόλληση βατήρα") : SwimLang.T("Αποκόλληση");
-                string pushoffTip = exchange ? SwimLang.T("F: τα πόδια του επόμενου κολυμβητή φεύγουν από τον βατήρα · ο χρόνος της αλλαγής από την επαφή (S): μετράει στο βίντεο ως το F.")
-                    : turn != null && turn.Flip ? SwimLang.T("Τα πόδια φεύγουν από τον τοίχο · ο χρόνος της στροφής από την τελευταία χεριά.")
+                string pushoffTip = turn != null && turn.Flip ? SwimLang.T("Τα πόδια φεύγουν από τον τοίχο · ο χρόνος της στροφής από την τελευταία χεριά.")
                     : SwimLang.T("Τα πόδια φεύγουν από τον τοίχο · ο χρόνος της στροφής από την επαφή.");
-                SwimBarEvent pushoff = Event("pushoff" + end.ToString(CultureInfo.InvariantCulture), title, 2, pushoffLabel, turn != null ? turn.Pushoff : null,
+                SwimBarEvent pushoff = Event("pushoff" + end.ToString(CultureInfo.InvariantCulture), title, 2, SwimLang.T("Αποκόλληση"), turn != null ? turn.Pushoff : null,
                     turn != null && turn.TurnTime.HasValue ? Seconds(turn.TurnTime.Value) + " s" : null, pushoffTip);
-                // (2.42.0) An exchange whose touch is marked and F not yet: the time runs from the touch on the list.
-                SwimRow touchRow;
-                if (exchange && pushoff.Time == null && rowAt.TryGetValue(end, out touchRow) && touchRow.T.HasValue && touchRow.Marked)
-                    pushoff.RunningFrom = touchRow.T;
                 list.Add(pushoff);
 
                 double? wallT = WallTime(rowAt, end);
@@ -293,6 +309,89 @@ namespace Kinovea.ScreenManager
         private static SwimBarEvent Event(string id, string title, int phase, string label, double? time, string value, string tip)
         {
             return new SwimBarEvent { Id = id, Group = title, Phase = phase, Label = label, Time = time, Value = value, Tip = tip };
+        }
+
+        /// <summary>
+        /// (2.46.0) The start of the leg of a relay at the exchange of 'wall', as the start of the race: the touch of the swimmer who
+        /// arrives (the signal of the leg: its time, the official one where given), the feet of the next one off the block (the time of
+        /// the exchange and its zone), the entry of his head, his kicks and his breakout with their distances from the wall. The list
+        /// writes their times from the touch (the leg from 0); their race times are in their tips.
+        /// </summary>
+        private static void LegStart(List<SwimBarEvent> list, SwimRace race, SwimComputed c, Dictionary<int, SwimRow> rowAt, SwimTurnComputed turn,
+            int wall, int distance, string unit, int next, List<double> kicks)
+        {
+            int legLength = Math.Max(1, distance / 4);
+            int leg = wall / legLength + 1;
+            int pool = Math.Max(1, race.Pool);
+            string w = wall.ToString(CultureInfo.InvariantCulture);
+            string title = string.Format(CultureInfo.InvariantCulture, SwimLang.T("ΣΚΕΛΟΣ {0} · ΕΚΚΙΝΗΣΗ"), leg);
+            SwimRow wallRow;
+            rowAt.TryGetValue(wall, out wallRow);
+            double? signal = turn != null && turn.Touch.HasValue ? turn.Touch : (wallRow != null ? wallRow.T : null);
+            SwimTurnManual manual = race.GetTurn(wall, false);
+
+            if (wallRow != null)
+            {
+                string label = SwimLang.T("Επαφή ") + w + unit + (wallRow.T.HasValue ? " · " + RaceTime(wallRow.T.Value) : "");
+                SwimBarEvent touch = Checkpoint(wallRow, title, 0, label, unit, next);
+                Leg(touch, signal);
+                touch.Tip += string.Format(CultureInfo.InvariantCulture, SwimLang.T("\nΤο σήμα εκκίνησης του σκέλους {0}: οι χρόνοι του μετράνε από εδώ."), leg);
+                list.Add(touch);
+            }
+
+            SwimBarEvent off = Event("pushoff" + w, title, 0, SwimLang.T("Αποκόλληση βατήρα"), turn != null ? turn.Pushoff : null, null,
+                SwimLang.T("F: τα πόδια του επόμενου κολυμβητή φεύγουν από τον βατήρα · ο χρόνος της αλλαγής από την επαφή (S): μετράει στο βίντεο ως το F."));
+            if (turn != null && turn.TurnTime.HasValue)
+            {
+                double x = turn.TurnTime.Value;
+                int zone = SwimRelay.Zone(x);
+                off.Value = zone == 2 ? SwimLang.T("στη ζώνη") : zone == 1 ? SwimLang.T("ρίσκο") : zone == 0 ? SwimLang.T("άκυρη") : SwimRelay.Signed(x - SwimRelay.TargetTo);
+                off.ValueOk = zone == 2;
+                off.Tip += SwimLang.T("\nΑλλαγή ") + SwimRelay.Figure(x) + " s: " + SwimRelay.Verdict(x) + ".";
+            }
+
+            Leg(off, signal);
+            // (2.42.0) The touch marked and F not yet: the time of the exchange runs from the touch on the list.
+            if (off.Time == null && wallRow != null && wallRow.T.HasValue && wallRow.Marked)
+                off.RunningFrom = wallRow.T;
+            list.Add(off);
+
+            SwimBarEvent entry = Event("entry" + w, title, 0, SwimLang.T("Είσοδος κεφαλιού"), turn != null ? turn.Entry : null, null,
+                SwimLang.T("E: το κεφάλι του επόμενου μπαίνει στο νερό · απόσταση από τον τοίχο της αλλαγής."));
+            SetDistance(entry, SwimBarDistance.TurnEntry, wall, manual != null ? manual.EntryDist : null, false, SeedEntry);
+            if (turn != null && turn.FlightTime.HasValue)
+                entry.Tip += SwimLang.T("\nΠτήση (πόδια → είσοδος): ") + Seconds(turn.FlightTime.Value) + " s.";
+            Leg(entry, signal);
+            list.Add(entry);
+
+            double kickFrom = signal ?? double.MaxValue;
+            double kickTo = (turn != null ? turn.Breakout : null) ?? WallTime(rowAt, Math.Min(wall + pool, distance)) ?? double.MaxValue;
+            int? n = turn != null ? turn.Kicks : null;
+            double? firstKick = First(kicks, t => t > kickFrom && t <= kickTo);
+            SwimBarEvent kick = Event("kicks" + w, title, 0, SwimLang.T("Δελφινισμοί"), n.HasValue && n.Value > 0 ? firstKick : null, Count(n),
+                SwimLang.T("Οι υποβρύχιοι δελφινισμοί μετά την είσοδο (ο χρόνος του πρώτου)."));
+            Leg(kick, signal);
+            list.Add(kick);
+
+            SwimBarEvent breakout = Event("breakout" + w, title, 0, SwimLang.T("Έξοδος"), turn != null ? turn.Breakout : null, null,
+                SwimLang.T("Το κεφάλι βγαίνει από το νερό · απόσταση από τον τοίχο της αλλαγής."));
+            SetDistance(breakout, SwimBarDistance.TurnBreakout, wall, manual != null ? manual.UnderwaterDist : null,
+                manual != null && manual.UnderwaterEstimated && manual.UnderwaterDist.HasValue, SeedBreakout);
+            Leg(breakout, signal);
+            list.Add(breakout);
+        }
+
+        /// <summary>(2.46.0) An event of the start of a leg: its time from the signal of the leg, its race time in its tip.</summary>
+        private static void Leg(SwimBarEvent e, double? signal)
+        {
+            e.LegFrom = signal;
+            if (e.Time.HasValue && signal.HasValue)
+                e.Tip += SwimLang.T("\nΧρόνος αγώνα: ") + RaceTime(e.Time.Value) + ".";
+        }
+
+        private static string RaceTime(double t)
+        {
+            return t >= 60 ? SwimReference.FormatTime(t) : Seconds(t);
         }
 
         private static SwimBarEvent Checkpoint(SwimRow row, string title, int phase, string label, string unit, int next)

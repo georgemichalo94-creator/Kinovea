@@ -226,6 +226,25 @@ namespace Kinovea.ScreenManager
         /// <summary>Times after the start signal: feet leave the wall (or the block, at an exchange), head breaks the surface.</summary>
         public double? Pushoff;
         public double? Breakout;
+
+        /// <summary>
+        /// (2.46.0) The time of the wall the events are timed from (its frame on the video; the official time where given): at an exchange
+        /// the start signal of the next leg. Null: the wall has no time.
+        /// </summary>
+        public double? Touch;
+
+        /// <summary>
+        /// (2.46.0) A relay: the head of the next swimmer enters the water (E after the feet off the block, before the breakout), as the
+        /// entry of the start; FlightTime from the feet off the block. Null: not marked, or not an exchange.
+        /// </summary>
+        public double? Entry;
+        public double? FlightTime;
+
+        /// <summary>(2.46.0) An event of the leg started at this exchange, from its signal (the touch): the leg's time of it.</summary>
+        public double? LegTime(double? raceTime)
+        {
+            return raceTime.HasValue && Touch.HasValue ? raceTime.Value - Touch.Value : (double?)null;
+        }
     }
 
     public class SwimComputed
@@ -669,8 +688,20 @@ namespace Kinovea.ScreenManager
                 double? pushoff = First(msFeetOff, t => t > fromT && t < nextT);
                 double? breakout = First(msBreakouts, t => t > vw && t < nextT);
                 double? lastStroke = Last(msStrokes, t => t < vw && t > prevT);
+                turn.Touch = vw;
                 turn.Pushoff = pushoff;
                 turn.Breakout = breakout;
+
+                // (2.46.0) A relay: the leg of the next swimmer starts at the exchange as the race at the signal; the entry of his head
+                // (E) after his feet leave the block, before his breakout (the first one there, as the start).
+                if (turn.Exchange)
+                {
+                    double entryFrom = pushoff ?? fromT;
+                    double entryTo = breakout ?? nextT;
+                    turn.Entry = First(msEntries, t => t > entryFrom && t < entryTo);
+                    if (turn.Entry.HasValue && pushoff.HasValue && turn.Entry.Value > pushoff.Value)
+                        turn.FlightTime = turn.Entry.Value - pushoff.Value;
+                }
                 if (lastStroke.HasValue)
                     turn.LastStrokeGap = vw - lastStroke.Value;
 

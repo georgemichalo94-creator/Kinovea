@@ -162,6 +162,10 @@ namespace Kinovea.ScreenManager
         private Label lblTurnUnderwater;
         private Label lblTurnSpeeds;
 
+        /// <summary>(2.46.0) The distance of the breakout of the turn shown (turnBoxWall), typed in its row.</summary>
+        private SwimDecimalBox tbTurnBreakoutDist;
+        private int turnBoxWall;
+
         private DataGridView gridTurns;
         private int currentTurnWall;
 
@@ -804,7 +808,12 @@ namespace Kinovea.ScreenManager
             lblStartSpeeds = ValueLabel();
             AddEventRow(t, SwimLang.T("Ταχύτητες φάσεων"), null, null, BreakoutSpeedsHelp(true), lblStartSpeeds);
 
+            // (2.46.0) A relay: the start of each leg (from the touch before it), its buttons above the table (FormSwimAnalysis.Relay.cs).
+            startTable = t;
+            BuildLegStart();
+            page.Controls.Add(legStartTable);
             page.Controls.Add(t);
+            page.Controls.Add(legStartStrip);
             return page;
         }
 
@@ -1057,9 +1066,14 @@ namespace Kinovea.ScreenManager
             AddEventRow(t, SwimLang.T("Υποβρύχιοι δελφινισμοί"), PlayerScreenCommands.SwimKick, SwimLang.T("Δελφινισμός"),
                 SwimLang.T("Ένα πάτημα για κάθε υποβρύχιο δελφινισμό μετά τη στροφή."), lblTurnKicks);
             lblTurnUnderwater = ValueLabel();
+            // (2.46.0) The distance of the breakout typed here too, as in the start (the analyst: «το πλαίσιο χειροκίνητης εισαγωγής των
+            // μέτρων εξόδου να υπάρχει και για την στροφή»): of the turn shown, the same value as its cell in the table below.
+            tbTurnBreakoutDist = new SwimDecimalBox { Width = 74, Seed = 8m, Margin = new Padding(3, 3, 2, 3) };
+            tbTurnBreakoutDist.TextChanged += (s, e) => CommitTurnBreakout();
+            SetBoxTip(tbTurnBreakoutDist, DistanceHelp);
             AddEventRow(t, SwimLang.T("Έξοδος από το νερό (κεφάλι)"), PlayerScreenCommands.SwimBreakout, SwimLang.T("Έξοδος"),
                 SwimLang.T("Το κεφάλι βγαίνει από το νερό. Τα μέτρα κάτω από το νερό μετριούνται από τον τοίχο της στροφής."),
-                lblTurnUnderwater,
+                lblTurnUnderwater, Caption(SwimLang.T("απόσταση:")), tbTurnBreakoutDist, DistanceUnit(),
                 PickButton(SwimPickTarget.TurnUnderwater, SwimLang.T("Κλικ στο κεφάλι εκεί που βγαίνει από το νερό: μέτρα κάτω από το νερό από τον τοίχο της στροφής.")));
             lblTurnSpeeds = ValueLabel();
             // (2.36.0) Not the body length (the analyst's request): the head at the push-off from the typical height (SwimHead).
@@ -2204,6 +2218,8 @@ namespace Kinovea.ScreenManager
             lblFirstSplitTitle.Text = first != null ? SwimLang.T("Πέρασμα ") + first.D + race.Unit : SwimLang.T("Πρώτο πέρασμα");
             lblFirstSplit.Text = first != null ? Seconds(first.T) : "–";
             lblStartSpeeds.Text = BreakoutSpeedsText(PhaseOf(0), race);
+            // (2.46.0) A relay: the start of the leg of the video (or the one chosen).
+            RefreshLegStart(race, computed, true);
 
             // Finish.
             lblFinishGap.Text = computed.FinishLastStrokeGap.HasValue ? SwimLang.T("τελ. χεριά → τοίχος ") + Seconds(computed.FinishLastStrokeGap) : "–";
@@ -2342,11 +2358,44 @@ namespace Kinovea.ScreenManager
             lblTurnUnderwater.Text = uwTime + uwDist;
             lblTurnSpeeds.Text = wall > 0 ? BreakoutSpeedsText(PhaseOf(wall), race, PhaseOf(0)) : "–";
 
+            // (2.46.0) The box of the distance: of this turn (≈ the estimate from the times, dim, as the cell of the table).
+            bool wasUpdating = updating;
+            updating = true;
+            try
+            {
+                turnBoxWall = wall;
+                tbTurnBreakoutDist.Enabled = wall > 0;
+                tbTurnBreakoutDist.Seed = t != null && t.Exchange ? (decimal)SwimBarEvents.SeedBreakout : (decimal)SwimBarEvents.SeedTurnBreakout;
+                tbTurnBreakoutDist.ShowNumber(manual != null ? manual.UnderwaterDist : null);
+                bool estimatedBox = manual != null && manual.UnderwaterEstimated && manual.UnderwaterDist.HasValue;
+                if (turnBoxColor == Color.Empty)
+                    turnBoxColor = tbTurnBreakoutDist.ForeColor;
+                tbTurnBreakoutDist.ForeColor = estimatedBox ? SwimTheme.Dim : turnBoxColor;
+                SetBoxTip(tbTurnBreakoutDist, (estimatedBox ? SwimLang.T("Εκτίμηση από τους χρόνους (για ακρίβεια 📍 Μέτρηση ή γράψε την τιμή).") + "\n" : "") +
+                    string.Format(CultureInfo.InvariantCulture, SwimLang.T("Η απόσταση εξόδου της στροφής των {0}{1} από τον τοίχο της (η ίδια με το κελί της στον πίνακα από κάτω).\n"), wall, race.Unit) + DistanceHelp);
+            }
+            finally
+            {
+                updating = wasUpdating;
+            }
+
             foreach (DataGridViewRow gr in gridTurns.Rows)
             {
                 bool current = gr.Tag is int && (int)gr.Tag == wall;
                 gr.DefaultCellStyle.Font = current ? (boldGridFont ?? (boldGridFont = new Font(gridTurns.Font, FontStyle.Bold))) : gridTurns.Font;
             }
+        }
+
+        /// <summary>(2.46.0) The color of the box of the turn when its value is not the estimate.</summary>
+        private Color turnBoxColor = Color.Empty;
+
+        /// <summary>(2.46.0) The distance of the breakout typed in the row of the turn: of the turn shown, as the bar and the table write it.</summary>
+        private void CommitTurnBreakout()
+        {
+            if (updating || manager.Race == null || turnBoxWall <= 0 || tbTurnBreakoutDist == null)
+                return;
+
+            manager.SetBarDistance(SwimBarDistance.TurnBreakout, turnBoxWall, tbTurnBreakoutDist.Number);
         }
 
         private int SelectedTurnWall()
@@ -2401,6 +2450,10 @@ namespace Kinovea.ScreenManager
 
             if (tabs.SelectedTab == tabTurns)
                 RefreshTurnLabels();
+
+            // (2.46.0) A relay: the tab of the start follows the leg of the video.
+            if (!race.IsTraining && !manager.TechnicalView)
+                FollowStartLeg();
 
             if (grpCalibration.Visible)
                 RefreshCalibrationLabel();

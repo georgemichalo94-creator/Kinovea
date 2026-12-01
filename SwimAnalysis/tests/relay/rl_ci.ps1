@@ -190,12 +190,48 @@ $v1 = $verdict.Invoke($null, @([double]0.22)); $v2 = $verdict.Invoke($null, @([d
 Check ($v1 -eq '+0.02 πάνω από τη ζώνη 0.10–0.20' -and $v2 -eq 'στη ζώνη 0.10–0.20' -and $v3 -eq '−0.06 κάτω από τη ζώνη 0.10–0.20 · ρίσκο' -and $v4 -like 'άκυρη*') ('what is written: "' + $v1 + '", "' + $v2 + '", "' + $v3 + '", "' + $v4 + '"')
 Check ($figure.Invoke($null, @([double]-0.02)) -eq '−0.02' -and $figure.Invoke($null, @([double]0.0)) -eq '0.00') 'the figures with the minus sign'
 
-# The bar: «Αποκόλληση βατήρα», its time, and the time running from the touch until F.
+# The bar: «Αποκόλληση βατήρα», its time, and the time running from the touch until F. (2.46.0) In the start of the next leg: its time
+# from the touch (the leg from 0), its zone beside it.
 $events = @((T 'SwimBarEvents').GetMethod('Build').Invoke($null, @($race, $computed)))
 $p100 = $events | Where-Object { $_.Id -eq 'pushoff100' } | Select-Object -First 1
 $p300 = $events | Where-Object { $_.Id -eq 'pushoff300' } | Select-Object -First 1
-Check ($null -ne $p100 -and $p100.Label -eq 'Αποκόλληση βατήρα' -and $p100.Value -eq '0.23 s' -and $null -eq $p100.RunningFrom) ('the bar: «' + $p100.Label + '» ' + $p100.Value)
+Check ($null -ne $p100 -and $p100.Label -eq 'Αποκόλληση βατήρα' -and (Near $p100.ShownTime 0.23) -and $p100.Value -eq '+0.03' -and $p100.Group -eq 'ΣΚΕΛΟΣ 2 · ΕΚΚΙΝΗΣΗ' -and $null -eq $p100.RunningFrom) ('the bar: «' + $p100.Label + '» ' + (F2 $p100.ShownTime) + ' ' + $p100.Value + ' in «' + $p100.Group + '»')
 Check ($null -ne $p300 -and $null -eq $p300.Time -and (Near $p300.RunningFrom 149.70)) ('the bar: F not marked, the time runs from the touch (' + (F2 $p300.RunningFrom) + ')')
+
+# ---- (2.46.0) Each leg from its start: the touch before it (the official time) its signal; F the exchange, E the entry of the head (the
+# flight from F), K, B, with their times from the touch; the distances of the entry and the breakout from the wall of the exchange.
+Mark $race 'Entry' 50.84 $null
+Mark $race 'Kick' 51.30 $null
+Mark $race 'Kick' 51.80 $null
+Mark $race 'Breakout' 53.96 $null
+$turn100 = $race.GetTurn(100, $true); $turn100.EntryDist = 3.45; $turn100.UnderwaterDist = 11.2
+$computed = $tCalc.GetMethod('Compute').Invoke($null, @($race, $timing, 0.5))
+$x100 = @($computed.Turns | Where-Object { $_.Wall -eq 100 })[0]
+Check ($null -ne $x100 -and $x100.Exchange -and (Near $x100.Touch 49.79) -and (Near $x100.Entry 50.84) -and (Near $x100.FlightTime 0.82) -and (Near $x100.LegTime($x100.Breakout) 4.17) -and $x100.Kicks -eq 2) ('the start of leg 2: the signal ' + (F2 $x100.Touch) + ', entry ' + (F2 $x100.LegTime($x100.Entry)) + ' (flight ' + (F2 $x100.FlightTime) + '), breakout ' + (F2 $x100.LegTime($x100.Breakout)) + ', ' + $x100.Kicks + ' kicks')
+$x300 = @($computed.Turns | Where-Object { $_.Wall -eq 300 })[0]
+Check ($null -ne $x300 -and $null -eq $x300.Entry -and $null -eq $x300.FlightTime) 'the start of leg 4 without E: no entry'
+$events = @((T 'SwimBarEvents').GetMethod('Build').Invoke($null, @($race, $computed)))
+$legEvents = @($events | Where-Object { $_.Group -eq 'ΣΚΕΛΟΣ 2 · ΕΚΚΙΝΗΣΗ' })
+$legIds = ($legEvents | ForEach-Object { $_.Id }) -join ','
+$shown = ($legEvents | ForEach-Object { if ($null -ne $_.ShownTime) { F2 $_.ShownTime } else { '-' } }) -join ' '
+Check ($legIds -eq 'cp100,pushoff100,entry100,kicks100,breakout100' -and $shown -eq '0.00 0.23 1.05 1.51 4.17') ('the list: the start of leg 2 from the touch (' + $legIds + ': ' + $shown + ')')
+$e100 = $legEvents | Where-Object { $_.Id -eq 'entry100' } | Select-Object -First 1
+$b100 = $legEvents | Where-Object { $_.Id -eq 'breakout100' } | Select-Object -First 1
+Check ($null -ne $e100 -and [string]$e100.Distance -eq 'TurnEntry' -and $e100.Wall -eq 100 -and (Near $e100.DistanceValue 3.45) -and [string]$b100.Distance -eq 'TurnBreakout' -and (Near $b100.DistanceValue 11.2) -and $e100.Tip -like '*Χρόνος αγώνα: 50.84*') ('the distances of the entry and the breakout from the wall of the exchange (' + (F2 $e100.DistanceValue) + ', ' + (F2 $b100.DistanceValue) + ')')
+$cp100 = $legEvents | Where-Object { $_.Id -eq 'cp100' } | Select-Object -First 1
+Check ($null -ne $cp100 -and $cp100.Label -eq 'Επαφή 100μ. · 49.79' -and $cp100.Official) ('the signal of the leg: «' + $cp100.Label + '»')
+# The legs of the race time (the manager of the analysis, no video): from the touch of each exchange.
+try {
+  $mgr = $tManager.GetProperty('Instance').GetValue($null)
+  $tManager.GetProperty('Race').SetValue($mgr, $race); $tManager.GetProperty('Computed').SetValue($mgr, $computed); $tManager.GetProperty('Timing').SetValue($mgr, $timing)
+  $legAt = $tManager.GetMethod('RelayLegAt'); $startLegAt = $tManager.GetMethod('RelayStartLegAt'); $signalOf = $tManager.GetMethod('RelayLegSignal')
+  $legs4 = (@(10.0, 49.78, 49.80, 99.84, 150.0, 197.0) | ForEach-Object { $legAt.Invoke($mgr, @([System.Nullable[double]]$_)) }) -join ','
+  $starts = (@(49.80, 54.5, 60.0, 99.90, 150.0) | ForEach-Object { $startLegAt.Invoke($mgr, @([System.Nullable[double]]$_)) }) -join ','
+  Check ($legs4 -eq '1,1,2,3,4,4' -and $starts -eq '2,2,0,3,4' -and (Near $signalOf.Invoke($mgr, @(2)) 49.79)) ('the legs of the race time: ' + $legs4 + '; in the start of a leg: ' + $starts)
+} catch {
+  $x = $_.Exception; while ($null -ne $x.InnerException) { $x = $x.InnerException }
+  Check $false ('the legs of the race time: ' + $x.GetType().Name + ': ' + $x.Message)
+}
 
 # The style of each leg of a medley relay; a relay of four only.
 $med = [Activator]::CreateInstance($tRace); $med.Style = 'im'; $med.Distance = 400; $med.Pool = 50; $med.Relay = $true
@@ -218,7 +254,7 @@ $keys = @('ΑΛΛΑΓΗ ΣΚΥΤΑΛΗΣ', 'Αποκόλληση βατήρα', 
 $missing = @($keys | Where-Object { -not $map.ContainsKey($_) })
 Check ($missing.Count -eq 0) ('the English of the new texts (' + $keys.Count + ', missing ' + $missing.Count + ': ' + ($missing -join ' | ') + ')')
 
-# The pictures of the snapshots in the pages printed by Edge: {{SNAP:id}} → the JPEG of the snapshot (at most 1100 wide), one
+# The pictures of the snapshots in the pages printed by Edge: {{SNAP:id}} → the JPEG of the snapshot (at most 1460 wide), one
 # transparent pixel when there is none; each id read once.
 try {
   $fill = $tManager.GetMethod('FillSnapshots', $static); $uriOf = $tManager.GetMethod('SnapshotDataUri', $static)
@@ -234,7 +270,7 @@ try {
   $pixel = ([regex]::Matches($filled, [regex]::Escape('src="data:image/gif;base64,'))).Count
   $left = $filled.Contains('{{SNAP:')
   $heads = @([regex]::Matches($filled, 'src="([^"]{0,22})') | ForEach-Object { $_.Groups[1].Value }) -join ' | '
-  Check ($pic.StartsWith('data:image/jpeg;base64,') -and $jpeg.Width -eq 1100 -and $jpeg.Height -eq 619) ('the picture of a snapshot for the pages: a JPEG ' + $jpeg.Width + '×' + $jpeg.Height + ' (from 1600×900)')
+  Check ($pic.StartsWith('data:image/jpeg;base64,') -and $jpeg.Width -eq 1460 -and $jpeg.Height -eq 821) ('the picture of a snapshot for the pages: a JPEG ' + $jpeg.Width + '×' + $jpeg.Height + ' (from 1600×900; 2.46.0: across the page)')
   Check ((-not $left) -and $twice -eq 2 -and $pixel -eq 1 -and $script:asked.Count -eq 2) ('the pages filled: the snapshot twice (' + $twice + '), one pixel for the one missing (' + $pixel + '), none left (' + (-not $left) + '), each asked once (' + ($script:asked -join ',') + '): ' + $heads + ' (' + $filled.Length + ' characters, the picture ' + $pic.Length + ')')
   $jpeg.Dispose(); Remove-Item $png -ErrorAction SilentlyContinue
 } catch {

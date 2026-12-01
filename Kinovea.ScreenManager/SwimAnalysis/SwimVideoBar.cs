@@ -54,6 +54,15 @@ namespace Kinovea.ScreenManager
         /// Not on the round button of the full screen.
         /// </summary>
         public SwimBarButton Side;
+
+        /// <summary>
+        /// (2.46.0) The distance of its event in a box under it in the left bar (typed, the wheel, the arrows, as the box of the window),
+        /// with the 📍 (Side) beside the box; null: none. Not on the round button of the full screen.
+        /// </summary>
+        public SwimBarEvent Distance;
+
+        /// <summary>(2.46.0) The words before the box of the distance ("απόσταση εξόδου").</summary>
+        public string DistanceLabel;
     }
 
     /// <summary>
@@ -530,12 +539,24 @@ namespace Kinovea.ScreenManager
             }
             else
             {
-                double? now = manager.CurrentRaceTime;
+                double? now = NowTime;
                 if (now.HasValue)
                     clock = now.Value >= 60 ? SwimReference.FormatTime(now.Value) : now.Value.ToString("0.00", CultureInfo.InvariantCulture);
 
                 warn = !race.StartTimestamp.HasValue;
                 caption = warn ? SwimLang.T("ΧΩΡΙΣ ΣΗΜΑ ΕΚΚΙΝΗΣΗΣ") : SwimLang.T("ΧΡΟΝΟΣ ΑΓΩΝΑ");
+
+                // (2.46.0) A relay, the video in leg 2–4: the time of the leg from its signal (the touch of the swimmer before), the race
+                // time beside it.
+                int leg = race == manager.Race ? manager.RelayLegAt(now) : 0;
+                double? signal = leg >= 2 ? manager.RelayLegSignal(leg) : null;
+                if (!warn && now.HasValue && signal.HasValue)
+                {
+                    chips.Add(new SwimChip(SwimLang.T("ΑΓΩΝΑΣ"), clock, SwimTheme.Text));
+                    clock = FormatSeconds(Math.Max(0, now.Value - signal.Value));
+                    caption = string.Format(CultureInfo.InvariantCulture, SwimLang.T("ΣΚΕΛΟΣ {0} · ΑΠΟ ΤΗΝ ΕΠΑΦΗ"), leg);
+                }
+
                 // (2.36.0) The checkpoint «Πέρασμα» marks at this frame, as its button says.
                 int next = race == manager.Race ? manager.NextSplitAt() : race.NextCheckpoint();
                 chips.Add(new SwimChip(SwimLang.T("ΕΠΟΜΕΝΟ"), next > 0 ? next.ToString(CultureInfo.InvariantCulture) + race.Unit : SwimLang.T("τέλος"), SwimTheme.Amber));
@@ -581,7 +602,10 @@ namespace Kinovea.ScreenManager
             bool pilotRow = skeletonRow && manager.Race != null && manager.Race.IsTraining && !manager.Reviewing;
             float autoHeight = pilotRow ? 3 * S(26) + 2 * S(4) + S(8) : skeletonRow ? 2 * S(26) + S(4) + S(8) : autoRow ? S(26) + S(8) : 0;
             int n = buttons.Count;
-            float room = space.Height - header - S(8) - autoHeight;
+            // (2.46.0) The box of the distance of an event in a row of its own under its button (the 📍 beside the box).
+            float distanceHeight = S(24);
+            int distances = buttons.Count(x => x.Distance != null);
+            float room = space.Height - header - S(8) - autoHeight - distances * (distanceHeight + spacing);
             int columns = 1;
             float bh = (room - (n - 1) * spacing) / n;
             if (bh < S(24))
@@ -594,7 +618,7 @@ namespace Kinovea.ScreenManager
             // Few buttons (swimming, finish): bigger, as the keys of a timing console.
             bh = Math.Max(S(20), Math.Min(S(n <= 3 ? 50 : 38), bh));
             int rowCount = (n + columns - 1) / columns;
-            float height = header + rowCount * bh + (rowCount - 1) * spacing + autoHeight + S(8);
+            float height = header + rowCount * bh + (rowCount - 1) * spacing + distances * (distanceHeight + spacing) + autoHeight + S(8);
             RectangleF card = new RectangleF(space.Left, space.Top, space.Width, Math.Min(space.Height, height));
             DrawCard(g, card, SwimTheme.Accent);
             Caption(g, title, new RectangleF(card.Left + inner, card.Top + S(7), card.Width - inner - S(8), S(15)), SwimTheme.AccentLight);
@@ -603,29 +627,62 @@ namespace Kinovea.ScreenManager
             float width = card.Right - S(8) - x0;
             float columnWidth = columns == 1 ? width : (width - spacing) / 2;
             float y0 = card.Top + header;
-            for (int i = 0; i < n; i++)
+            float y = y0;
+            bool full = false;
+            for (int row = 0; row < rowCount && !full; row++)
             {
-                int row = i / columns;
-                int column = i % columns;
-                RectangleF r = new RectangleF(x0 + column * (columnWidth + spacing), y0 + row * (bh + spacing), columnWidth, bh);
-                if (r.Bottom > card.Bottom - S(2))
-                    break;
-
-                SwimBarButton b = buttons[i];
-                if (b.Side != null)
+                List<SwimBarButton> under = new List<SwimBarButton>();
+                for (int column = 0; column < columns; column++)
                 {
-                    // (2.39.1) The 📍 of the distance of the event at the right of its row.
-                    float side = columns == 1 ? S(40) : S(28);
-                    RectangleF main = new RectangleF(r.Left, r.Top, r.Width - side - S(4), r.Height);
-                    DrawButton(g, list, b.Id, main, b.Text, columns == 1 ? b.Value : null, b.Key, b.Look, b.Dim, b.Tip, b.Click);
-                    DrawPin(g, list, b.Side, new RectangleF(main.Right + S(4), r.Top, side, r.Height));
-                    continue;
+                    int i = row * columns + column;
+                    if (i >= n)
+                        break;
+
+                    RectangleF r = new RectangleF(x0 + column * (columnWidth + spacing), y, columnWidth, bh);
+                    if (r.Bottom > card.Bottom - S(2))
+                    {
+                        full = true;
+                        break;
+                    }
+
+                    SwimBarButton b = buttons[i];
+                    if (b.Distance != null)
+                    {
+                        // (2.46.0) Its distance in the row under it, with the 📍.
+                        DrawButton(g, list, b.Id, r, b.Text, columns == 1 ? b.Value : null, b.Key, b.Look, b.Dim, b.Tip, b.Click);
+                        under.Add(b);
+                        continue;
+                    }
+
+                    if (b.Side != null)
+                    {
+                        // (2.39.1) The 📍 of the distance of the event at the right of its row.
+                        float side = columns == 1 ? S(40) : S(28);
+                        RectangleF main = new RectangleF(r.Left, r.Top, r.Width - side - S(4), r.Height);
+                        DrawButton(g, list, b.Id, main, b.Text, columns == 1 ? b.Value : null, b.Key, b.Look, b.Dim, b.Tip, b.Click);
+                        DrawPin(g, list, b.Side, new RectangleF(main.Right + S(4), r.Top, side, r.Height));
+                        continue;
+                    }
+
+                    DrawButton(g, list, b.Id, r, b.Text, columns == 1 ? b.Value : null, b.Key, b.Look, b.Dim, b.Tip, b.Click);
                 }
 
-                DrawButton(g, list, b.Id, r, b.Text, columns == 1 ? b.Value : null, b.Key, b.Look, b.Dim, b.Tip, b.Click);
+                y += bh + spacing;
+                foreach (SwimBarButton b in under)
+                {
+                    RectangleF d = new RectangleF(x0, y, width, distanceHeight);
+                    if (d.Bottom > card.Bottom - S(2))
+                    {
+                        full = true;
+                        break;
+                    }
+
+                    DrawDistanceRow(g, list, b, d);
+                    y += distanceHeight + spacing;
+                }
             }
 
-            float ay = y0 + rowCount * (bh + spacing) - spacing + S(8);
+            float ay = y0 + rowCount * (bh + spacing) + distances * (distanceHeight + spacing) - spacing + S(8);
             if (skeletonRow && ay + S(26) <= card.Bottom)
             {
                 // Skeleton of the swimmer (one click) and its angles at the frame.
@@ -686,6 +743,37 @@ namespace Kinovea.ScreenManager
             RectangleF next = new RectangleF(prev.Right + S(4), ay, small, S(26));
             DrawButton(g, list, auto[2], next);
             DrawButton(g, list, auto[3], new RectangleF(next.Right + S(4), ay, small, S(26)));
+        }
+
+        /// <summary>
+        /// (2.46.0) The distance of the event of a button in the row under it, as the box of the window: its words, the box (a click opens
+        /// it: typed, the wheel, the arrows; the same value as the list of the events and the window) and the 📍 beside it.
+        /// </summary>
+        private void DrawDistanceRow(Graphics g, List<Item> list, SwimBarButton b, RectangleF r)
+        {
+            SwimRace race = manager.Race;
+            if (race == null || b.Distance == null)
+                return;
+
+            float pinWidth = S(30);
+            float boxWidth = Math.Min(S(86), Math.Max(S(58), r.Width * 0.4f));
+            RectangleF pin = new RectangleF(r.Right - pinWidth, r.Top, pinWidth, r.Height);
+            RectangleF box = new RectangleF((b.Side != null ? pin.Left - S(4) : r.Right) - boxWidth, r.Top + S(1), boxWidth, r.Height - S(2));
+
+            // A thin line from the button above: the box is its distance.
+            using (Pen line = new Pen(Color.FromArgb(110, SwimTheme.Accent), Math.Max(1f, S(1.5f))))
+            {
+                g.DrawLine(line, r.Left + S(5), r.Top - S(4), r.Left + S(5), r.Top + r.Height / 2);
+                g.DrawLine(line, r.Left + S(5), r.Top + r.Height / 2, r.Left + S(10), r.Top + r.Height / 2);
+            }
+
+            Write(g, b.DistanceLabel ?? SwimLang.T("απόσταση"), SwimTheme.Ui(7.5f, FontStyle.Regular),
+                new RectangleF(r.Left + S(13), r.Top, Math.Max(4, box.Left - r.Left - S(17)), r.Height), SwimTheme.Dim,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            if (editId != b.Distance.Id)
+                DrawValueBox(g, list, b.Distance, box, race);
+            if (b.Side != null)
+                DrawPin(g, list, b.Side, pin);
         }
 
         /// <summary>Phase of the race and its values: Δ with the reference, ΔΑΚ, automatic strokes (or the values of the technical analysis).</summary>
@@ -1046,11 +1134,55 @@ namespace Kinovea.ScreenManager
                     Dim = b.Dim,
                     Tip = b.Tip,
                     Click = b.Action ?? (() => Run(command)),
-                    Side = b.Measure != SwimPickTarget.None ? MeasureButton(race, b.Measure, b.MeasureWall) : null
+                    Side = b.Measure != SwimPickTarget.None ? MeasureButton(race, b.Measure, b.MeasureWall) : null,
+                    Distance = b.Measure != SwimPickTarget.None ? DistanceOf(race, b.Measure, b.MeasureWall) : null,
+                    DistanceLabel = b.Measure == SwimPickTarget.EntryHands || b.Measure == SwimPickTarget.TurnEntry
+                        ? SwimLang.T("απόσταση εισόδου") : SwimLang.T("απόσταση εξόδου")
                 });
             }
 
             return list;
+        }
+
+        /// <summary>
+        /// (2.46.0) The distance of the event of a mark of the left bar, for its box (the analyst: «το πλαίσιο χειροκίνητης εισαγωγής των
+        /// μέτρων εξόδου ... και στην πλαϊνή στήλη»): as the list of the events on the right has it (SwimBarEvents), the same value.
+        /// </summary>
+        private static SwimBarEvent DistanceOf(SwimRace race, SwimPickTarget target, int wall)
+        {
+            SwimBarEvent e = new SwimBarEvent { Id = "bard:" + target + ":" + wall.ToString(CultureInfo.InvariantCulture), Wall = wall };
+            SwimTurnManual turn = wall > 0 ? race.GetTurn(wall, false) : null;
+            switch (target)
+            {
+                case SwimPickTarget.EntryHands:
+                    e.Distance = SwimBarDistance.EntryHands;
+                    e.DistanceValue = race.EntryDistance();
+                    e.Seed = SwimBarEvents.SeedEntry;
+                    break;
+                case SwimPickTarget.StartBreakout:
+                    // The breakout typed or measured, else the distance under the water (≈ the estimate from the times).
+                    e.Distance = SwimBarDistance.StartBreakout;
+                    e.DistanceValue = race.BreakoutDist ?? race.UnderwaterDist;
+                    e.DistanceEstimated = !race.BreakoutDist.HasValue && race.UnderwaterDist.HasValue && race.UnderwaterEstimated;
+                    e.Seed = SwimBarEvents.SeedBreakout;
+                    break;
+                case SwimPickTarget.TurnEntry:
+                    e.Distance = SwimBarDistance.TurnEntry;
+                    e.DistanceValue = turn != null ? turn.EntryDist : null;
+                    e.Seed = SwimBarEvents.SeedEntry;
+                    break;
+                case SwimPickTarget.TurnUnderwater:
+                    e.Distance = SwimBarDistance.TurnBreakout;
+                    e.DistanceValue = turn != null ? turn.UnderwaterDist : null;
+                    e.DistanceEstimated = turn != null && turn.UnderwaterEstimated && turn.UnderwaterDist.HasValue;
+                    // After an exchange the leg starts as the race (from the block): the usual distance of the start.
+                    e.Seed = SwimRelay.ExchangeAt(race, wall) > 0 ? SwimBarEvents.SeedBreakout : SwimBarEvents.SeedTurnBreakout;
+                    break;
+                default:
+                    return null;
+            }
+
+            return e;
         }
 
         /// <summary>
@@ -1078,6 +1210,17 @@ namespace Kinovea.ScreenManager
                     estimated = !race.BreakoutDist.HasValue && race.UnderwaterDist.HasValue && race.UnderwaterEstimated;
                     what = SwimLang.T("📍 Απόσταση εξόδου (κεφάλι) από τον τοίχο εκκίνησης: κλικ εδώ και μετά κλικ στο κεφάλι στο βίντεο (στο καρέ της εξόδου).");
                     break;
+                case SwimPickTarget.TurnEntry:
+                {
+                    // (2.46.0) A relay: the entry of the next swimmer after the exchange, from its wall.
+                    SwimTurnManual exchange = race.GetTurn(wall, false);
+                    value = exchange != null ? exchange.EntryDist : null;
+                    estimated = false;
+                    what = string.Format(CultureInfo.InvariantCulture,
+                        SwimLang.T("📍 Απόσταση εισόδου (κεφάλι) από τον τοίχο της αλλαγής {0}{1}: κλικ εδώ και μετά κλικ στο κεφάλι στο βίντεο (στο καρέ της εισόδου)."),
+                        wall, race.Unit);
+                    break;
+                }
                 default:
                     SwimTurnManual turn = null;
                     if (race.Turns != null)
@@ -1091,7 +1234,7 @@ namespace Kinovea.ScreenManager
             }
 
             bool picking = (manager.PickTarget == target || (manager.PickTarget == SwimPickTarget.Calibration && manager.PendingMeasure == target))
-                && (target != SwimPickTarget.TurnUnderwater || manager.PendingWall == wall);
+                && ((target != SwimPickTarget.TurnUnderwater && target != SwimPickTarget.TurnEntry) || manager.PendingWall == wall);
             bool known = value.HasValue && !double.IsNaN(value.Value) && !double.IsInfinity(value.Value);
             string unit = race.IsYards ? "yd" : SwimLang.T("μ.");
             string now = known
@@ -1101,7 +1244,8 @@ namespace Kinovea.ScreenManager
             string shown = !known ? "–" : estimated ? "≈" + value.Value.ToString("0.0", CultureInfo.InvariantCulture) : SwimDecimalBox.Format(value);
             return new SwimBarButton
             {
-                Id = "measure-" + (target == SwimPickTarget.EntryHands ? "entry" : target == SwimPickTarget.StartBreakout ? "breakout" : "turn"),
+                Id = "measure-" + (target == SwimPickTarget.EntryHands ? "entry" : target == SwimPickTarget.StartBreakout ? "breakout" :
+                    target == SwimPickTarget.TurnEntry ? "legentry" : "turn"),
                 Text = "📍",
                 Value = picking ? SwimLang.T("κλικ…") : shown,
                 Look = picking ? Look.Primary : Look.Normal,
@@ -1412,8 +1556,20 @@ namespace Kinovea.ScreenManager
         #endregion
 
         #region Contents
+        /// <summary>
+        /// (2.46.0) The race time now: of the video, else (a picture of the CI, no video) the one given for it.
+        /// </summary>
+        private double? NowTime
+        {
+            get { return manager.CurrentRaceTime ?? PreviewTime; }
+        }
+
         private int AutomaticRaceTab()
         {
+            // (2.46.0) A relay: from the touch of an exchange to the first checkpoint after it, the start of the next leg.
+            if (manager.RelayStartLegAt(NowTime) > 0)
+                return 0;
+
             switch (manager.CurrentPhase)
             {
                 case SwimPhase.Start: return 0;
@@ -1434,6 +1590,15 @@ namespace Kinovea.ScreenManager
         {
             SwimComputed c = manager.Computed;
             List<Btn> list = new List<Btn>();
+            // (2.46.0) A relay, the video in leg 2–4: its start (the analyst: «όταν αλλάζει ο αθλητής να ξεκινάει από την αρχή η ανάλυση»).
+            int leg = tab == 0 && race == manager.Race ? manager.RelayLegAt(NowTime) : 0;
+            if (leg >= 2 && c != null)
+            {
+                LegStartButtons(race, c, leg, list, out title);
+                list.Add(SplitButton(race));
+                return list;
+            }
+
             switch (tab)
             {
                 case 0:
@@ -1509,6 +1674,53 @@ namespace Kinovea.ScreenManager
 
             list.Add(SplitButton(race));
             return list;
+        }
+
+        /// <summary>
+        /// (2.46.0) The start of leg 2–4 of a relay, as the start of the race: its signal (the touch of the swimmer before, the official
+        /// time where given), the feet off the block (the time of the exchange), the entry of the head, the kicks, the breakout (with
+        /// their distances from the wall of the exchange), the strokes; their figures from the touch (the leg from 0).
+        /// </summary>
+        private void LegStartButtons(SwimRace race, SwimComputed c, int leg, List<Btn> list, out string title)
+        {
+            int wall = manager.RelayLegWall(leg);
+            title = string.Format(CultureInfo.InvariantCulture, SwimLang.T("ΣΚΕΛΟΣ {0} · ΕΚΚΙΝΗΣΗ"), leg);
+            SwimTurnComputed x = c.Turns != null ? c.Turns.FirstOrDefault(t => t.Wall == wall) : null;
+            SwimRow row = c.Rows != null ? c.Rows.FirstOrDefault(r => r.D == wall) : null;
+            string w = wall.ToString(CultureInfo.InvariantCulture) + race.Unit;
+            bool touched = x != null && x.Touch.HasValue;
+            string signal = touched ? FormatSeconds(x.Touch.Value) + (row != null && row.Official ? SwimLang.T(" επίσ.") : "") : null;
+            list.Add(new Btn
+            {
+                Id = "leg-signal",
+                Text = SwimLang.T("Σήμα = επαφή ") + w,
+                Value = signal,
+                Dim = !touched,
+                Tip = touched
+                    ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("Η εκκίνηση του σκέλους {0}: η επαφή του προηγούμενου στα {1}"), leg, w) +
+                      (row != null && row.Official ? SwimLang.T(" (ο επίσημος χρόνος)") : SwimLang.T(" (το S σου)")) +
+                      SwimLang.T(". Από εκεί μετράνε οι χρόνοι του σκέλους. Κλικ: το βίντεο στην επαφή.")
+                    : string.Format(CultureInfo.InvariantCulture, SwimLang.T("Η εκκίνηση του σκέλους {0} είναι η επαφή του προηγούμενου στα {1}: S εκεί, ή ο επίσημος χρόνος στα αποτελέσματα."), leg, w),
+                Action = () => manager.Seek(wall)
+            });
+
+            string exchange = x != null && x.TurnTime.HasValue ? SwimRelay.Signed(x.TurnTime.Value) : null;
+            list.Add(B("block", PlayerScreenCommands.SwimFeetOff, SwimLang.T("Αποδέσμευση · αλλαγή"), exchange,
+                SwimLang.T("Τα πόδια του επόμενου φεύγουν από τον βατήρα: ο χρόνος της αλλαγής από την επαφή (επιτρέπεται ως −0.03, ζώνη 0.10–0.20).") +
+                (x != null && x.TurnTime.HasValue ? "\n" + SwimRelay.Verdict(x.TurnTime.Value) + "." : "")));
+            list.Add(Measured(B("entry", PlayerScreenCommands.SwimEntry, SwimLang.T("Είσοδος κεφαλιού"), x != null ? Seconds(x.LegTime(x.Entry)) : null,
+                SwimLang.T("Το κεφάλι μπαίνει στο νερό (χρόνος από την επαφή).") +
+                (x != null && x.FlightTime.HasValue ? SwimLang.T("\nΠτήση: ") + FormatSeconds(x.FlightTime.Value) + " s." : "")), SwimPickTarget.TurnEntry, wall));
+            list.Add(B("kick", PlayerScreenCommands.SwimKick, SwimLang.T("Δελφινισμός"), x != null ? Count(x.Kicks) : null,
+                SwimLang.T("Κάθε υποβρύχιος δελφινισμός.")));
+            list.Add(Measured(B("breakout", PlayerScreenCommands.SwimBreakout, SwimLang.T("Έξοδος"), x != null ? Seconds(x.LegTime(x.Breakout)) : null,
+                SwimLang.T("Το κεφάλι βγαίνει από το νερό (χρόνος από την επαφή).")), SwimPickTarget.TurnUnderwater, wall));
+            list.Add(B("stroke", PlayerScreenCommands.SwimStroke, SwimLang.T("Χεριά"), null, StrokeTip));
+        }
+
+        private static string FormatSeconds(double t)
+        {
+            return t >= 60 ? SwimReference.FormatTime(t) : (t < 0 ? "−" : "") + Math.Abs(t).ToString("0.00", CultureInfo.InvariantCulture);
         }
 
         /// <summary>The auto pilot: the whole analysis of the race without the analyst, then the PDF (since 2026-10-18).</summary>

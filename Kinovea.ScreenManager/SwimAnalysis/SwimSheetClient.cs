@@ -744,6 +744,13 @@ namespace Kinovea.ScreenManager
                     o["official"] = x.Official.HasValue ? (JToken)Math.Round(x.Official.Value, 2) : JValue.CreateNull();
                     o["touchSnap"] = x.TouchSnapshot ?? "";
                     o["offSnap"] = x.OffSnapshot ?? "";
+                    // (2.46.0) The start of the next leg: the entry of his head (E) and its distance from the wall of the exchange.
+                    SwimTurnComputed leg = computed.Turns.FirstOrDefault(t => t.Wall == x.Wall);
+                    if (leg != null && leg.Entry.HasValue)
+                        o["entry"] = SwimCalculator.Ms(leg.Entry.Value);
+                    SwimTurnManual legManual = race.GetTurn(x.Wall, false);
+                    if (legManual != null && legManual.EntryDist.HasValue)
+                        o["entryDist"] = Math.Round(legManual.EntryDist.Value, 2);
                     exchanges.Add(o);
                 }
 

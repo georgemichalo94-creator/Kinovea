@@ -95,6 +95,17 @@ namespace Kinovea.ScreenManager
                         return;
                     Race.FinishLastStrokeDist = value;
                     break;
+                case SwimBarDistance.TurnEntry:
+                {
+                    // (2.46.0) A relay: the entry of the next swimmer after the exchange of this wall.
+                    if (wall <= 0)
+                        return;
+                    SwimTurnManual turn = Race.GetTurn(wall, value.HasValue);
+                    if (turn == null || Same(turn.EntryDist, value))
+                        return;
+                    turn.EntryDist = value;
+                    break;
+                }
                 default:
                     return;
             }
