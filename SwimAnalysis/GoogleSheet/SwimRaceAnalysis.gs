@@ -117,6 +117,9 @@
  * 2.31.0: το στροφόμετρο του ΔΑΚ και στο PDF (SwimReportV2, η μακέτα «Στο PDF»): στη σελίδα 1 η κάρτα του ΔΑΚ γίνεται ένα σκούρο κουτί
  *      που κρέμεται από την κεφαλίδα, ανάμεσα στο ΑΡ και στη φάση, με τον δακτύλιο του βίντεο (οι ζώνες που ήρθαν με τον αγώνα, ο μέσος
  *      ΔΑΚ, τα σημάδια του ΑΡ και της αναφοράς), τη ζώνη και το ΑΡ και την αναφορά από κάτω· στη σελίδα του ΔΑΚ η ζώνη και τα όρια.
+ *      Οι ζώνες μετρούν μόνο ΔΑΚ από 5 ως 40 (SWIM_DAK_VALID): πιο έξω δεν γίνεται σε κολύμβηση, είναι λάθος της ανάλυσης (μια μισή ανάλυση,
+ *      με σημεία που απέχουν λίγο και χωρίς χεριές, δίνει ΔΑΚ κάτω από 1 και κατεβάζει το ELITE του αγωνίσματος). Το φύλλο «Ζώνες ΔΑΚ» τις
+ *      γράφει στη σημείωση του κελιού «Αναλύσεις», με το Race ID τους.
  */
 
 var SWIM_VERSION = '2.31.0';
@@ -7904,6 +7907,17 @@ var SWIM_DAK_GENDERS = { M: 'Ανδρών', F: 'Γυναικών' };
 var SWIM_DAK_NAMES = ['ELITE', 'ΥΨΗΛΟ', 'ΜΕΤΡΙΟ', 'ΧΑΜΗΛΟ'];
 
 /**
+ * (2.31.0) Ο ΔΑΚ που μετρά στις ζώνες: από 5 ως 40. Το 5 θέλει 35 μ. κάτω από 17.5 χεριές + δευτερόλεπτα (πιο γρήγορα από το παγκόσμιο
+ * ρεκόρ, σχεδόν χωρίς χεριές), το 40 πάνω από 140 (σχεδόν ακίνητος): ό,τι είναι έξω είναι λάθος της ανάλυσης (σημεία με λάθος χρόνο, τμήματα
+ * χωρίς χεριές), όχι ένας πιο αργός ή πιο γρήγορος κολυμβητής. Μένει στις τιμές της γραμμής, αλλά δεν μετρά.
+ */
+var SWIM_DAK_VALID = { min: 5, max: 40 };
+
+function swimDakValid_(v) {
+  return typeof v === 'number' && v >= SWIM_DAK_VALID.min && v <= SWIM_DAK_VALID.max;
+}
+
+/**
  * Το αγώνισμα ενός αγώνα για τις ζώνες ({ key, gender, style, distance, pool, poolUnit }), null όταν δεν μετρά: προπόνηση, DQ, ομαδικό,
  * σκέλος ομαδικού, χεριές ανά 50 του παλιού Excel (ο ΔΑΚ τους είναι όλου του 50, με τη στροφή), χωρίς φύλο.
  */
@@ -7926,10 +7940,10 @@ function swimDak2_(v) {
 /**
  * Τα όρια από τις τιμές (με γραμμική παρεμβολή, όπως το PERCENTILE του φύλλου), στα δύο δεκαδικά, και η κλίμακα του καντράν
  * (ανά 0.5, 0.6 του εύρους ELITE–ΜΕΤΡΙΟ πέρα από τα δύο άκρα): { n, elite, high, avg, min, max }· με λιγότερες από SWIM_DAK_MIN τιμές
- * μόνο { n }.
+ * μόνο { n }. (2.31.0) Μετρούν μόνο οι τιμές από 5 ως 40 (swimDakValid_), και το n είναι αυτές.
  */
 function swimDakZonesOf_(values) {
-  var v = (values || []).map(swimDak2_).filter(function (x) { return x !== null; }).sort(function (a, b) { return a - b; });
+  var v = (values || []).map(swimDak2_).filter(function (x) { return swimDakValid_(x); }).sort(function (a, b) { return a - b; });
   var n = v.length;
   if (n < SWIM_DAK_MIN) return { n: n };
   var at = function (p) {
@@ -7977,16 +7991,36 @@ function swimDakSheet_(ss) {
   if (sh) return sh;
   sh = ss.insertSheet(SWIM_DAK_SHEET);
   sh.getRange(1, 1, 1, SWIM_DAK_HEADERS.length).setValues([SWIM_DAK_HEADERS]).setFontWeight('bold').setBackground(SWIM_COLORS.header);
-  sh.getRange(1, 5).setNote('Πόσες αναλύσεις αγώνων με χεριές μετρούν (όχι προπονήσεις, DQ, ομαδικά, ούτε οι αγώνες του παλιού Excel με χεριές ανά 50). ' +
-    'Ζώνες βγαίνουν από ' + SWIM_DAK_MIN + ' και πάνω.');
-  sh.getRange(1, 6).setNote('Ο μέσος ΔΑΚ ως το καλύτερο 10% των αναλύσεων (μικρότερος ΔΑΚ = καλύτερα).');
-  sh.getRange(1, 7).setNote('Ως το καλύτερο 25%.');
-  sh.getRange(1, 8).setNote('Ως το 75%. Πάνω από αυτό: ΧΑΜΗΛΟ.');
-  sh.getRange(1, 11).setNote('Τσεκαρισμένο: τα όρια και η κλίμακα της γραμμής μένουν όπως τα έγραψες (δεν ξαναβγαίνουν από τις αναλύσεις).');
+  swimDakHeaderNotes_(sh);
   sh.setFrozenRows(1);
   [80, 90, 80, 70, 85, 80, 80, 85, 90, 90, 95, 125, 120].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
   sh.hideColumns(SWIM_DAK_COL.values + 1);
   return sh;
+}
+
+/** Οι σημειώσεις των επικεφαλίδων (στο νέο φύλλο, και ξανά από το μενού: 2.31.0 τι δεν μετρά). */
+function swimDakHeaderNotes_(sh) {
+  sh.getRange(1, 5).setNote('Πόσες αναλύσεις αγώνων με χεριές μετρούν (όχι προπονήσεις, DQ, ομαδικά, ούτε οι αγώνες του παλιού Excel με χεριές ανά 50, ' +
+    'ούτε ΔΑΚ έξω από ' + SWIM_DAK_VALID.min + '–' + SWIM_DAK_VALID.max + ': λάθος της ανάλυσης, γραμμένες στη σημείωση του κελιού). Ζώνες βγαίνουν από ' +
+    SWIM_DAK_MIN + ' και πάνω.');
+  sh.getRange(1, 6).setNote('Ο μέσος ΔΑΚ ως το καλύτερο 10% των αναλύσεων (μικρότερος ΔΑΚ = καλύτερα).');
+  sh.getRange(1, 7).setNote('Ως το καλύτερο 25%.');
+  sh.getRange(1, 8).setNote('Ως το 75%. Πάνω από αυτό: ΧΑΜΗΛΟ.');
+  sh.getRange(1, 11).setNote('Τσεκαρισμένο: τα όρια και η κλίμακα της γραμμής μένουν όπως τα έγραψες (δεν ξαναβγαίνουν από τις αναλύσεις).');
+}
+
+/**
+ * (2.31.0) Η σημείωση του κελιού «Αναλύσεις» μιας γραμμής: οι αναλύσεις με ΔΑΚ έξω από 5–40, που δεν μετρούν (η τιμή και το Race ID τους,
+ * για να βρεθούν στο φύλλο «Αγώνες»)· κενή όταν δεν υπάρχουν.
+ */
+function swimDakOutNote_(row) {
+  var out = Object.keys(row.values).map(function (id) { return { id: id, v: swimDak2_(row.values[id]) }; })
+    .filter(function (x) { return !swimDakValid_(x.v); })
+    .sort(function (a, b) { return (a.v === null ? -1 : a.v) - (b.v === null ? -1 : b.v) || (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0)); });
+  if (!out.length) return '';
+  return (out.length === 1 ? 'Δεν μετρά 1 ανάλυση' : 'Δεν μετρούν ' + out.length + ' αναλύσεις') + ' με ΔΑΚ έξω από ' + SWIM_DAK_VALID.min + '–' +
+    SWIM_DAK_VALID.max + ' (λάθος της ανάλυσης: σημεία με λάθος χρόνο ή τμήματα χωρίς χεριές):\n' +
+    out.map(function (x) { return (x.v === null ? '—' : x.v.toFixed(2)) + ' · Race ID ' + x.id; }).join('\n');
 }
 
 /** Οι γραμμές του φύλλου: [{ row, key, gender, style, distance, pool, poolUnit, values: { raceId: ΔΑΚ }, manual, typed }]. */
@@ -8034,6 +8068,7 @@ function swimDakWriteRow_(sh, row, stamp) {
     !!row.manual, stamp, JSON.stringify(row.values)]]);
   sh.getRange(at, SWIM_DAK_COL.elite + 1, 1, 5).setNumberFormat('0.00');
   sh.getRange(at, SWIM_DAK_COL.manual + 1).setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
+  sh.getRange(at, SWIM_DAK_COL.n + 1).setNote(swimDakOutNote_(row));
 }
 
 function swimDakStamp_() {
@@ -8089,7 +8124,8 @@ function swimDakNoteMany_(ss, list) {
 
 /**
  * (2.30.0) Όλες οι ζώνες από την αρχή, από το ευρετήριο: ο μέσος ΔΑΚ κάθε ανάλυσης που μετρά (το JSON της, κατά κομμάτια). Οι γραμμές
- * «Χειροκίνητα» κρατούν τα όριά τους. Επιστρέφει { races, counted, events, withZones }.
+ * «Χειροκίνητα» κρατούν τα όριά τους. Επιστρέφει { races, counted, events, withZones, skipped }: (2.31.0) skipped οι αναλύσεις με ΔΑΚ
+ * έξω από 5–40, που μένουν στις τιμές (και στη σημείωση της γραμμής τους) αλλά δεν μετρούν.
  */
 function swimDakRebuild_(ss) {
   ss = ss || swimReportsSpreadsheet_();
@@ -8098,7 +8134,7 @@ function swimDakRebuild_(ss) {
   var sh = swimDakSheet_(ss);
   var old = swimDakRows_(sh), keep = {};
   old.forEach(function (r) { if (r.manual) keep[r.key] = r; });
-  var rows = {}, order = [], races = 0, counted = 0;
+  var rows = {}, order = [], races = 0, counted = 0, skipped = 0;
   var CHUNK = 200;
   for (var first = 2; first <= last; first += CHUNK) {
     var n = Math.min(CHUNK, last - first + 1);
@@ -8116,7 +8152,7 @@ function swimDakRebuild_(ss) {
       var dak;
       try { dak = swimDak2_(swimAnalyze_(race).summary.avgDak); } catch (e) { dak = null; }
       if (dak === null) continue;
-      counted++;
+      if (swimDakValid_(dak)) counted++; else skipped++;
       if (!rows[ev.key]) {
         rows[ev.key] = { row: null, key: ev.key, gender: ev.gender, style: ev.style, distance: ev.distance, pool: ev.pool, poolUnit: ev.poolUnit,
           values: {}, manual: !!keep[ev.key], typed: keep[ev.key] ? keep[ev.key].typed : {} };
@@ -8135,7 +8171,12 @@ function swimDakRebuild_(ss) {
     return styles.indexOf(x.style) - styles.indexOf(y.style) || x.distance - y.distance || (x.gender < y.gender ? 1 : (x.gender > y.gender ? -1 : 0)) ||
       y.pool - x.pool || (x.poolUnit < y.poolUnit ? -1 : (x.poolUnit > y.poolUnit ? 1 : 0));
   });
-  if (sh.getLastRow() >= 2) sh.getRange(2, 1, sh.getLastRow() - 1, SWIM_DAK_HEADERS.length).clearContent();
+  var lastRow = sh.getLastRow();
+  if (lastRow >= 2) {
+    sh.getRange(2, 1, lastRow - 1, SWIM_DAK_HEADERS.length).clearContent();
+    sh.getRange(2, SWIM_DAK_COL.n + 1, lastRow - 1, 1).clearNote();
+  }
+  swimDakHeaderNotes_(sh);
   var stamp = swimDakStamp_(), withZones = 0;
   order.forEach(function (k, j) {
     var r = rows[k];
@@ -8143,7 +8184,7 @@ function swimDakRebuild_(ss) {
     swimDakWriteRow_(sh, r, stamp);
     if (swimDakRowZones_(r).elite !== undefined) withZones++;
   });
-  return { races: races, counted: counted, events: order.length, withZones: withZones };
+  return { races: races, counted: counted, events: order.length, withZones: withZones, skipped: skipped };
 }
 
 /**
@@ -8193,9 +8234,12 @@ function swimOpenDakZones() {
     '<p><a href="' + url + '" target="_blank">Άνοιγμα του φύλλου "' + SWIM_DAK_SHEET + '"</a></p>' +
     '<p>Από ' + res.counted + ' αναλύσεις (από τις ' + res.races + ' του ευρετηρίου): ' + res.events + ' αγωνίσματα, τα ' + res.withZones +
     ' με ζώνες (από ' + SWIM_DAK_MIN + ' αναλύσεις και πάνω).</p>' +
+    (res.skipped ? '<p>' + (res.skipped === 1 ? '1 ανάλυση' : res.skipped + ' αναλύσεις') + ' με ΔΑΚ έξω από ' + SWIM_DAK_VALID.min + '–' + SWIM_DAK_VALID.max +
+      (res.skipped === 1 ? ' δεν μετρά (λάθος της ανάλυσης): το Race ID της είναι στη σημείωση του κελιού «Αναλύσεις» της γραμμής της.' :
+        ' δεν μετρούν (λάθη των αναλύσεων): τα Race ID τους είναι στις σημειώσεις του κελιού «Αναλύσεις» των γραμμών τους.') + '</p>' : '') +
     '<p>ELITE ως το καλύτερο 10%, ΥΨΗΛΟ ως το 25%, ΜΕΤΡΙΟ ως το 75%, πάνω από αυτό ΧΑΜΗΛΟ (μικρότερος ΔΑΚ = καλύτερα). ' +
     'Με «Χειροκίνητα» τα όρια μιας γραμμής μένουν όπως τα γράφεις. Κάθε νέα ανάλυση ενημερώνει τη γραμμή της.</p></div>';
-  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(520).setHeight(260), 'Ζώνες ΔΑΚ');
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(520).setHeight(res.skipped ? 330 : 260), 'Ζώνες ΔΑΚ');
 }
 
 // ---------------------------------------------------------------------------------------------

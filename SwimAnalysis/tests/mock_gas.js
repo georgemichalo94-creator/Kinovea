@@ -153,7 +153,7 @@ function makeSheet(ss, name, id, opts) {
     showColumns: (c, n) => { for (let i = 0; i < (n || 1); i++) delete sheet._hiddenCols[c + i]; },
     isRowHiddenByUser: r => !!sheet._hiddenRows[r], isColumnHiddenByUser: c => !!sheet._hiddenCols[c],
     setFrozenColumns: () => {},
-    _rules: [], _validations: {}, _activeRanges: [],
+    _rules: [], _validations: {}, _activeRanges: [], _notes: {},
     setConditionalFormatRules: rules => { if (!Array.isArray(rules) || rules.some(x => !x || !x._built)) throw new Error('bad rules'); sheet._rules = rules; },
     getConditionalFormatRules: () => sheet._rules.slice(),
     // selection: [[row, numRows], ...]
@@ -196,7 +196,11 @@ function makeSheet(ss, name, id, opts) {
       ['setNumberFormats','setBackgrounds','setFontWeights','setFontStyles','setFontColors','setFontSizes','setHorizontalAlignments','setWraps','setVerticalAlignments'].forEach(fn => {
         rng[fn] = arr => { if (arr.length !== nr || arr[0].length !== nc) throw new Error(fn + ' size mismatch'); return rng; };
       });
-      ['setVerticalAlignment','setFontFamily','setBorder','setFontWeight','setBackground','setNote'].forEach(fn => { rng[fn] = () => rng; });
+      ['setVerticalAlignment','setFontFamily','setBorder','setFontWeight','setBackground'].forEach(fn => { rng[fn] = () => rng; });
+      // Οι σημειώσεις των κελιών (κενή = καμία).
+      rng.setNote = t => { if (typeof t !== 'string') throw new Error('setNote: text'); for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) { if (t) sheet._notes[(r + i) + ':' + (col + j)] = t; else delete sheet._notes[(r + i) + ':' + (col + j)]; } return rng; };
+      rng.clearNote = () => rng.setNote('');
+      rng.getNote = () => sheet._notes[r + ':' + col] || '';
       rng.setNumberFormat = f => { if (nr === 1 && nc === 1) { const k = r + ':' + col; cells[k] = Object.assign(cells[k] || { v: '' }, { fmt: f }); } return rng; };
       return rng;
     },

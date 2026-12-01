@@ -17,6 +17,15 @@ assert.deepStrictEqual(JSON.parse(JSON.stringify(U.swimDakZonesOf_(eleven))), { 
   'P10, P25, P75 with interpolation, the scale by halves');
 assert.deepStrictEqual(JSON.parse(JSON.stringify(U.swimDakZonesOf_(eleven.concat([null, '', 'x', -1, 0])))),
   JSON.parse(JSON.stringify(U.swimDakZonesOf_(eleven))), 'what is not a value is left out');
+// 2.31.0: a ΔΑΚ out of 5–40 is a mistake of the analysis (points with a wrong time, parts without strokes), not a slower or faster swimmer:
+// not counted, and n is the rest. The limits themselves count.
+assert.deepStrictEqual(JSON.parse(JSON.stringify(U.swimDakZonesOf_(eleven.concat([0.5, 4.99, 40.01, 63])))),
+  JSON.parse(JSON.stringify(U.swimDakZonesOf_(eleven))), 'a ΔΑΚ out of 5–40 is left out');
+assert.strictEqual(U.swimDakZonesOf_(eleven.concat([5, 40])).n, 13, '5 and 40 count');
+assert.deepStrictEqual(JSON.parse(JSON.stringify(U.swimDakZonesOf_([0.5, 9, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8]))), { n: 9 },
+  'ten values, nine that count: no zones');
+[[4.99, false], [5, true], [17.3, true], [40, true], [40.01, false], [null, false], ['12', false]].forEach(([v, ok]) =>
+  assert.strictEqual(U.swimDakValid_(v), ok, 'valid ' + v));
 // A narrow event: the scale is at least 2 wide.
 const narrow = U.swimDakZonesOf_([9, 9.02, 9.05, 9.1, 9.12, 9.15, 9.2, 9.22, 9.25, 9.3]);
 assert.ok(narrow.max - narrow.min >= 2 && narrow.min < narrow.elite && narrow.max > narrow.avg, JSON.stringify(narrow));
@@ -138,6 +147,25 @@ save(race50('ns1', 16, 'Ανδρών', { strokes: [] }));
 assert.strictEqual(rowFor('Ανδρών').n, 14, 'relay and no strokes: not counted');
 assert.strictEqual(rowsOf().length, 2, 'two rows: men and women of the 50 free');
 
+// 2.31.0: a half analysis (35 m in 1.75″, its strokes before the 15 m) has ΔΑΚ 0.50: kept in the values of the row, not counted, written in
+// the note of «Αναλύσεις» with its Race ID; corrected, it counts and leaves the note. (Then out again, with a DQ, for what follows.)
+const menAt = () => rowsOf().findIndex(r => r.gender === 'Ανδρών') + 2;
+const half = race50('bad1', 16, 'Ανδρών', { checkpoints: [{ d: 15, t: 6.4 }, { d: 50, t: 8.15 }], strokes: [4.6, 5.5, 6.2] });
+assert.strictEqual(meanDak(half), 0.5, 'the ΔΑΚ of the half analysis');
+assert.strictEqual(dakSheet().getRange(menAt(), 5).getNote(), '', 'no note before');
+save(half);
+assert.strictEqual(rowFor('Ανδρών').n, 14, 'the half analysis does not count');
+assert.strictEqual(rowFor('Ανδρών').values.bad1, 0.5, '… but it is in the values');
+assert.deepStrictEqual(JSON.parse(JSON.stringify(ask())), Object.assign({}, want, { manual: false }), 'Kinovea: the zones without it');
+assert.deepStrictEqual([rowFor('Ανδρών').elite, rowFor('Ανδρών').high, rowFor('Ανδρών').avg], [want.elite, want.high, want.avg], 'the limits of the row without it');
+assert.strictEqual(dakSheet().getRange(menAt(), 5).getNote(), 'Δεν μετρά 1 ανάλυση με ΔΑΚ έξω από 5–40 (λάθος της ανάλυσης: σημεία με λάθος ' +
+  'χρόνο ή τμήματα χωρίς χεριές):\n0.50 · Race ID bad1', 'the note of «Αναλύσεις»');
+save(race50('bad1', 16, 'Ανδρών'));
+assert.strictEqual(rowFor('Ανδρών').n, 15, 'corrected: it counts');
+assert.strictEqual(dakSheet().getRange(menAt(), 5).getNote(), '', '… and leaves the note');
+save(race50('bad1', 16, 'Ανδρών', { dq: true }));
+assert.strictEqual(rowFor('Ανδρών').n, 14, 'out again');
+
 // The analysis keeps the zones Kinovea sent (what the video drew).
 const kz = { n: 14, elite: 9.1, high: 9.5, avg: 10.3 };
 assert.deepStrictEqual(JSON.parse(JSON.stringify(G.swimNormalizeRace_(race50('m1', 1, 'Ανδρών', { dakZones: kz })).dakZones)),
@@ -173,6 +201,22 @@ assert.deepStrictEqual([rowFor('Ανδρών').elite, rowFor('Ανδρών').hig
 // The menu opens a dialog with the counts.
 G.swimOpenDakZones();
 assert.ok(/Από 18 αναλύσεις/.test(G._ui._dialogs[G._ui._dialogs.length - 1].html), G._ui._dialogs[G._ui._dialogs.length - 1].html);
+assert.ok(!/δεν μετρ/.test(G._ui._dialogs[G._ui._dialogs.length - 1].html), 'nothing left out: no line about it');
+// 2.31.0: the menu with a half analysis in the index: not counted, in the note of its row and in the dialog; the header says what does not
+// count. (Then out, with a DQ, for what follows.)
+save(race50('bad2', 16, 'Ανδρών', { checkpoints: [{ d: 15, t: 6.4 }, { d: 50, t: 8.15 }], strokes: [4.6, 5.5, 6.2] }));
+const res2 = G.swimDakRebuild_(reports);
+assert.deepStrictEqual([res2.counted, res2.skipped, res2.events, res2.withZones], [18, 1, 2, 1], JSON.stringify(res2));
+assert.strictEqual(rowFor('Ανδρών').n, 15, 'the men as before');
+assert.ok(/\n0\.50 · Race ID bad2$/.test(dakSheet().getRange(menAt(), 5).getNote()), dakSheet().getRange(menAt(), 5).getNote());
+assert.strictEqual(dakSheet().getRange(menAt() === 2 ? 3 : 2, 5).getNote(), '', 'the women: no note');
+assert.ok(/ούτε ΔΑΚ έξω από 5–40/.test(dakSheet().getRange(1, 5).getNote()), 'the note of the header: ' + dakSheet().getRange(1, 5).getNote());
+G.swimOpenDakZones();
+assert.ok(/1 ανάλυση με ΔΑΚ έξω από 5–40 δεν μετρά/.test(G._ui._dialogs[G._ui._dialogs.length - 1].html), 'the dialog says it');
+save(race50('bad2', 16, 'Ανδρών', { dq: true }));
+assert.strictEqual(dakSheet().getRange(menAt(), 5).getNote(), '', 'out with the DQ: no note');
+G.swimDakRebuild_(reports);
+assert.deepStrictEqual(Object.keys(dakSheet()._notes).filter(k => !/^1:/.test(k)), [], 'the menu leaves no note on the rows');
 // The menu item.
 G.swimOnOpen();
 const items = G._ui._menus[G._ui._menus.length - 1].items.map(x => x.fn);
