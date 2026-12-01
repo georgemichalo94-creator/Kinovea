@@ -748,6 +748,9 @@ namespace Kinovea.ScreenManager
                 return;
             }
 
+            // (2.45.1) The event pressed again at another frame of its length moves there (before the pilot's breakout: its own way).
+            string moved = !resolvingProposal ? MoveSameEvent(mark) : "";
+
             // (2.15.0) A breakout of his own in a length with an unchecked breakout of the pilot replaces it (the calculation takes the
             // first breakout of the length: after «Αναίρεση» of a correction the pilot's was back and B at the right frame changed nothing).
             // (The answer to a proposal of the pilot does it itself: resolvingProposal.)
@@ -756,8 +759,104 @@ namespace Kinovea.ScreenManager
             if (hadStart)
             {
                 double t = Timing.Seconds(timestamp, Race.StartTimestamp.Value);
-                Status(string.Format(CultureInfo.InvariantCulture, "{0}: {1:0.00} s", label, t) + superseded, superseded.IndexOf('⚠') >= 0);
+                Status(string.Format(CultureInfo.InvariantCulture, "{0}: {1:0.00} s", label, t) + moved + superseded, superseded.IndexOf('⚠') >= 0);
             }
+        }
+
+        /// <summary>
+        /// (2.45.1) How far from the analyst's new mark another one of its kind in its length is the same event (s): the push-off, the
+        /// release from the block, the reaction and the entry are a second or two apart at most when pressed again; the breakout a few.
+        /// </summary>
+        private const double MoveSameEventSeconds = 3.0;
+        private const double MoveSameBreakoutSeconds = 5.0;
+
+        /// <summary>
+        /// (2.45.1) The analyst's request («θέλω να αλλάξω την αποκόλληση από μια στροφή του προσθίου αλλά δεν μπορώ· να την ξαναπατάω σε
+        /// άλλο καρέ για να αλλάζει»): an event that is one in its length (the reaction, the release from the block or the push-off of a
+        /// turn or an exchange, the entry, the breakout) pressed again at another frame moves there. The calculation takes the first of its
+        /// kind in a length (SwimCalculator), so a second press at a later frame changed nothing. The others of its kind in the same length
+        /// (as the calculation counts it: from the wall before, half a second before the touch of an exchange for the feet off the block,
+        /// to the next wall) and near it go: Undo of this mark puts them back; one of the pilot not checked yet goes with its proposal.
+        /// The text for the status ("" when nothing moved).
+        /// </summary>
+        private string MoveSameEvent(SwimMark mark)
+        {
+            if (Race == null || Race.IsTraining || !Race.StartTimestamp.HasValue || !Timing.IsValid || Computed == null || Computed.Rows == null)
+                return "";
+            if (mark.Type != SwimMarkType.FeetOff && mark.Type != SwimMarkType.Breakout && mark.Type != SwimMarkType.Reaction &&
+                mark.Type != SwimMarkType.Entry)
+                return "";
+
+            long start = Race.StartTimestamp.Value;
+            double t = Timing.Seconds(mark.Timestamp, start);
+            double from, to;
+            LengthOf(mark.Type, t, out from, out to);
+            double near = mark.Type == SwimMarkType.Breakout ? MoveSameBreakoutSeconds : MoveSameEventSeconds;
+            List<SwimMark> others = Race.Marks.Where(m => m != mark && m.Type == mark.Type && !SameFrame(m.Timestamp, mark.Timestamp)).Where(m =>
+            {
+                double x = Timing.Seconds(m.Timestamp, start);
+                return x > from && x < to && Math.Abs(x - t) <= near;
+            }).OrderBy(m => m.Timestamp).ToList();
+            if (others.Count == 0)
+                return "";
+
+            double before = Timing.Seconds(others[0].Timestamp, start);
+            bool estimated = false;
+            int wall = mark.Type == SwimMarkType.Breakout ? SwimTechCalculator.LastWallBefore(Race, mark.Timestamp, HalfFrame) : 0;
+            foreach (SwimMark old in others)
+            {
+                if (old.Pilot != null)
+                {
+                    foreach (SwimProposal waiting in Race.Proposals.Where(x => PilotMarkOf(x) == old).ToList())
+                        Race.Proposals.Remove(waiting);
+                    ReplacePilotMark(old, mark);
+                    continue;
+                }
+
+                if (!Race.Marks.Remove(old))
+                    continue;
+                ForgetTaught(old);
+                List<SwimMark> replaced;
+                if (!replacedBy.TryGetValue(mark.Id, out replaced))
+                    replacedBy[mark.Id] = replaced = new List<SwimMark>();
+                replaced.Add(old);
+            }
+
+            // A breakout moved: the underwater distance estimated from the old one is estimated again from this one (one measured or typed
+            // stays).
+            if (mark.Type == SwimMarkType.Breakout && UnderwaterEstimatedAt(wall))
+            {
+                SetUnderwater(wall, null);
+                EstimateUnderwaterDistance(wall, mark.Timestamp);
+                estimated = true;
+            }
+
+            return string.Format(CultureInfo.InvariantCulture, SwimLang.T(" (μετακινήθηκε από τα {0:0.00} s · Backspace: πίσω)"), before) +
+                (estimated && UnderwaterOf(wall).HasValue ? string.Format(CultureInfo.InvariantCulture, SwimLang.T(" · απόσταση εξόδου ≈{0:0.0}{1}"),
+                    UnderwaterOf(wall).Value, UnitLabel) : "");
+        }
+
+        /// <summary>
+        /// (2.45.1) The length a mark at race time t (s) is counted in, as SwimCalculator takes the events of the start and the turns: from
+        /// the wall before it (its time, official where given; none: the start) to the next wall. The feet off the block of an exchange
+        /// (a relay of four) are counted from half a second before its touch: a feet off up to then is the exchange's.
+        /// </summary>
+        private void LengthOf(SwimMarkType type, double t, out double from, out double to)
+        {
+            from = double.MinValue;
+            to = double.MaxValue;
+            int pool = Race.Pool <= 0 ? 50 : Race.Pool;
+            List<SwimRow> walls = Computed.Rows.Where(r => r.T.HasValue && SwimCalculator.IsWall(r.D, pool)).OrderBy(r => r.T.Value).ToList();
+            Func<SwimRow, bool> exchange = r => type == SwimMarkType.FeetOff && Race.Relay && Race.Distance % 4 == 0 && Race.Distance > 0 &&
+                r.D < Race.Distance && r.D % (Race.Distance / 4) == 0;
+            Func<SwimRow, double> opens = r => exchange(r) ? r.T.Value - 0.5 : r.T.Value;
+
+            SwimRow before = walls.LastOrDefault(r => opens(r) <= t);
+            if (before != null)
+                from = opens(before);
+            SwimRow after = walls.FirstOrDefault(r => r.T.Value > t && (before == null || r.T.Value > before.T.Value));
+            if (after != null)
+                to = after.T.Value;
         }
 
         /// <summary>

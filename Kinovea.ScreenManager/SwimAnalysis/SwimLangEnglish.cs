@@ -3291,6 +3291,9 @@ namespace Kinovea.ScreenManager
             { "Η ΘΕΣΗ ΣΤΑ {0} {1}", "THE PLACE AT {0} {1}" },
             { "Δ ΑΠΟ ΤΗΝ ΑΝΑΦΟΡΑ", "Δ FROM THE REFERENCE" },
             { "Δ ΑΝΑΦ.", "Δ REF." },
+            // (2.45.1) An event pressed again at another frame of its length moves there.
+            { " (μετακινήθηκε από τα {0:0.00} s · Backspace: πίσω)", " (moved from {0:0.00} s · Backspace: back)" },
+            { " · απόσταση εξόδου ≈{0:0.0}{1}", " · breakout distance ≈{0:0.0}{1}" },
         };
     }
 }

@@ -562,7 +562,8 @@ public static class ReelPreview
 
         try
         {
-            File.WriteAllText(Path.Combine(folder, "checks.txt"), PilotBreakoutsCheck() + OfficialLapCheck() + LearningMergeCheck(), Encoding.UTF8);
+            File.WriteAllText(Path.Combine(folder, "checks.txt"), PilotBreakoutsCheck() + OfficialLapCheck() + LearningMergeCheck() + MoveSameEventCheck(errors),
+                Encoding.UTF8);
         }
         catch (Exception e)
         {
@@ -1009,6 +1010,118 @@ public static class ReelPreview
     /// (the proposal, or, where there is none, the breakout to put or measure). Fictional times: 15/25/35/45 m at
     /// 6.40/12.20/19.20/26.30 s, the 50 m at 31.00 s, 65/75/85/95 m at 39.00/44.60/51.60/58.60 s.
     /// </summary>
+    /// <summary>
+    /// (2.45.1) An event pressed again at another frame of its length moves there (SwimAnalysisManager.MoveSameEvent, private: by
+    /// reflection on a manager made without its constructor, as PilotBreakoutsCheck). A fictional 100 m breaststroke (50 m pool, the 50 m
+    /// wall at 31.00 s): the push-off of the turn at 32.20 s pressed again at 32.60 s, its breakout at 34.50 s again at 35.10 s, the
+    /// release from the block at 0.70 s again at 0.66 s (each moves: one left, the turn time and the release from the new one), a push-off
+    /// pressed far away in the same length (60.00 s) leaves the turn's; and a fictional 4x100 freestyle relay (walls every 25.50 s): the
+    /// feet off the block of the exchange at the 100 m wall (51.00 s) at 51.20 s pressed again at 50.80 s, before the touch (−0.20 s,
+    /// the exchange's), while the push-off of the 50 m turn stays.
+    /// </summary>
+    public static string MoveSameEventCheck(StringBuilder errors)
+    {
+        CultureInfo ci = CultureInfo.InvariantCulture;
+        StringBuilder b = new StringBuilder();
+        b.AppendLine("an event pressed again at another frame of its length moves there (fictional races):");
+
+        SwimRace race = new SwimRace();
+        race.Athlete = "ΔΟΚΙΜΑΣΤΙΚΟΣ ΑΘΛΗΤΗΣ";
+        race.Style = "br";
+        race.Distance = 100;
+        race.Pool = 50;
+        race.Checkpoints = new List<int> { 15, 25, 35, 45, 50, 65, 75, 85, 95, 100 };
+        race.StartTimestamp = Ts(0);
+        Splits(race, new int[] { 15, 25, 35, 45, 50, 65, 75, 85, 95, 100 }, new double[] { 6.40, 12.20, 19.20, 26.30, 31.00, 39.00, 44.60, 51.60, 58.60, 65.00 });
+        Add(race, SwimMarkType.FeetOff, 0.70, 0);
+        Add(race, SwimMarkType.FeetOff, 32.20, 0);
+        Add(race, SwimMarkType.Breakout, 34.50, 0);
+
+        Func<SwimMarkType, double, string> press = MoveOn(race);
+        Func<int, SwimTurnComputed> turn = wall => SwimCalculator.Compute(race, Timing(), 0.5).Turns.FirstOrDefault(t => t.Wall == wall);
+        Func<SwimMarkType, string> times = type => string.Join(" ", race.Marks.Where(m => m.Type == type).OrderBy(m => m.Timestamp)
+            .Select(m => ((m.Timestamp - Origin) / (double)PerFrame / Fps).ToString("0.00", ci)).ToArray());
+
+        string text = press(SwimMarkType.FeetOff, 32.60);
+        SwimTurnComputed t50 = turn(50);
+        string got = string.Format(ci, "push-off of the 50 m turn again at 32.60: feet off {0} · turn time {1}{2}", times(SwimMarkType.FeetOff),
+            t50 != null && t50.TurnTime.HasValue ? t50.TurnTime.Value.ToString("0.00", ci) : "-", text);
+        b.AppendLine("  " + got);
+        if (times(SwimMarkType.FeetOff) != "0.70 32.60" || t50 == null || !t50.TurnTime.HasValue || Math.Abs(t50.TurnTime.Value - 1.60) > 0.005)
+            errors.AppendLine("move: " + got);
+
+        text = press(SwimMarkType.Breakout, 35.10);
+        t50 = turn(50);
+        got = string.Format(ci, "breakout of the 50 m turn again at 35.10: breakouts {0} · underwater {1}{2}", times(SwimMarkType.Breakout),
+            t50 != null && t50.UnderwaterTime.HasValue ? t50.UnderwaterTime.Value.ToString("0.00", ci) : "-", text);
+        b.AppendLine("  " + got);
+        if (times(SwimMarkType.Breakout) != "35.10" || t50 == null || !t50.UnderwaterTime.HasValue || Math.Abs(t50.UnderwaterTime.Value - 2.50) > 0.005)
+            errors.AppendLine("move: " + got);
+
+        text = press(SwimMarkType.FeetOff, 0.66);
+        SwimComputed c = SwimCalculator.Compute(race, Timing(), 0.5);
+        got = string.Format(ci, "release from the block again at 0.66: feet off {0} · release {1}{2}", times(SwimMarkType.FeetOff),
+            c.BlockTime.HasValue ? c.BlockTime.Value.ToString("0.00", ci) : "-", text);
+        b.AppendLine("  " + got);
+        if (times(SwimMarkType.FeetOff) != "0.66 32.60" || !c.BlockTime.HasValue || Math.Abs(c.BlockTime.Value - 0.66) > 0.005)
+            errors.AppendLine("move: " + got);
+
+        text = press(SwimMarkType.FeetOff, 60.00);
+        got = string.Format(ci, "a feet off far away in the same length (60.00): feet off {0}{1}", times(SwimMarkType.FeetOff), text.Length > 0 ? text : " (nothing moved)");
+        b.AppendLine("  " + got);
+        if (times(SwimMarkType.FeetOff) != "0.66 32.60 60.00")
+            errors.AppendLine("move: " + got);
+
+        SwimRace relay = new SwimRace();
+        relay.Athlete = "ΔΟΚΙΜΑΣΤΙΚΗ ΟΜΑΔΑ";
+        relay.Style = "fs";
+        relay.Relay = true;
+        relay.Distance = 400;
+        relay.Pool = 50;
+        relay.Checkpoints = new List<int> { 50, 100, 150, 200, 250, 300, 350, 400 };
+        relay.StartTimestamp = Ts(0);
+        Splits(relay, new int[] { 50, 100, 150, 200, 250, 300, 350, 400 }, new double[] { 25.50, 51.00, 76.50, 102.00, 127.50, 153.00, 178.50, 204.00 });
+        Add(relay, SwimMarkType.FeetOff, 26.40, 0);
+        Add(relay, SwimMarkType.FeetOff, 51.20, 0);
+        press = MoveOn(relay);
+        times = type => string.Join(" ", relay.Marks.Where(m => m.Type == type).OrderBy(m => m.Timestamp)
+            .Select(m => ((m.Timestamp - Origin) / (double)PerFrame / Fps).ToString("0.00", ci)).ToArray());
+        text = press(SwimMarkType.FeetOff, 50.80);
+        SwimTurnComputed x100 = SwimCalculator.Compute(relay, Timing(), 0.5).Turns.FirstOrDefault(t => t.Wall == 100);
+        got = string.Format(ci, "relay: feet off the block of the exchange at 100 m again at 50.80: feet off {0} · exchange {1}{2}", times(SwimMarkType.FeetOff),
+            x100 != null && x100.TurnTime.HasValue ? x100.TurnTime.Value.ToString("0.00", ci) : "-", text);
+        b.AppendLine("  " + got);
+        if (times(SwimMarkType.FeetOff) != "26.40 50.80" || x100 == null || !x100.TurnTime.HasValue || Math.Abs(x100.TurnTime.Value + 0.20) > 0.005)
+            errors.AppendLine("move: " + got);
+        return b.ToString();
+    }
+
+    /// <summary>
+    /// The analyst's press of an event at a time of a race (MoveSameEventCheck): the mark added as AddMark adds it, then
+    /// MoveSameEvent of a manager made without its constructor; its text for the status.
+    /// </summary>
+    private static Func<SwimMarkType, double, string> MoveOn(SwimRace race)
+    {
+        Type type = typeof(SwimAnalysisManager);
+        System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object manager = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(type);
+        type.GetField("currentRace", flags).SetValue(manager, race);
+        type.GetField("currentTiming", flags).SetValue(manager, Timing());
+        type.GetField("undoStack", flags).SetValue(manager, new List<string>());
+        type.GetField("replacedBy", flags).SetValue(manager, new Dictionary<string, List<SwimMark>>());
+        System.Reflection.FieldInfo computed = type.GetField("<Computed>k__BackingField", flags);
+        System.Reflection.MethodInfo move = type.GetMethod("MoveSameEvent", flags);
+        return (markType, seconds) =>
+        {
+            computed.SetValue(manager, SwimCalculator.Compute(race, Timing(), 0.5));
+            SwimMark mark = new SwimMark();
+            mark.Type = markType;
+            mark.Timestamp = Ts(seconds);
+            race.Marks.Add(mark);
+            return (string)move.Invoke(manager, new object[] { mark });
+        };
+    }
+
     public static string PilotBreakoutsCheck()
     {
         StringBuilder b = new StringBuilder();
