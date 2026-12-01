@@ -178,4 +178,24 @@ G.swimOnOpen();
 const items = G._ui._menus[G._ui._menus.length - 1].items.map(x => x.fn);
 assert.ok(items.indexOf('swimOpenDakZones') >= 0, 'menu item «Ζώνες ΔΑΚ»');
 
+// ---------------------------------------------------------------------------------------------
+// 4) The PB of the dial («ΑΡ»): the mean ΔΑΚ of each analysis of the athlete, and the PB «auto» as the PDF finds it (the best time not
+//    after the day of the race)
+// ---------------------------------------------------------------------------------------------
+const earlier = race50('p1', 1, 'Ανδρών', { date: '10.12.2026', checkpoints: [{ d: 15, t: 6.47 }, { d: 50, t: 24.3 }] });
+const later = race50('p2', 1, 'Ανδρών', { date: '25.12.2026', checkpoints: [{ d: 15, t: 6.4 }, { d: 50, t: 24.1 }] });
+save(earlier);
+save(later);
+const pbAnswer = date => call({ action: 'analyses', query: { athleteId: '950001', style: 'fs', distance: 50, relay: false, pool: 50, poolUnit: 'm',
+  raceId: 'm1', others: true, gender: 'Ανδρών', pb: 'auto', date } });
+let pa = pbAnswer('18.12.2026');
+assert.deepStrictEqual(pa.analyses.map(a => a.id), ['p2', 'p1'], 'the analyses of the athlete, the best time first (not the race itself)');
+assert.deepStrictEqual(pa.analyses.map(a => a.dak), [meanDak(later), meanDak(earlier)], 'the mean ΔΑΚ of each');
+assert.deepStrictEqual(pa.pbAuto, { id: 'p1', dak: meanDak(earlier) }, 'the PB: the best time not after the day of the race');
+assert.strictEqual(G.swimAutoPb_(G.swimNormalizeRace_(Object.assign({}, men[0], { date: '18.12.2026' }))), 'p1', 'as the PDF finds it');
+pa = pbAnswer('30.12.2026');
+assert.deepStrictEqual(pa.pbAuto, { id: 'p2', dak: meanDak(later) }, 'a later race: the best of all');
+pa = pbAnswer('01.12.2026');
+assert.strictEqual(pa.pbAuto, null, 'no analysis before the race');
+
 console.log('test_dakzones: OK');

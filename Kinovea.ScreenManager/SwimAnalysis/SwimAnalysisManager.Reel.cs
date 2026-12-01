@@ -14,6 +14,8 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using Kinovea.Services;
+using Kinovea.Video;
 
 namespace Kinovea.ScreenManager
 {
@@ -377,8 +379,9 @@ namespace Kinovea.ScreenManager
         /// <summary>
         /// The technical view at this frame. size: the image (screen pixels, or logical units of an export);
         /// fromImage: point of the video image (reference pixels) → point in these units, null without the athlete label.
+        /// intro (2.44.0): the video plays or is exported, so in its first seconds the graphics come on as the dials of a car.
         /// </summary>
-        private void DrawReel(Graphics g, long timestamp, Size size, Func<PointF, PointF> fromImage)
+        private void DrawReel(Graphics g, long timestamp, Size size, Func<PointF, PointF> fromImage, bool intro = false)
         {
             SwimReel reel = Reel;
             if (reel == null || Race == null || !Race.StartTimestamp.HasValue || !Timing.IsValid)
@@ -398,9 +401,28 @@ namespace Kinovea.ScreenManager
                 Final = Settings.ShowFinalsBoard && PickTarget == SwimPickTarget.None ? FinalForRace() : null,
                 BoardName = BoardName(Race.Athlete),
                 Delta = Settings.ShowDeltaChart,
-                VideoEnd = VideoEndSeconds()
+                VideoEnd = VideoEndSeconds(),
+                Intro = intro ? IntroSeconds(timestamp) : null
             };
             SwimReelPainter.Paint(g, size, scene);
+        }
+
+        /// <summary>
+        /// (2.44.0) Seconds of the video at a frame from the start of its working zone (what is exported), at the speed of the file; null
+        /// when not known or before it.
+        /// </summary>
+        private double? IntroSeconds(long timestamp)
+        {
+            if (frameServer == null || !frameServer.Loaded || frameServer.VideoReader == null)
+                return null;
+
+            VideoInfo info = frameServer.VideoReader.Info;
+            VideoSection zone = frameServer.VideoReader.WorkingZone;
+            if (zone.IsEmpty || info.AverageTimeStampsPerFrame <= 0 || info.FramesPerSeconds <= 0)
+                return null;
+
+            double frames = Math.Round((timestamp - zone.Start) / (double)info.AverageTimeStampsPerFrame);
+            return frames < 0 ? (double?)null : frames / info.FramesPerSeconds;
         }
         #endregion
 

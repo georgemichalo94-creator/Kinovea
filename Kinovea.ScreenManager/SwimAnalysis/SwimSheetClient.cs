@@ -937,6 +937,10 @@ namespace Kinovea.ScreenManager
 
             r["compare"] = compare;
 
+            // (2.44.0) The zones of the ΔΑΚ the dial of the video drew with (Apps Script 2.30.0): the PDF shows the same.
+            if (race.DakZones != null && !race.IsTraining)
+                r["dakZones"] = race.DakZones.ToJson();
+
             // The final of the event kept on this computer (e.g. the 8 of an Olympic final): the report compares the race with them.
             if (finalOfEvent != null && finalOfEvent.Swimmers.Count >= 2 && !race.IsTraining)
                 r["finals"] = Finals(finalOfEvent, SwimFinalsCompare.Metrics(race, computed, finalOfEvent));

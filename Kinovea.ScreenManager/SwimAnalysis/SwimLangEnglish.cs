@@ -3269,6 +3269,21 @@ namespace Kinovea.ScreenManager
             { "{0} επίσημα περάσματα και ο τελικός χρόνος μπήκαν", "{0} official splits and the final time went" },
             { "Ο φάκελος δεν διαβάστηκε: ", "The folder could not be read: " },
             { "Φορτώθηκε 1 ανάλυση για αυτό το βίντεο.", "1 analysis loaded for this video." },
+            // (2.44.0) The dial of the ΔΑΚ in the band of the technical view.
+            { "ELITE", "ELITE" },
+            { "ΥΨΗΛΟ", "HIGH" },
+            { "ΜΕΤΡΙΟ", "MEDIUM" },
+            { "ΧΑΜΗΛΟ", "LOW" },
+            { "ΑΡ", "PB" },
+            { "ΑΝΑΦ.", "REF." },
+            { "ΔΑΚ ↓", "SPI ↓" },
+            { "ΜΕΣΟΣ ΟΡΟΣ · {0} × 50", "MEAN · {0} × 50" },
+            { "ΟΛΟ ΤΟ 50", "THE WHOLE 50" },
+            { "{0}ο 50 · ΖΩΝΤΑΝΑ", "50 #{0} · LIVE" },
+            { "{0}ο 50", "50 #{0}" },
+            { "ΠΡΙΝ ΑΠΟ ΤΟ ΣΗΜΑ", "BEFORE THE SIGNAL" },
+            { "ΧΩΡΙΣ ΧΕΡΙΕΣ", "NO STROKES" },
+            { "ΑΠΟ ΤΑ {0} {1}", "FROM {0} {1}" },
         };
     }
 }

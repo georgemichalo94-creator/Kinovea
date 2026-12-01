@@ -51,6 +51,12 @@ namespace Kinovea.ScreenManager
         /// after the touch shows the summary card in its last seconds.
         /// </summary>
         public double? VideoEnd;
+
+        /// <summary>
+        /// (2.44.0) Seconds of the video from its start (its working zone, as exported) while it plays or is exported: in the first
+        /// seconds the graphics come on as the dials of a car (SwimReelPainter.Ignition). Null: all of them at once (paused, the images).
+        /// </summary>
+        public double? Intro;
     }
 
     /// <summary>
@@ -58,7 +64,7 @@ namespace Kinovea.ScreenManager
     /// header with the race time, strokes, tempo, distance per cycle and speed, phase, badges, chart of the speed of the race
     /// (2.31.0: from the start to the finish) and, after the finish, the summary card. Sizes follow the image (designed for 1280 × 720).
     /// </summary>
-    public static class SwimReelPainter
+    public static partial class SwimReelPainter
     {
         private static readonly Color athlete = SwimTheme.Amber;
 
@@ -77,6 +83,13 @@ namespace Kinovea.ScreenManager
             /// </summary>
             public RectangleF Swimmer;
 
+            /// <summary>
+            /// (2.44.0) The header, the dial of the ΔΑΚ and the chart as one band of glass across the top (landscape images with room for
+            /// the dial between them): the dial in the middle of the band, its pod hanging to PodBottom.
+            /// </summary>
+            public readonly bool Band;
+            public readonly float DialX, DialY, DialS, PodBottom;
+
             /// <summary>(2.40.0) longEvent: the chart a little taller for the whole race under it (SwimReelPainter.LongEvent).</summary>
             public Layout(Size size, bool longEvent = false)
             {
@@ -88,8 +101,17 @@ namespace Kinovea.ScreenManager
                 M = 16 * K;
 
                 float headerW = landscape ? Math.Min(540 * K, W - 2 * M) : W - 2 * M;
-                Header = new RectangleF(M, M, headerW, 132 * K);
                 float chartW = Math.Min(560 * K, W - 3 * M - headerW);
+                // (2.44.0) The band: the header and the chart narrower (474 of 1280), the dial in the 300 between them.
+                float wings = W - 2 * M - 300 * K;
+                if (landscape && wings >= 2 * 380 * K)
+                {
+                    Band = true;
+                    headerW = Math.Min(540 * K, wings / 2);
+                    chartW = Math.Min(560 * K, wings - headerW);
+                }
+
+                Header = new RectangleF(M, M, headerW, 132 * K);
                 BadgeW = Math.Min(250 * K, W - 2 * M);
                 BadgeX = W - M - BadgeW;
                 // (2.40.0) Taller for the ΔΑΚ under the speed (132 and 118 until 2.39), and for the whole race under it in the long events.
@@ -100,7 +122,16 @@ namespace Kinovea.ScreenManager
                 else
                 {
                     // Narrow or portrait images: the chart under the header and its phase.
+                    Band = false;
                     Chart = new RectangleF(M, Header.Bottom + 42 * K, Math.Min(headerW, W - 2 * M), (longEvent ? 162 : 144) * K);
+                }
+
+                if (Band)
+                {
+                    DialX = (Header.Right + Chart.Left) / 2;
+                    DialS = 232 * K;
+                    DialY = M + 92 * K;
+                    PodBottom = M + 186 * K;
                 }
 
                 BadgeY = Chart.Bottom + 10 * K;
@@ -140,15 +171,22 @@ namespace Kinovea.ScreenManager
             double t = s.Time;
             bool summary = s.Summary && s.Reel.Finish.HasValue && t >= SummaryStart(s);
 
+            // (2.44.0) At the start of the video the graphics come on as the dials of a car (after it, all of them).
+            Ignition ig = Ignition.At(s.Intro, layout.K);
             if (s.FromImage != null && s.Label && !summary)
-                DrawLabel(g, s, layout);
-            DrawHeader(g, s, layout);
-            DrawChart(g, s, layout);
-            DrawBadges(g, s, layout);
+                DrawLabel(g, s, layout, ig.Fade(1.3));
+            if (layout.Band)
+                DrawBand(g, s, layout, ig);
+            DrawHeader(g, s, layout, ig);
+            DrawChart(g, s, layout, ig);
+            DrawBadges(g, s, layout, ig);
             if (!summary)
             {
-                RectangleF board = DrawFinalsBoard(g, s, layout);
-                DrawDeltaCard(g, s, layout, board);
+                Part(g, new RectangleF(0, 0, layout.W, layout.H), ig.Fade(1.3), 0, layer =>
+                {
+                    RectangleF board = DrawFinalsBoard(layer, s, layout);
+                    DrawDeltaCard(layer, s, layout, board);
+                });
             }
 
             if (summary)
@@ -348,21 +386,23 @@ namespace Kinovea.ScreenManager
         #endregion
 
         #region Header
-        private static void DrawHeader(Graphics g, SwimReelScene s, Layout L)
+        private static void DrawHeader(Graphics g, SwimReelScene s, Layout L, Ignition ig)
         {
             // The header and the phase under it (2.9.0: they faded over the swimmer; 2.9.4: whole, Layout.Swimmer empty).
             RectangleF r = L.Header;
             RectangleF place = RectangleF.FromLTRB(r.Left, r.Top, r.Right, r.Bottom + 34 * L.K);
-            SwimHud.Layer(g, place, SwimHud.Fade(place, L.Swimmer), layer => DrawHeaderOn(layer, s, L));
+            SwimHud.Layer(g, place, SwimHud.Fade(place, L.Swimmer), layer => DrawHeaderOn(layer, s, L, ig));
         }
 
-        private static void DrawHeaderOn(Graphics g, SwimReelScene s, Layout L)
+        private static void DrawHeaderOn(Graphics g, SwimReelScene s, Layout L, Ignition ig)
         {
             float k = L.K;
             double t = s.Time;
             SwimReel reel = s.Reel;
             RectangleF r = L.Header;
-            Card(g, r, SwimTheme.Accent, k);
+            // (2.44.0) In the band its glass is the band's.
+            if (!L.Band)
+                Card(g, r, SwimTheme.Accent, k);
 
             // Last checkpoint passed on the right, name and event on the left (HUD: spaced capitals, thin glowing figures).
             Font caption = F(9f, k, false, FontStyle.Bold);
@@ -372,33 +412,42 @@ namespace Kinovea.ScreenManager
             {
                 bool finished = last.D >= s.Race.Distance;
                 string label = finished ? SwimLang.T("ΤΕΛΙΚΟΣ") : last.D.ToString(CultureInfo.InvariantCulture) + " " + UnitCaps(s.Race);
-                float labelWidth = Caps(g, SwimLang.Upper(label), caption, SwimTheme.AccentLight, r.Right - 14 * k, r.Top + 9 * k, true);
-                Glow(g, SwimReference.FormatTime(last.T.Value), FL(19f, k), SwimTheme.Text, r.Right - 12 * k, r.Top + 25 * k, true, 0.8f);
+                float labelWidth = SwimTheme.TrackedWidth(g, SwimLang.Upper(label), caption, 0.12f);
                 titleRight -= labelWidth + 14 * k;
-
-                // The Δ with the reference at that checkpoint, under its time.
-                if (s.Delta && last.Delta.HasValue && s.Computed.Reference != null)
+                float cp = ig.Fade(0.95);
+                Part(g, RectangleF.FromLTRB(r.Left + r.Width * 0.4f, r.Top, r.Right, r.Top + 78 * k), cp, ig.Rise(cp), layer =>
                 {
-                    string delta = SwimReference.FormatDelta(last.Delta.Value);
-                    Font deltaFont = F(10f, k, true);
-                    float dw = Width(g, delta, deltaFont) + 14 * k;
-                    RectangleF deltaPill = new RectangleF(r.Right - 12 * k - dw, r.Top + 54 * k, dw, 20 * k);
-                    DeltaPill(g, deltaPill, last.Delta.Value <= 0, k);
-                    Text(g, delta, deltaFont, Color.White, deltaPill.Left + dw / 2, deltaPill.Top + deltaPill.Height / 2, StringAlignment.Center, StringAlignment.Center);
-                    Font vsFont = F(7.5f, k, false, FontStyle.Bold);
-                    float vsLeft = r.Left + Math.Min(r.Width * 0.52f, 280 * k);
-                    TextIn(g, SwimLang.T("Δ vs ") + ReferenceShort(s.Computed.Reference), vsFont, SwimTheme.Dim,
-                        new RectangleF(vsLeft, deltaPill.Top, Math.Max(10, deltaPill.Left - 6 * k - vsLeft), deltaPill.Height), StringAlignment.Far);
-                }
+                    Caps(layer, SwimLang.Upper(label), caption, SwimTheme.AccentLight, r.Right - 14 * k, r.Top + 9 * k, true);
+                    Glow(layer, SwimReference.FormatTime(last.T.Value), FL(19f, k), SwimTheme.Text, r.Right - 12 * k, r.Top + 25 * k, true, 0.8f);
+
+                    // The Δ with the reference at that checkpoint, under its time.
+                    if (s.Delta && last.Delta.HasValue && s.Computed.Reference != null)
+                    {
+                        string delta = SwimReference.FormatDelta(last.Delta.Value);
+                        Font deltaFont = F(10f, k, true);
+                        float dw = Width(layer, delta, deltaFont) + 14 * k;
+                        RectangleF deltaPill = new RectangleF(r.Right - 12 * k - dw, r.Top + 54 * k, dw, 20 * k);
+                        DeltaPill(layer, deltaPill, last.Delta.Value <= 0, k);
+                        Text(layer, delta, deltaFont, Color.White, deltaPill.Left + dw / 2, deltaPill.Top + deltaPill.Height / 2, StringAlignment.Center, StringAlignment.Center);
+                        Font vsFont = F(7.5f, k, false, FontStyle.Bold);
+                        float vsLeft = r.Left + Math.Min(r.Width * 0.52f, 280 * k);
+                        TextIn(layer, SwimLang.T("Δ vs ") + ReferenceShort(s.Computed.Reference), vsFont, SwimTheme.Dim,
+                            new RectangleF(vsLeft, deltaPill.Top, Math.Max(10, deltaPill.Left - 6 * k - vsLeft), deltaPill.Height), StringAlignment.Far);
+                    }
+                });
             }
 
-            SwimTheme.CapsIn(g, Title(s.Race, true), caption, SwimTheme.AccentLight,
-                new RectangleF(r.Left + 16 * k, r.Top + 6 * k, Math.Max(10, titleRight - r.Left - 16 * k), 18 * k));
+            float titleIn = ig.Fade(0.8);
+            Part(g, new RectangleF(r.Left, r.Top, Math.Max(10, titleRight - r.Left), 26 * k), titleIn, ig.Rise(titleIn), layer =>
+                SwimTheme.CapsIn(layer, Title(s.Race, true), caption, SwimTheme.AccentLight,
+                    new RectangleF(r.Left + 16 * k, r.Top + 6 * k, Math.Max(10, titleRight - r.Left - 16 * k), 18 * k)));
 
             // At the frame of the finish and after it the final time (the official one when typed), before it the time of the frame.
             double final = reel.FinalTime ?? reel.Finish ?? double.PositiveInfinity;
             double clock = reel.Finish.HasValue && t >= reel.Finish.Value - reel.FrameSlack - 1e-6 ? final : Math.Min(Math.Max(0, t), final);
-            Glow(g, SwimReference.FormatTime(clock), FL(36f, k), SwimTheme.Text, r.Left + 12 * k, r.Top + 18 * k);
+            float clockIn = ig.Fade(0.9);
+            Part(g, new RectangleF(r.Left, r.Top + 14 * k, r.Width * 0.62f, 64 * k), clockIn, ig.Rise(clockIn), layer =>
+                Glow(layer, SwimReference.FormatTime(clock), FL(36f, k), SwimTheme.Text, r.Left + 12 * k, r.Top + 18 * k));
 
             // Strokes of the length, tempo and distance of the last cycle, speed (2.31.0: in the water, also under it after the start and the
             // turns, with ≈; before, only after the breakout).
@@ -431,9 +480,38 @@ namespace Kinovea.ScreenManager
             Font chipCaption = F(7.25f, k, false, FontStyle.Bold);
             Font chipValue = FL(15f, k);
             Font chipUnit = F(7.25f, k);
-            for (int i = 0; i < 4; i++)
+            for (int index = 0; index < 4; index++)
             {
+                int i = index;
                 RectangleF chip = new RectangleF(r.Left + 16 * k + i * (cw + gap), cy, cw, ch);
+                float chipIn = ig.Fade(1.0 + 0.07 * i);
+                Part(g, chip, chipIn, ig.Rise(chipIn), layer => DrawChip(layer, L, chip, i, captions, values, units, colors, underwater, chipCaption, chipValue, chipUnit));
+            }
+
+            // Phase of the race under the card.
+            string phase = reel.PhaseAt(t);
+            string phaseText = SwimLang.Upper(SwimLang.T(phase));
+            Font phaseFont = F(9f, k, false, FontStyle.Bold);
+            Color dot = phase == "ΥΠΟΒΡΥΧΙΑ" ? SwimTheme.Green : (phase == "ΤΕΡΜΑΤΙΣΜΟΣ" || phase == "ΣΤΡΟΦΗ" ? SwimTheme.Amber : SwimTheme.Accent);
+            RectangleF pill = new RectangleF(r.Left, r.Bottom + 8 * k, SwimTheme.TrackedWidth(g, phaseText, phaseFont, 0.12f) + 36 * k, 24 * k);
+            float phaseIn = ig.Fade(1.25);
+            Part(g, pill, phaseIn, ig.Rise(phaseIn), layer =>
+            {
+                SwimTheme.HudChip(layer, pill, dot, 1f, 7 * k, 215);
+                using (SolidBrush halo = new SolidBrush(Color.FromArgb(70, dot)))
+                    layer.FillEllipse(halo, pill.Left + 8 * k, pill.Top + 6 * k, 12 * k, 12 * k);
+                using (SolidBrush brush = new SolidBrush(dot))
+                    layer.FillEllipse(brush, pill.Left + 10 * k, pill.Top + 8 * k, 8 * k, 8 * k);
+                Caps(layer, phaseText, phaseFont, SwimTheme.Text, pill.Left + 25 * k, pill.Top + (pill.Height - phaseFont.GetHeight(layer)) / 2);
+            });
+        }
+
+        /// <summary>One of the four values of the header (strokes, rate, distance per cycle, speed).</summary>
+        private static void DrawChip(Graphics g, Layout L, RectangleF chip, int i, string[] captions, string[] values, string[] units,
+            Color[] colors, bool underwater, Font chipCaption, Font chipValue, Font chipUnit)
+        {
+            float k = L.K;
+            {
                 SwimTheme.HudChip(g, chip, i == 0 ? SwimTheme.Accent : colors[i], 1f, 5 * k, 150);
                 TextIn(g, captions[i], chipCaption, SwimTheme.Dim, new RectangleF(chip.Left + 8 * k, chip.Top + 3 * k, chip.Width - 10 * k, 14 * k));
                 if (i == 3 && underwater)
@@ -460,30 +538,19 @@ namespace Kinovea.ScreenManager
                         Text(g, units[i], chipUnit, SwimTheme.Dim, chip.Left + 10 * k + vw, chip.Top + 23 * k);
                 }
             }
-
-            // Phase of the race under the card.
-            string phase = reel.PhaseAt(t);
-            string phaseText = SwimLang.Upper(SwimLang.T(phase));
-            Font phaseFont = F(9f, k, false, FontStyle.Bold);
-            Color dot = phase == "ΥΠΟΒΡΥΧΙΑ" ? SwimTheme.Green : (phase == "ΤΕΡΜΑΤΙΣΜΟΣ" || phase == "ΣΤΡΟΦΗ" ? SwimTheme.Amber : SwimTheme.Accent);
-            RectangleF pill = new RectangleF(r.Left, r.Bottom + 8 * k, SwimTheme.TrackedWidth(g, phaseText, phaseFont, 0.12f) + 36 * k, 24 * k);
-            SwimTheme.HudChip(g, pill, dot, 1f, 7 * k, 215);
-            using (SolidBrush halo = new SolidBrush(Color.FromArgb(70, dot)))
-                g.FillEllipse(halo, pill.Left + 8 * k, pill.Top + 6 * k, 12 * k, 12 * k);
-            using (SolidBrush brush = new SolidBrush(dot))
-                g.FillEllipse(brush, pill.Left + 10 * k, pill.Top + 8 * k, 8 * k, 8 * k);
-            Caps(g, phaseText, phaseFont, SwimTheme.Text, pill.Left + 25 * k, pill.Top + (pill.Height - phaseFont.GetHeight(g)) / 2);
         }
         #endregion
 
         #region Chart of the speed of the race
-        private static void DrawChart(Graphics g, SwimReelScene s, Layout L)
+        private static void DrawChart(Graphics g, SwimReelScene s, Layout L, Ignition ig)
         {
             if (!s.Reel.HasModel)
                 return;
 
-            // (2.9.0: it faded over the swimmer; 2.9.4: whole, Layout.Swimmer empty.)
-            SwimHud.Layer(g, L.Chart, SwimHud.Fade(L.Chart, L.Swimmer), layer => DrawChartOn(layer, s, L));
+            // (2.9.0: it faded over the swimmer; 2.9.4: whole, Layout.Swimmer empty.) (2.44.0) At the ignition it comes in.
+            float a = ig.Fade(0.85);
+            Part(g, L.Chart, a, ig.Rise(a), part =>
+                SwimHud.Layer(part, L.Chart, SwimHud.Fade(L.Chart, L.Swimmer), layer => DrawChartOn(layer, s, L)));
         }
 
         /// <summary>
@@ -502,7 +569,9 @@ namespace Kinovea.ScreenManager
             double t = s.Time;
             SwimReel reel = s.Reel;
             RectangleF r = L.Chart;
-            Card(g, r, athlete, k);
+            // (2.44.0) In the band its glass is the band's.
+            if (!L.Band)
+                Card(g, r, athlete, k);
             bool finished = reel.Finish.HasValue && t >= reel.Finish.Value - reel.FrameSlack - 1e-6;
             double total = s.Race.Distance;
             if (total <= 0)
@@ -533,6 +602,15 @@ namespace Kinovea.ScreenManager
             float dakX = r.Right - 14 * k - (dak ? Width(g, dakLegend, legend) : 0);
             float averageX = (dak ? dakX - 26 * k : r.Right - 14 * k) - Width(g, averageLegend, legend);
             float speedX = averageX - 28 * k - Width(g, speedLegend, legend);
+            if (speedX - 14 * k <= titleRight + 10 * k && dak)
+            {
+                // (2.44.0) The narrower chart of the band: the ΔΑΚ shorter.
+                dakLegend = SwimLang.T("ΔΑΚ ↓");
+                dakX = r.Right - 14 * k - Width(g, dakLegend, legend);
+                averageX = dakX - 26 * k - Width(g, averageLegend, legend);
+                speedX = averageX - 28 * k - Width(g, speedLegend, legend);
+            }
+
             if (speedX - 14 * k > titleRight + 10 * k)
             {
                 if (dak)
@@ -981,13 +1059,15 @@ namespace Kinovea.ScreenManager
             if (!(seconds > 0) || !(metres > 0))
                 return false;
 
-            live = (reel.StrokesBetween(ta, t) + seconds) / (metres / 10.0);
+            // (2.44.0) The strokes as a continuous count (the part of the stroke in progress at each end): the value grows with the
+            // swimmer, as the dial shows it, instead of by one at each stroke.
+            live = (reel.StrokesSmooth(ta, t) + seconds) / (metres / 10.0);
             return live > 0 && live < 60;
         }
         #endregion
 
         #region Badges
-        private static void DrawBadges(Graphics g, SwimReelScene s, Layout L)
+        private static void DrawBadges(Graphics g, SwimReelScene s, Layout L, Ignition ig)
         {
             // (2.9.4) The last two events stay whole until the next ones (before: 2.6 s each, fading in and out).
             double t = s.Time;
@@ -1006,18 +1086,23 @@ namespace Kinovea.ScreenManager
                     break;
 
                 // HUD (2.9.0): a glass card with brackets in its tone, the title in spaced capitals, the value glowing.
+                // (2.44.0) At the ignition it comes in.
                 Color tone = Tone(b.Tone);
-                Card(g, r, tone, k, a);
-                Caps(g, SwimLang.Upper(b.Title), F(8.5f, k, false, FontStyle.Bold), Fade(tone, a), r.Left + 15 * k, r.Top + 7 * k);
-                Glow(g, b.Value, FL(22f, k), Fade(SwimTheme.Text, a), r.Left + 12 * k, r.Top + 19 * k, false, a, tone);
-                TextIn(g, b.Detail, F(8f, k), Fade(SwimTheme.Dim, a), new RectangleF(r.Left + 15 * k, r.Bottom - 22 * k, r.Width - 26 * k, 16 * k));
+                float badgeIn = ig.Fade(1.3);
+                Part(g, r, badgeIn, ig.Rise(badgeIn), layer =>
+                {
+                    Card(layer, r, tone, k, a);
+                    Caps(layer, SwimLang.Upper(b.Title), F(8.5f, k, false, FontStyle.Bold), Fade(tone, a), r.Left + 15 * k, r.Top + 7 * k);
+                    Glow(layer, b.Value, FL(22f, k), Fade(SwimTheme.Text, a), r.Left + 12 * k, r.Top + 19 * k, false, a, tone);
+                    TextIn(layer, b.Detail, F(8f, k), Fade(SwimTheme.Dim, a), new RectangleF(r.Left + 15 * k, r.Bottom - 22 * k, r.Width - 26 * k, 16 * k));
+                });
                 y += r.Height + 8 * k;
             }
         }
         #endregion
 
         #region Athlete label
-        private static void DrawLabel(Graphics g, SwimReelScene s, Layout L)
+        private static void DrawLabel(Graphics g, SwimReelScene s, Layout L, float shown = 1f)
         {
             SwimTrack track = s.Race.TrackAt(s.Timestamp);
             float x, y, top, bottom;
@@ -1043,6 +1128,8 @@ namespace Kinovea.ScreenManager
                 end = reel.LapEnd(reel.LapAt(s.Timing.Seconds(track.Start, s.Race.StartTimestamp.Value) + 0.05));
             if (s.Time > end + 0.4)
                 a *= (float)Math.Max(0, 1 - (s.Time - end - 0.4) / 0.4);
+            // (2.44.0) At the ignition it comes in.
+            a *= shown;
             if (a <= 0.01f)
                 return;
 

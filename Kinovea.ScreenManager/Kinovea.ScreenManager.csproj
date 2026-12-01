@@ -1067,6 +1067,7 @@
     <Compile Include="SwimAnalysis\SwimFinalsPainter.cs" />
     <Compile Include="SwimAnalysis\SwimHudPainter.cs" />
     <Compile Include="SwimAnalysis\SwimHudPainter.Tech.cs" />
+    <Compile Include="SwimAnalysis\SwimDakZones.cs" />
     <Compile Include="SwimAnalysis\SwimHudPainter.Relay.cs" />
     <Compile Include="SwimAnalysis\SwimMainMenu.cs" />
     <Compile Include="SwimAnalysis\SwimMainMenu.Assistant.cs" />
@@ -1165,6 +1166,7 @@
     <Compile Include="SwimAnalysis\SwimRelay.cs" />
     <Compile Include="SwimAnalysis\SwimReel.cs" />
     <Compile Include="SwimAnalysis\SwimReelPainter.cs" />
+    <Compile Include="SwimAnalysis\SwimReelPainter.Dial.cs" />
     <Compile Include="SwimAnalysis\SwimReferences.cs" />
     <Compile Include="SwimAnalysis\SwimSettings.cs" />
     <Compile Include="SwimAnalysis\SwimSkeletonPainter.cs" />

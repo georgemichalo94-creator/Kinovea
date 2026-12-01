@@ -2074,7 +2074,8 @@ namespace Kinovea.ScreenManager
                 else if (ReelReady(renderingSize))
                 {
                     // The technical view replaces the race board, the velocity chart and the values of the start or turn.
-                    DrawReel(g, timestamp, renderingSize, p => transform.Transform(p));
+                    // (2.44.0) While it plays, the graphics come on at the start of the video.
+                    DrawReel(g, timestamp, renderingSize, p => transform.Transform(p), player != null && player.IsCurrentlyPlaying);
                 }
                 else
                 {

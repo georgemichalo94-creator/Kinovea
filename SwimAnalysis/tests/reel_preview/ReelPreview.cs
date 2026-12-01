@@ -34,6 +34,9 @@ public static class ReelPreview
 
         // The final of the event: its board at the checkpoints and the finish, the result in the summary.
         public SwimFinal Final;
+
+        // (2.44.0) Seconds of the video from its start (the ignition of the graphics), null: all of them.
+        public double? Intro;
     }
 
     private static long Ts(double seconds)
@@ -361,6 +364,40 @@ public static class ReelPreview
             frames.Add(new Frame { Name = "bk-28.0-underwater", Race = back, Time = 28.0, Width = 960, Height = 540, Final = final });
             RenderReport(folder, names, back, computed[back], final, timing);
 
+            // (2.44.0) The dial of the ΔΑΚ in the band: fictional zones around the race and a PB, the ignition at the start of the video
+            // (the start signal 2 s into it; a video that starts in the middle of the race), the 50 live, the 50 at its wall, the mean
+            // after the finish, a race without zones, as an export of 1280.
+            SwimRace dial = Backstroke100();
+            dial.Reference = back.Reference;
+            computed[dial] = SwimCalculator.Compute(dial, timing, 0.5);
+            reels[dial] = SwimReel.Build(dial, computed[dial]);
+            double mean = computed[dial].AvgDak ?? 10;
+            dial.DakZones = new SwimDakZones { N = 24, Elite = SwimDakZones.Round2(mean - 0.55), High = SwimDakZones.Round2(mean - 0.12),
+                Avg = SwimDakZones.Round2(mean + 0.55) };
+            dial.PbDak = SwimDakZones.Round2(mean + 0.18);
+            foreach (double intro in new double[] { 0.20, 0.50, 0.86, 1.30, 1.76 })
+                frames.Add(new Frame { Name = string.Format(ci, "dial-ign-{0:0.00}", intro), Race = dial, Time = intro - 2.0, Intro = intro, Width = 960, Height = 540 });
+            frames.Add(new Frame { Name = "dial-ign-1.10-midrace", Race = dial, Time = 18.0, Intro = 1.10, Width = 960, Height = 540 });
+            foreach (double t in new double[] { 3.0, 13.0, 21.0, 27.0, 44.0, 54.0 })
+                frames.Add(new Frame { Name = string.Format(ci, "dial-{0:00.0}", t), Race = dial, Time = t, Width = 960, Height = 540 });
+            frames.Add(new Frame { Name = "dial-21.0-export", Race = dial, Time = 21.0, Width = 1280, Height = 720, ExportWidth = 1280 });
+            SwimRace plain = Backstroke100();
+            computed[plain] = SwimCalculator.Compute(plain, timing, 0.5);
+            reels[plain] = SwimReel.Build(plain, computed[plain]);
+            frames.Add(new Frame { Name = "dial-21.0-nozones", Race = plain, Time = 21.0, Width = 960, Height = 540 });
+            StringBuilder dialText = new StringBuilder();
+            dialText.AppendLine(string.Format(ci, "zones: ELITE ≤ {0:0.00} · ΥΨΗΛΟ ≤ {1:0.00} · ΜΕΤΡΙΟ ≤ {2:0.00} · PB {3:0.00} · mean {4:0.00}",
+                dial.DakZones.Elite, dial.DakZones.High, dial.DakZones.Avg, dial.PbDak, computed[dial].AvgDak));
+            foreach (SwimBlock b in computed[dial].Blocks)
+                dialText.AppendLine(string.Format(ci, "  {0}-{1}: ΔΑΚ {2}", b.From, b.To, b.Dak.HasValue ? b.Dak.Value.ToString("0.00", ci) : "-"));
+            for (double t = -1.0; t <= 56.0 + 1e-9; t += 1.0)
+            {
+                SwimReelScene probe = new SwimReelScene { Race = dial, Computed = computed[dial], Reel = reels[dial], Timing = timing, Time = t, Timestamp = Ts(t) };
+                dialText.AppendLine(string.Format(ci, "{0,5:0.0} s {1,6:0.0} m  {2}", t, reels[dial].DistanceAt(Math.Max(0, t)), SwimReelPainter.DialText(probe)));
+            }
+
+            File.WriteAllText(Path.Combine(folder, "dial.txt"), dialText.ToString(), Encoding.UTF8);
+
             // (2.9.4) The speed of the curve through the checkpoints around the first wall of the backstroke: one curve per length.
             StringBuilder speed = new StringBuilder();
             for (double t = 21.0; t <= 34.0 + 1e-9; t += 0.25)
@@ -513,6 +550,7 @@ public static class ReelPreview
             scene.Final = frame.Final;
             scene.BoardName = "ΔΟΚΙΜΑΣΤΙΚΟΣ";
             scene.Delta = true;
+            scene.Intro = frame.Intro;
             if (frame.ExportWidth > 0)
             {
                 float scale = Math.Max(0.25f, w / (float)frame.ExportWidth);

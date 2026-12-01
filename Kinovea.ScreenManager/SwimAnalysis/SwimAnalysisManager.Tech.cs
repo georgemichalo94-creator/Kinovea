@@ -153,6 +153,9 @@ namespace Kinovea.ScreenManager
         public string Label = "";
         public double? FinalTime;
 
+        /// <summary>(2.44.0, Apps Script 2.30.0) Its mean ΔΑΚ, as the PDF has it when it is the PB; null when not known.</summary>
+        public double? Dak;
+
         public override string ToString()
         {
             return Label;
@@ -1192,7 +1195,8 @@ namespace Kinovea.ScreenManager
                             Size reference = frameServer.VideoReader.Info.ReferenceSize;
                             float sx = size.Width / (float)Math.Max(1, reference.Width) / scale;
                             float sy = size.Height / (float)Math.Max(1, reference.Height) / scale;
-                            DrawReel(g, timestamp, logical, p => new PointF(p.X * sx, p.Y * sy));
+                            // (2.44.0) The exported video: its graphics come on at its start.
+                            DrawReel(g, timestamp, logical, p => new PointF(p.X * sx, p.Y * sy), true);
                         }
                         else
                         {
@@ -1824,6 +1828,10 @@ namespace Kinovea.ScreenManager
             // Since 2.8.0 (Apps Script 2.8.0) with the times of each analysis, and the other athletes' analyses of the event, to compare with.
             query["others"] = true;
             query["gender"] = Race.AthleteGender ?? "";
+            // (2.44.0, Apps Script 2.30.0) With the zones of the ΔΑΚ of the event and the ΔΑΚ of the PB as the PDF finds it (its date and the
+            // comparison chosen).
+            query["pb"] = Race.ComparePb ?? "auto";
+            query["date"] = Race.Date ?? "";
             string raceId = Race.Id;
             PbMessage = SwimLang.T("Φόρτωση προηγούμενων αναλύσεων…");
             client.GetAnalyses(Settings.WebAppUrl, Settings.Token, query, result =>
@@ -1842,12 +1850,14 @@ namespace Kinovea.ScreenManager
                             JObject o = token as JObject;
                             if (o == null)
                                 continue;
-                            list.Add(new SwimAnalysisItem { Id = o.Value<string>("id") ?? "", Label = o.Value<string>("label") ?? "", FinalTime = o.Value<double?>("finalTime") });
+                            list.Add(new SwimAnalysisItem { Id = o.Value<string>("id") ?? "", Label = o.Value<string>("label") ?? "", FinalTime = o.Value<double?>("finalTime"),
+                                Dak = NumberOf(o["dak"]) });
                         }
                     }
 
                     PbMessage = list.Count == 0 ? SwimLang.T("Δεν υπάρχει άλλη ανάλυση του αθλητή σε αυτό το αγώνισμα.") : string.Format(SwimLang.T("{0} προηγούμενες αναλύσεις."), list.Count);
                     ReadAnalysisReferences(result.Raw);
+                    ReadDakZones(result.Raw, list);
                     if (form != null)
                         form.RefreshReferences();
                 }
@@ -1862,6 +1872,66 @@ namespace Kinovea.ScreenManager
             });
         }
 
+        /// <summary>
+        /// (2.44.0) The zones of the ΔΑΚ of the event and the ΔΑΚ of the PB from the answer of the Google Sheet (Apps Script 2.30.0): kept
+        /// with the race (they go back with it, for the PDF) and the dial of the video draws with them. An older Apps Script answers
+        /// without them: what the race has stays. Not a change of the analysis (no save, no upload for it).
+        /// </summary>
+        private void ReadDakZones(JObject raw, List<SwimAnalysisItem> analyses)
+        {
+            if (Race == null || raw == null || (raw["dakZones"] == null && raw["pbAuto"] == null))
+                return;
+
+            SwimDakZones zones = SwimDakZones.FromJson(raw["dakZones"]);
+            JObject auto = raw["pbAuto"] as JObject;
+            autoPb = auto != null ? new SwimAnalysisItem { Id = auto.Value<string>("id") ?? "", Dak = NumberOf(auto["dak"]) } : null;
+            dakAnalyses = analyses ?? new List<SwimAnalysisItem>();
+            bool same = SwimDakZones.Same(Race.DakZones, zones);
+            Race.DakZones = zones;
+            if (!UpdatePbDak() && same)
+                return;
+
+            InvalidatePlayer();
+        }
+
+        /// <summary>(2.44.0) The PB «auto» of the race as the PDF finds it, and the analyses of the athlete with their ΔΑΚ (the last answer).</summary>
+        private SwimAnalysisItem autoPb;
+        private List<SwimAnalysisItem> dakAnalyses = new List<SwimAnalysisItem>();
+
+        /// <summary>
+        /// (2.44.0) The ΔΑΚ of the PB of the dial («ΑΡ») from the comparison chosen: «auto» as the PDF finds it, another analysis by its id,
+        /// none. True when it changed.
+        /// </summary>
+        private bool UpdatePbDak()
+        {
+            if (Race == null)
+                return false;
+
+            string id = Race.ComparePb ?? "auto";
+            double? pb = null;
+            if (id == "auto")
+                pb = autoPb != null ? autoPb.Dak : null;
+            else if (id.Length > 0)
+            {
+                SwimAnalysisItem item = dakAnalyses.FirstOrDefault(a => a.Id == id);
+                pb = item != null ? item.Dak : null;
+            }
+
+            if (Race.PbDak == pb)
+                return false;
+
+            Race.PbDak = pb;
+            return true;
+        }
+
+        private static double? NumberOf(JToken token)
+        {
+            if (token == null || (token.Type != JTokenType.Float && token.Type != JTokenType.Integer))
+                return null;
+            double v = token.Value<double>();
+            return double.IsNaN(v) || double.IsInfinity(v) ? (double?)null : v;
+        }
+
         /// <summary>"auto" (best earlier time), "" (none) or the id of another analysis.</summary>
         public void SetComparePb(string id, string label)
         {
@@ -1870,6 +1940,8 @@ namespace Kinovea.ScreenManager
 
             Race.ComparePb = id ?? "";
             Race.ComparePbLabel = label ?? "";
+            // (2.44.0) The «ΑΡ» of the dial follows the comparison chosen.
+            UpdatePbDak();
             Changed(true);
         }
         #endregion

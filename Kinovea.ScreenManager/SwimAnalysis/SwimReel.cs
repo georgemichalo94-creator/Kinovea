@@ -1127,6 +1127,47 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>
+        /// (2.44.0) The strokes after 'from' and up to 'to' as a continuous count: those of StrokesBetween and the part of the stroke in
+        /// progress at each end (the time since the stroke before over the time to the next one, in the same length). The ΔΑΚ up to now of
+        /// a length (the dial and the chart of the technical view) grows with the swimmer and not by one at each stroke; at a stroke it is
+        /// StrokesBetween.
+        /// </summary>
+        public double StrokesSmooth(double from, double to)
+        {
+            return to <= from ? 0 : Math.Max(0, StrokesUpTo(to) - StrokesUpTo(from));
+        }
+
+        /// <summary>The strokes up to a time as a continuous count (whole ones and the part of the one in progress, of each length).</summary>
+        private double StrokesUpTo(double t)
+        {
+            double n = 0;
+            foreach (List<double> lap in lapCounted)
+            {
+                int whole = 0;
+                double before = double.NaN, after = double.NaN;
+                foreach (double x in lap)
+                {
+                    if (x <= t + 1e-6)
+                    {
+                        whole++;
+                        if (double.IsNaN(before) || x > before)
+                            before = x;
+                    }
+                    else if (double.IsNaN(after) || x < after)
+                    {
+                        after = x;
+                    }
+                }
+
+                n += whole;
+                if (whole > 0 && !double.IsNaN(after) && after > before)
+                    n += Math.Max(0, Math.Min(1, (t - before) / (after - before)));
+            }
+
+            return n;
+        }
+
+        /// <summary>
         /// Distance of the race (pool units) at a time after the start, from the curve through the checkpoints; after the last
         /// checkpoint marked, on with the speed of the last segment up to the next checkpoint.
         /// </summary>

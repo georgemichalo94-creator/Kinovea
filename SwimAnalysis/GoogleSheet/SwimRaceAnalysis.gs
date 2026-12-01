@@ -297,9 +297,11 @@ function swimHandleRequest_(req) {
       var out = { ok: true, version: SWIM_VERSION, analyses: swimAnalysesFor_(q) };
       // 2.8.0: και οι αναλύσεις άλλων αθλητών του αγωνίσματος, για σύγκριση στο βίντεο (με τους χρόνους τους).
       if (q.others) out.others = swimEventAnalyses_(q);
-      // 2.30.0: οι ζώνες ΔΑΚ του αγωνίσματος (το στροφόμετρο του βίντεο)· null όταν το αγώνισμα δεν έχει (ή δεν υπάρχει το φύλλο).
-      if (q.others) {
+      // 2.30.0: οι ζώνες ΔΑΚ του αγωνίσματος (το στροφόμετρο του βίντεο)· null όταν το αγώνισμα δεν έχει (ή δεν υπάρχει το φύλλο). Και
+      // το PB όπως το βρίσκει το PDF («auto»: ο καλύτερος χρόνος ως την ημέρα του αγώνα) με τον μέσο ΔΑΚ του.
+      if (q.others && SWIM_DAK_ZONES) {
         try { out.dakZones = swimDakZonesFor_(q); } catch (e) { out.dakZones = null; }
+        out.pbAuto = swimDakAutoPb_(q, out.analyses);
       }
       return out;
     },
@@ -7613,8 +7615,13 @@ function swimAnalysesFor_(query) {
     try { r = swimNormalizeRace_(JSON.parse(swimIndexText_(index.getRange(i + 2, SWIM_IDX.json + 1).getValue()))); } catch (e) { return; }
     if (r.kind === 'training' || r.dq || !swimSameEvent_(r, want)) return;
     var ft = swimNum_(row[9]);
-    out.push({ id: id, label: swimRaceLabel_(r, { summary: { finalTime: ft } }), finalTime: ft, date: r.date, round: r.round, competition: r.competition,
-      times: swimCheckpointTimes_(r) });
+    var item = { id: id, label: swimRaceLabel_(r, { summary: { finalTime: ft } }), finalTime: ft, date: r.date, round: r.round, competition: r.competition,
+      times: swimCheckpointTimes_(r) };
+    // 2.30.0: και ο μέσος ΔΑΚ της (όπως στο PDF όταν είναι το PB): το σημάδι «ΑΡ» του στροφόμετρου του βίντεο.
+    if (SWIM_DAK_ZONES) {
+      try { item.dak = swimDak2_(swimAnalyze_(r).summary.avgDak); } catch (e) { item.dak = null; }
+    }
+    out.push(item);
   });
   out.sort(function (a, b) { return (a.finalTime || 1e9) - (b.finalTime || 1e9); });
   return out;
@@ -8156,6 +8163,21 @@ function swimDakZonesFor_(query, ss) {
     return { n: z.n, elite: z.elite, high: z.high, avg: z.avg, min: z.min, max: z.max, manual: !!z.manual };
   }
   return { n: 0 };
+}
+
+/**
+ * (2.30.0) Το PB «auto» ενός αγώνα όπως το βρίσκει το PDF (swimAutoPb_): από τις αναλύσεις του αθλητή στο αγώνισμα (swimAnalysesFor_, με τον
+ * καλύτερο χρόνο πρώτα) η πρώτη με χρόνο και όχι μεταγενέστερη από τον αγώνα: { id, dak } ή null.
+ */
+function swimDakAutoPb_(q, list) {
+  var day = swimDateKey_(q && q.date);
+  for (var i = 0; i < (list || []).length; i++) {
+    if (!list[i].finalTime) continue;
+    var d = swimDateKey_(list[i].date);
+    if (day !== null && d !== null && d > day) continue;
+    return { id: list[i].id, dak: list[i].dak === undefined ? null : list[i].dak };
+  }
+  return null;
 }
 
 /** Μενού: οι ζώνες από όλες τις αναλύσεις και το φύλλο τους. */

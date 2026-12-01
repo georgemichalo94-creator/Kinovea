@@ -957,6 +957,18 @@ namespace Kinovea.ScreenManager
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public SwimTechElite TechElite;
 
+        /// <summary>
+        /// (2.44.0) The zones of the ΔΑΚ of the event (gender, stroke, distance, pool) from the analyses of the Google Sheet (Apps Script
+        /// 2.30.0, sheet «Ζώνες ΔΑΚ»), as they came with the analyses of the event: the dial of the video draws with them and they go back
+        /// with the race, so that the PDF shows the same. Null: not known (an older Apps Script, no connection yet).
+        /// </summary>
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public SwimDakZones DakZones;
+
+        /// <summary>(2.44.0) The mean ΔΑΚ of the analysis of the comparison with a previous race (PB), as the PDF finds it; null: none.</summary>
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public double? PbDak;
+
         // Technical analysis.
         public List<SwimAngle> Angles = new List<SwimAngle>();
         public List<SwimSnapshot> Snapshots = new List<SwimSnapshot>();
