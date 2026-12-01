@@ -767,9 +767,13 @@ namespace Kinovea.ScreenManager
                 g.DrawLine(line, r.Left + S(5), r.Top + r.Height / 2, r.Left + S(10), r.Top + r.Height / 2);
             }
 
-            Write(g, b.DistanceLabel ?? SwimLang.T("απόσταση"), SwimTheme.Ui(7.5f, FontStyle.Regular),
-                new RectangleF(r.Left + S(13), r.Top, Math.Max(4, box.Left - r.Left - S(17)), r.Height), SwimTheme.Dim,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            // Its words whole («απόσταση εισόδου»), else «απόσταση» (the row is under its button: which one is seen).
+            Font font = SwimTheme.Ui(7.5f, FontStyle.Regular);
+            RectangleF words = new RectangleF(r.Left + S(13), r.Top, Math.Max(4, box.Left - r.Left - S(17)), r.Height);
+            string label = b.DistanceLabel ?? SwimLang.T("απόσταση");
+            if (TextRenderer.MeasureText(g, label, font, Size.Empty, TextFormatFlags.NoPadding).Width > words.Width)
+                label = SwimLang.T("απόσταση");
+            Write(g, label, font, words, SwimTheme.Dim, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
             if (editId != b.Distance.Id)
                 DrawValueBox(g, list, b.Distance, box, race);
             if (b.Side != null)

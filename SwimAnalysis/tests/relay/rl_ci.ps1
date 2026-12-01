@@ -219,7 +219,7 @@ $e100 = $legEvents | Where-Object { $_.Id -eq 'entry100' } | Select-Object -Firs
 $b100 = $legEvents | Where-Object { $_.Id -eq 'breakout100' } | Select-Object -First 1
 Check ($null -ne $e100 -and [string]$e100.Distance -eq 'TurnEntry' -and $e100.Wall -eq 100 -and (Near $e100.DistanceValue 3.45) -and [string]$b100.Distance -eq 'TurnBreakout' -and (Near $b100.DistanceValue 11.2) -and $e100.Tip -like '*Χρόνος αγώνα: 50.84*') ('the distances of the entry and the breakout from the wall of the exchange (' + (F2 $e100.DistanceValue) + ', ' + (F2 $b100.DistanceValue) + ')')
 $cp100 = $legEvents | Where-Object { $_.Id -eq 'cp100' } | Select-Object -First 1
-Check ($null -ne $cp100 -and $cp100.Label -eq 'Επαφή 100μ. · 49.79' -and $cp100.Official) ('the signal of the leg: «' + $cp100.Label + '»')
+Check ($null -ne $cp100 -and $cp100.Label -eq 'Επαφή 100μ.' -and $cp100.Tip -like '*Χρόνος αγώνα: 49.79*' -and $cp100.Official) ('the signal of the leg: «' + $cp100.Label + '», its race time in its tip')
 # The legs of the race time (the manager of the analysis, no video): from the touch of each exchange.
 try {
   $mgr = $tManager.GetProperty('Instance').GetValue($null)

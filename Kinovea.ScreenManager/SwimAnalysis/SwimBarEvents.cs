@@ -332,8 +332,8 @@ namespace Kinovea.ScreenManager
 
             if (wallRow != null)
             {
-                string label = SwimLang.T("Επαφή ") + w + unit + (wallRow.T.HasValue ? " · " + RaceTime(wallRow.T.Value) : "");
-                SwimBarEvent touch = Checkpoint(wallRow, title, 0, label, unit, next);
+                // Its time in the list is the 0 of the leg; its race time in its tip (Leg), as the other events of the leg.
+                SwimBarEvent touch = Checkpoint(wallRow, title, 0, SwimLang.T("Επαφή ") + w + unit, unit, next);
                 Leg(touch, signal);
                 touch.Tip += string.Format(CultureInfo.InvariantCulture, SwimLang.T("\nΤο σήμα εκκίνησης του σκέλους {0}: οι χρόνοι του μετράνε από εδώ."), leg);
                 list.Add(touch);
