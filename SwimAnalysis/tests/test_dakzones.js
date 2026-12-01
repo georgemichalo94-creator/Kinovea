@@ -215,4 +215,57 @@ assert.strictEqual(V2.T(65.005), '1:05.01');
 // The same two decimals as the zones of the sheet (swimDak2_) and the dial (SwimDakZones.Round2).
 [17.505, 13.835, 9.345, 8.704999, 10.2].forEach(v => assert.strictEqual(V2.F(v), U.swimDak2_(v).toFixed(2), 'F and swimDak2_ of ' + v));
 
+// ---------------------------------------------------------------------------------------------
+// 6) 2.31.0: the dial of the ΔΑΚ in the PDF (page 1, the box hanging from the band, as on the video) and the zone on the page of the ΔΑΚ
+// ---------------------------------------------------------------------------------------------
+{
+  const { all } = require('./report_v2/rv2_races');
+  const events = all();
+  const pdfOf = (key, zones) => {
+    const p = events.find(e => e.ev.key === key);
+    const race = U.swimNormalizeRace_(JSON.parse(JSON.stringify(Object.assign({}, p.race, zones === undefined ? {} : { dakZones: zones }))));
+    const pr = U.swimNormalizeRace_(JSON.parse(JSON.stringify(p.pb)));
+    const er = U.swimReferenceRace_(p.ref);
+    const cmp = { pb: { race: pr, analysis: U.swimAnalyze_(pr), label: 'PB' }, elite: { race: er, analysis: U.swimAnalyze_(er), label: 'Αναφορά' } };
+    const x = U.SwimV2.fromScript(race, U.swimAnalyze_(race), cmp);
+    const html = U.SwimV2.document(x, {}).html;
+    const pages = html.split('<div class="page');
+    return { x, html, p1: pages[1], dakPage: pages.find(pg => /<div class="ph-r">ΔΑΚ<\/div>/.test(pg)) || '' };
+  };
+  const plainText = h => h.replace(/<style>[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const fs100 = pdfOf('lc-100-fs');
+  const dak = fs100.x.race.avg.dak;
+  const zones = { n: 24, elite: U.swimDak2_(dak - 0.55), high: U.swimDak2_(dak + 0.06), avg: U.swimDak2_(dak + 0.6) };
+  const z = pdfOf('lc-100-fs', zones);
+  assert.ok(/class="heros withpod"/.test(z.p1) && /<div class="pod">/.test(z.p1), 'the box of the ΔΑΚ on page 1');
+  assert.ok(/class="band withpod" style="--zc: #22C77A"/.test(z.p1), 'the line of the band in the colour of the zone (ΥΨΗΛΟ green)');
+  const box = z.p1.slice(z.p1.indexOf('<div class="pod">'));
+  assert.ok(box.indexOf('<div class="pod-v">' + V2.F(dak) + '</div>') > 0, 'the mean ΔΑΚ of the race, as the PDF writes it');
+  assert.ok(/<div class="pod-z"[^>]*>ΥΨΗΛΟ<\/div>/.test(box), 'its zone');
+  assert.ok(/ΜΕΣΟΣ ΟΡΟΣ · 2 × 50/.test(box), 'what the value is, as under the dial of the video');
+  assert.ok(/ΑΡ \d+\.\d\d/.test(plainText(box)) && /Αναφ\. \d+\.\d\d/.test(plainText(box)), 'the PB and the reference under it');
+  assert.ok((box.match(/<path d="M[^"]+" fill="url\(#podl\d\)"\/>/g) || []).length >= 2 && /fill="url\(#podt\)"/.test(box), 'the lit segments by colour (ΧΑΜΗΛΟ, ΜΕΤΡΙΟ) and the tip');
+  assert.ok(z.p1.indexOf('ΔΑΚ · ο βασικός δείκτης') < 0 && fs100.p1.indexOf('ΔΑΚ · ο βασικός δείκτης') < 0, 'no card of the ΔΑΚ besides the box');
+  assert.ok(z.p1.indexOf('class="hc"') < z.p1.indexOf('<div class="pod">') && z.p1.indexOf('class="hc aim"') > z.p1.indexOf('<div class="pod">'), 'the PB, the ΔΑΚ, the phase');
+  const zl = plainText(z.dakPage);
+  assert.ok(zl.indexOf('Ζώνη ΥΨΗΛΟ (μ.ο. ' + V2.F(dak) + ') από 24 αναλύσεις μας στο αγώνισμα: ELITE ως ' + V2.F(zones.elite) + ' · ΥΨΗΛΟ ως ' + V2.F(zones.high) + ' · ΜΕΤΡΙΟ ως ' + V2.F(zones.avg) + '.') >= 0, 'the zone on the page of the ΔΑΚ: ' + zl.slice(0, 200));
+  // ELITE: the race better than the limit
+  const elite = pdfOf('lc-100-fs', { n: 30, elite: U.swimDak2_(dak + 0.2), high: U.swimDak2_(dak + 0.5), avg: U.swimDak2_(dak + 1) });
+  assert.ok(/<div class="pod-z"[^>]*>ELITE<\/div>/.test(elite.p1) && /--zc: #A86BFF/.test(elite.p1), 'ELITE in purple');
+  // Without zones (none sent, or only a count): the ring in the light blue of the video, «ΧΩΡΙΣ ΖΩΝΕΣ», the line of the page of the ΔΑΚ
+  [undefined, { n: 6 }].forEach(none => {
+    const pl = pdfOf('lc-100-fs', none);
+    assert.ok(/<div class="pod">/.test(pl.p1) && /ΧΩΡΙΣ ΖΩΝΕΣ/.test(pl.p1) && /--zc: #38E1FF/.test(pl.p1), 'no zones: the neutral ring');
+    assert.ok(plainText(pl.dakPage).indexOf('Χωρίς ζώνες: οι ζώνες ενός αγωνίσματος βγαίνουν από 10 αναλύσεις μας και πάνω.') >= 0, 'no zones on the page of the ΔΑΚ');
+  });
+  // A 50: the whole 50; a relay: the cards as before (no zones for relays)
+  const b50 = pdfOf('lc-50-br', zones);
+  assert.ok(/ΟΛΟ ΤΟ 50/.test(b50.p1), 'a 50: «ΟΛΟ ΤΟ 50»');
+  const relay = pdfOf('lc-4x100-fs', zones);
+  assert.ok(!/<div class="pod">/.test(relay.p1) && /class="heros"/.test(relay.p1), 'a relay: no box');
+  assert.ok(!/Ζώνη|Χωρίς ζώνες/.test(plainText(relay.dakPage)), 'a relay: no zone line');
+  // Nothing broken in the pages
+  [z, elite, b50, relay].forEach(r => assert.ok(!/NaN|undefined|Infinity|\[object/.test(r.html.replace(/<style>[\s\S]*?<\/style>/, '')), 'no NaN in the pages'));
+}
+
 console.log('test_dakzones: OK');

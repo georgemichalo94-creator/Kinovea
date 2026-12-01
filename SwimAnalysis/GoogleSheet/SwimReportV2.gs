@@ -904,13 +904,13 @@ var SwimV2 = (function () {
   }
 
   // ---- frame
-  function band(x, I) {
+  function band(x, I, pod) {
     const a = x.race, b = x.pb, c = x.ref;
     const subs = [];
     if (I.has.pb) subs.push(`<span>${esc(I.pbShort)} ${T(b.final)} ${chip(a.final - b.final, 'lower')}</span>`);
     if (I.has.ref) subs.push(`<span>Αναφ. ${T(c.final)} ${chip(a.final - c.final, 'lower')}</span>`);
     if (!subs.length && ok(a.final)) subs.push(`<span>μέση ταχύτητα ${F(I.D * a.k / a.final)} m/s</span>`);
-    return `<div class="band">
+    return `<div class="band${pod ? ' withpod' : ''}"${pod ? ` style="--zc: ${pod.color}"` : ''}>
       <div class="band-top"><span class="kicker">ΑΝΑΛΥΣΗ ΑΓΩΝΑ · RACE ANALYSIS</span>${I.round ? `<span class="proto">${esc(upper(I.round))}</span>` : ''}</div>
       <div class="band-main">
         <div class="who">
@@ -1057,8 +1057,133 @@ var SwimV2 = (function () {
     return `<svg class="rmap${big ? ' big' : ''}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${g}</svg>`;
   }
 
+  // (2.31.0) The ΔΑΚ on page 1 as on the video (Kinovea 2.44.0, the mockup «Στο PDF»): the ring of the dial in a dark box that hangs
+  // from the band, in the middle of the three cards.
+  const DAK_ZONE = ['ELITE', 'ΥΨΗΛΟ', 'ΜΕΤΡΙΟ', 'ΧΑΜΗΛΟ'], DAK_COLOR = ['#A86BFF', '#22C77A', '#FFC24B', '#FF4D42'], DAK_NONE = '#38E1FF';
+  /** The two decimals of a ΔΑΚ as they are shown (as swimDak2_ and the dial of Kinovea). */
+  const dak2 = v => Math.round(v * 100 + 1e-9) / 100;
+  /** The zones of the race in their order (null: none), and the zone of a value: 0 ELITE … 3 ΧΑΜΗΛΟ, -1 without zones. */
+  const zonesOf = x => { const z = x.zones; return z && ok(z.elite) && ok(z.high) && ok(z.avg) && z.elite <= z.high && z.high <= z.avg ? z : null; };
+  const zoneOf = (z, v) => !z || !ok(v) ? -1 : dak2(v) <= dak2(z.elite) ? 0 : dak2(v) <= dak2(z.high) ? 1 : dak2(v) <= dak2(z.avg) ? 2 : 3;
+
+  /**
+   * The ring of the dial of the ΔΑΚ (SwimReelPainter.Dial of Kinovea, the same geometry: 48 segments tilted 28° back, R = 0.37 S),
+   * lit up to the value in the colours of the zones (better to the right), the marks of the PB (white) and the reference (light
+   * blue), the numbers of the scale, the needle. The scale as SwimDakZones.Scale. An SVG fragment with the centre at (cx, cy).
+   */
+  function dakDial(o) {
+    const S = o.S, GX = o.cx, GY = o.cy, TL = 28 * Math.PI / 180, PER = 2.6 * S;
+    const R0 = 0.37 * S, H0 = 0.075 * S, NS = 48, A0 = -120, SW = 240, STEP = SW / NS, HW = STEP * 0.3;
+    const z = o.zones;
+    const colorOf = v => { const k = zoneOf(z, v); return k < 0 ? DAK_NONE : DAK_COLOR[k]; };
+    let MIN, MAX;
+    if (z) {
+      const span = Math.max(0.6, z.avg - z.elite);
+      MIN = ok(z.min) && z.min < z.elite ? z.min : Math.max(0, Math.floor((z.elite - 0.6 * span) * 2 + 1e-9) / 2);
+      MAX = ok(z.max) && z.max > z.avg ? z.max : Math.ceil((z.avg + 0.6 * span) * 2 - 1e-9) / 2;
+      if (MAX - MIN < 2) { MIN = Math.floor(((MIN + MAX) / 2 - 1) * 2) / 2; MAX = MIN + 2; }
+    } else {
+      const vals = (o.values || []).filter(v => ok(v) && v > 0 && v < 100);
+      MIN = vals.length ? Math.max(0, Math.floor((vals.reduce((s0, v) => s0 + v, 0) / vals.length - 2) * 2) / 2) : 8;
+      MAX = MIN + 4;
+    }
+    const rgb = h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16));
+    const mix = (h, f) => 'rgb(' + rgb(h).map(c => Math.round(c + ((f > 0 ? 255 : 0) - c) * Math.abs(f))).join(',') + ')';
+    const P = (r, deg, zz) => {
+      const a = deg * Math.PI / 180, x0 = r * Math.sin(a), y0 = -r * Math.cos(a);
+      const y2 = y0 * Math.cos(TL) - zz * Math.sin(TL), z2 = y0 * Math.sin(TL) + zz * Math.cos(TL), k = PER / (PER - z2);
+      return [GX + x0 * k, GY + y2 * k];
+    };
+    const pp = q => q[0].toFixed(1) + ',' + q[1].toFixed(1);
+    const quad = (ra, rb, a1, a2, zz) => 'M' + pp(P(ra, a1, zz)) + 'L' + pp(P(rb, a1, zz)) + 'L' + pp(P(rb, a2, zz)) + 'L' + pp(P(ra, a2, zz)) + 'Z';
+    const ang = v => A0 + SW * (1 - (Math.min(MAX, Math.max(MIN, v)) - MIN) / (MAX - MIN));
+    const valAt = a => MAX - (a - A0) / SW * (MAX - MIN);
+    const arc = r => { let d = ''; for (let k = 0; k <= 48; k++) d += (k ? 'L' : 'M') + pp(P(r, A0 + SW * k / 48, 0)); return d; };
+    const has = ok(o.value), needle = has ? ang(o.value) : A0, zc = has ? colorOf(o.value) : DAK_NONE, id = o.id || 'dk';
+    const G = { b2: {}, b1: {}, gl: {}, tu: {}, tl: {} };
+    const add = (k, key, d) => { G[k][key] = (G[k][key] || '') + d; };
+    const ri = R0 - H0 / 2, ro = R0 + H0 / 2;
+    let tip = '';
+    for (let i = 0; i < NS; i++) {
+      const a = A0 + STEP * (i + 0.5), c = colorOf(valAt(a)), lit = has && a <= needle, isTip = lit && a + STEP > needle;
+      add('b2', lit ? mix(c, -0.74) + '|1' : c + '|0.04', quad(ri, ro, a - HW, a + HW, -0.028 * S));
+      add('b1', lit ? mix(c, -0.5) + '|1' : c + '|0.07', quad(ri, ro, a - HW, a + HW, -0.014 * S));
+      if (isTip) {
+        const p0 = P(ri, a, 0), p1 = P(ro, a, 0);
+        tip = `<linearGradient id="${id}t" x1="${pp(p0).split(',')[0]}" y1="${pp(p0).split(',')[1]}" x2="${pp(p1).split(',')[0]}" y2="${pp(p1).split(',')[1]}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="#FFFFFF"/></linearGradient>` +
+          `<path d="${quad(R0 - H0 * 1.25, R0 + H0 * 1.25, a - HW * 3, a + HW * 3, 0)}" fill="${c}" fill-opacity="0.45"/><path d="${quad(ri, ro, a - HW, a + HW, 0)}" fill="url(#${id}t)"/>`;
+      } else if (lit) {
+        add('tl', c, quad(ri, ro, a - HW, a + HW, 0));
+        add('gl', c + '|0.22', quad(R0 - H0 * 0.9, R0 + H0 * 0.9, a - HW * 2, a + HW * 2, 0));
+      } else {
+        add('tu', c + '|0.13', quad(ri, ro, a - HW, a + HW, 0));
+      }
+    }
+    const layer = k => Object.keys(G[k]).map(key => { const q = key.split('|'); return `<path d="${G[k][key]}" fill="${q[0]}" fill-opacity="${q[1]}"/>`; }).join('');
+    const lit = Object.keys(G.tl).map((c, i) => `<radialGradient id="${id}l${i}" cx="${GX}" cy="${GY}" r="${ro.toFixed(1)}" gradientUnits="userSpaceOnUse" gradientTransform="translate(${GX} ${GY}) scale(1 ${Math.cos(TL).toFixed(3)}) translate(${-GX} ${-GY})">` +
+      `<stop offset="${(ri / ro).toFixed(3)}" stop-color="${mix(c, -0.22)}"/><stop offset="1" stop-color="${mix(c, 0.32)}"/></radialGradient><path d="${G.tl[c]}" fill="url(#${id}l${i})"/>`).join('');
+    const mark = (v, color) => ok(v) && v >= MIN && v <= MAX ? `<path d="${quad(R0 - H0 * 0.85, R0 + H0 * 0.85, ang(v) - 0.7, ang(v) + 0.7, 0.5)}" fill="${color}"/>` : '';
+    const every = MAX - MIN > 6 ? 2 : 1;
+    let ticks = '';
+    for (let v = Math.ceil(MIN / every) * every; v <= MAX + 1e-9; v += every) {
+      const q = P(0.282 * S, ang(v), 0);
+      ticks += `<text x="${q[0].toFixed(1)}" y="${(q[1] + 0.35 * o.tick).toFixed(1)}" class="dk-n" font-size="${o.tick}" text-anchor="middle">${v}</text>`;
+    }
+    let nd = '';
+    if (has) {
+      const n0 = P(0.25 * S, needle, 0.8), n1 = P(R0 + H0 * 0.62, needle, 0.8), orb = P(R0, needle, 1), rr = 0.035 * S;
+      nd = `<linearGradient id="${id}n" x1="${n0[0].toFixed(1)}" y1="${n0[1].toFixed(1)}" x2="${n1[0].toFixed(1)}" y2="${n1[1].toFixed(1)}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0"/><stop offset="0.6" stop-color="#FFFFFF" stop-opacity="0.88"/><stop offset="1" stop-color="${zc}"/></linearGradient>` +
+        `<radialGradient id="${id}o" cx="${orb[0].toFixed(1)}" cy="${orb[1].toFixed(1)}" r="${rr.toFixed(1)}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.32" stop-color="${zc}" stop-opacity="0.95"/><stop offset="0.7" stop-color="${zc}" stop-opacity="0"/></radialGradient>` +
+        `<path d="${quad(0.25 * S + 6, R0 + H0 * 0.62, needle - 2.4, needle + 2.4, 0.8)}" fill="${zc}" fill-opacity="0.35"/><path d="${quad(0.25 * S, R0 + H0 * 0.62, needle - 0.8, needle + 0.8, 0.8)}" fill="url(#${id}n)"/>` +
+        `<circle cx="${orb[0].toFixed(1)}" cy="${orb[1].toFixed(1)}" r="${rr.toFixed(1)}" fill="url(#${id}o)"/>`;
+    }
+    return { color: zc, zone: has ? zoneOf(z, o.value) : -1,
+      svg: `<path d="${arc(0.235 * S)}" fill="none" stroke="#38E1FF" stroke-opacity="0.34" stroke-width="1.1" stroke-dasharray="1.2 4" stroke-linecap="round"/>` +
+        `<path d="${arc(0.465 * S)}" fill="none" stroke="#38E1FF" stroke-opacity="0.1" stroke-width="1"/>` +
+        layer('b2') + layer('b1') + layer('gl') + layer('tu') + lit + tip + mark(o.pb, '#FFFFFF') + mark(o.ref, '#38E1FF') + nd + ticks };
+  }
+
+  /**
+   * (2.31.0) The box of the ΔΑΚ of page 1 (null: a relay, or a race without a ΔΑΚ: the card as before): its dial with the mean of the
+   * race, the zones of the race and its PB and reference, the colour of its zone (also the line under the band).
+   */
+  function podOf(x, I) {
+    const dak = x.race.avg.dak;
+    if (I.relay || !ok(dak)) return null;
+    const z = zonesOf(x);
+    // The box: 258 × 156 under the 4 px of the line of the band; the dial of the video at 190 (232 at 1280), its centre 77 from the top.
+    const d = dakDial({ S: 190, cx: 141, cy: 77, value: dak, zones: z, pb: x.pb.avg.dak, ref: x.ref.avg.dak, values: x.race.blocks.map(bk => bk.dak), tick: 8, id: 'pod' });
+    return { d, z, color: d.color, zone: d.zone };
+  }
+
+  /** The box: one shape with the band (its corners curve into it), its line under it, the dial, the value, the zone, the PB and the reference. */
+  function podHtml(x, I, pod) {
+    const a = x.race, b = x.pb, c = x.ref, dak = a.avg.dak;
+    // The shape in the coordinates of the box (282 × 164: the 258 of the box and 12 on each side for the curves into the band; the 4 px
+    // of the line of the band on top): the line of the band goes on down its sides and under it, in the colours of the line of the band
+    // (its gradient as on the page: the box starts 256 px from the left edge of the page).
+    const body = 'M0,0 H282 V2 A12,12 0 0 0 270,14 V144 A16,16 0 0 1 254,160 H28 A16,16 0 0 1 12,144 V14 A12,12 0 0 0 0,2 Z';
+    const pipe = 'M0,2 A12,12 0 0 1 12,14 V144 A16,16 0 0 0 28,160 H254 A16,16 0 0 0 270,144 V14 A12,12 0 0 1 282,2';
+    const zc = pod.color;
+    const grad = `<linearGradient id="podp" x1="-256" y1="0" x2="538" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#00C8FF"/><stop offset="0.27" stop-color="#2E6BD6"/>` +
+      `<stop offset="0.4" stop-color="${zc}"/><stop offset="0.6" stop-color="${zc}"/><stop offset="0.73" stop-color="#2E6BD6"/><stop offset="1" stop-color="#E65100"/></linearGradient>` +
+      `<radialGradient id="podh" cx="141" cy="77" r="128" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${zc}" stop-opacity="${pod.z ? 0.26 : 0.14}"/><stop offset="1" stop-color="${zc}" stop-opacity="0"/></radialGradient>` +
+      `<clipPath id="podc"><path d="${body}"/></clipPath>`;
+    const svg = `<svg class="pod-g" width="282" height="164" viewBox="0 0 282 164" xmlns="http://www.w3.org/2000/svg"><defs>${grad}</defs>` +
+      `<path d="${body}" fill="${C.ink}"/><g clip-path="url(#podc)"><rect x="0" y="0" width="282" height="164" fill="url(#podh)"/></g>` +
+      `<path d="${pipe}" fill="none" stroke="url(#podp)" stroke-width="8" stroke-opacity="0.16" stroke-linejoin="round"/>` +
+      `<path d="${pipe}" fill="none" stroke="url(#podp)" stroke-width="4" stroke-linejoin="round"/>${pod.d.svg}</svg>`;
+    const zone = pod.zone >= 0 ? `<div class="pod-z" style="color: ${zc}; background: ${zc}29">${DAK_ZONE[pod.zone]}</div>` : '<div class="pod-z none">ΧΩΡΙΣ ΖΩΝΕΣ</div>';
+    const n = a.blocks.filter(bk => ok(bk.dak)).length;
+    const caption = n > 1 ? `ΜΕΣΟΣ ΟΡΟΣ · ${n} × 50` : 'ΟΛΟ ΤΟ 50';
+    const legs = [[I.pbShort, b.avg.dak, '#FFFFFF'], ['Αναφ.', c.avg.dak, '#38E1FF']].filter(p => ok(p[1]))
+      .map(p => `<span class="pod-k"><i style="background: ${p[2]}"></i>${esc(p[0])} ${F(p[1])} ${chip(dak - p[1], 'lower')}</span>`).join('');
+    return `<div class="pod">${svg}<div class="pod-r"><div class="pod-t">ΔΑΚ</div><div class="pod-v">${F(dak)}</div>${zone}</div>` +
+      `<div class="pod-c">${caption}</div><div class="pod-l">${legs || 'χωρίς ΑΡ και αναφορά για σύγκριση'}</div></div>`;
+  }
+
   /** The three cards under the band: the ΔΑΚ, the race against the PB (or the reference), the weakest phase (2.24.0). */
-  function heroCards(x, I, R) {
+  function heroCards(x, I, R, pod) {
     const a = x.race, b = x.pb, c = x.ref;
     const dak = a.avg.dak;
     const cmp = [[I.pbShort, b.avg.dak], ['Αναφ.', c.avg.dak]].filter(p => ok(p[1])).map(p => `${esc(p[0])} ${F(p[1])} ${chip(dak - p[1], 'lower')}`).join(' · ');
@@ -1091,6 +1216,8 @@ var SwimV2 = (function () {
       third = `<div class="hc aim"><div class="hc-lab">Κολύμβηση</div><div class="hc-val">${F(a.avg.vClean)}<span class="hc-u"> m/s</span></div>
         <div class="hc-sub">συχνότητα ${F(a.avg.sr, 1)} · μήκος κύκλου ${F(a.avg.sl)} μ.</div><div class="hc-x">καθαρή κολύμβηση (χωρίς εκκίνηση, στροφές, τερματισμό)</div></div>`;
     }
+    // (2.31.0) With the box of the ΔΑΚ in the middle: the PB, the ΔΑΚ, the weakest phase (the order of the 3 messages).
+    if (pod) return `<div class="heros withpod">${second}${podHtml(x, I, pod)}${third}</div>`;
     return `<div class="heros">${dakCard}${second}${third}</div>`;
   }
 
@@ -1110,7 +1237,8 @@ var SwimV2 = (function () {
       : (x.ev.style === 'im' ? 'Ο χρόνος και ο ΔΑΚ κάθε 50άρι (ο ΔΑΚ συγκρίνεται μόνο μέσα στο ίδιο στυλ).' : 'Ο χρόνος και ο ΔΑΚ κάθε 50άρι· μπλε: ΔΑΚ καλύτερος από τον μέσο όρο του αγώνα, πορτοκαλί: χειρότερος.')) + `<div class="box">${raceStrip(x, I)}</div>`;
     const key = `<span class="kk"><span class="k a"></span>αγώνας${I.has.pb ? ` <span class="k p"></span>${esc(I.pbShort)}` : ''}${I.has.ref ? ' <span class="k r"></span>αναφορά' : ''}</span>`;
     const against0 = [I.has.pb ? (I.relay ? 'το ρεκόρ της ομάδας' : 'το ατομικό ρεκόρ (ΑΡ)') : '', I.has.ref ? 'την αναφορά' : ''].filter(t => t).join(' και ');
-    const body = band(x, I) + heroCards(x, I, R) + section('Οι δείκτες του αγώνα', key + (against0 ? ' Κάθε δείκτης δίπλα στο ' + against0 + '· μπλε: καλύτερα, πορτοκαλί: χειρότερα.' : ' Οι δείκτες του αγώνα.')) +
+    const pod = podOf(x, I);
+    const body = band(x, I, pod) + heroCards(x, I, R, pod) + section('Οι δείκτες του αγώνα', key + (against0 ? ' Κάθε δείκτης δίπλα στο ' + against0 + '· μπλε: καλύτερα, πορτοκαλί: χειρότερα.' : ' Οι δείκτες του αγώνα.')) +
       `<div class="box">${scorecard(x, I)}${compareNote(I)}</div>` + strip + section('Τα 3 βασικά μηνύματα', '') +
       `<div class="msgs">${msgs.map((m, i) => `<div class="msg"><span class="num">${i + 1}</span><div>${m}</div></div>`).join('')}</div>`;
     return page(I, '', body, n, N, true);
@@ -1236,6 +1364,20 @@ var SwimV2 = (function () {
     return page(I, 'Συμπέρασμα', section('Τι έδειξε ο αγώνας', 'Όλη η κούρσα με μια ματιά: από τα νούμερα των προηγούμενων σελίδων.') + conclusion(x, I, R), n, N);
   }
 
+  /**
+   * (2.31.0) The zone of the race on the page of the ΔΑΚ: its zone and the limits of its event (the zones that came with the race, as on
+   * the video and in the box of page 1), or that the event has no zones yet. Empty for a relay or without a ΔΑΚ.
+   */
+  function zoneLine(x, I) {
+    const dak = x.race.avg.dak;
+    if (I.relay || !ok(dak)) return '';
+    const z = zonesOf(x);
+    // One line (the page of the 400 IM has no room for two).
+    if (!z) return '<li>Χωρίς ζώνες: οι ζώνες ενός αγωνίσματος βγαίνουν από 10 αναλύσεις μας και πάνω.</li>';
+    return `<li>Ζώνη <b>${DAK_ZONE[zoneOf(z, dak)]}</b> (μ.ο. ${F(dak)})${z.n > 0 ? ` από ${z.n} αναλύσεις μας στο αγώνισμα` : ''}: ELITE ως ${F(z.elite)} · ΥΨΗΛΟ ως ${F(z.high)} · ` +
+      `ΜΕΤΡΙΟ ως ${F(z.avg)}.</li>`;
+  }
+
   // ---- page 3: ΔΑΚ
   function pageDak(x, I, n, N) {
     const a = x.race, b = x.pb, c = x.ref, bl = a.blocks;
@@ -1248,7 +1390,7 @@ var SwimV2 = (function () {
     const how = `<div class="ins dakx"><div class="ins-t">Πώς βγαίνει ο ΔΑΚ</div><ul>
       <li>ΔΑΚ = (χεριές + δευτερόλεπτα από τα 15${I.u} ως τον τοίχο) ÷ μέτρα του παραθύρου ÷ 10${I.P === 25 ? ', σε κάθε μήκος του 50άρι' : ''}.</li>
       ${exLine}
-      <li>Όσο μικρότερος, τόσο λιγότερες χεριές και λιγότερος χρόνος για την ίδια απόσταση: πιο αποδοτικό κολύμπι.</li></ul></div>`;
+      <li>Όσο μικρότερος, τόσο λιγότερες χεριές και λιγότερος χρόνος για την ίδια απόσταση: πιο αποδοτικό κολύμπι.</li>${zoneLine(x, I)}</ul></div>`;
     const withWho = [I.has.pb ? 'στο ' + I.pbShort : '', I.has.ref ? 'στην αναφορά' : ''].filter(t => t).join(' και ');
     if (bl.length === 1) {
       body += section('ΔΑΚ', 'Ο βασικός δείκτης του αγώνα' + (withWho ? ', δίπλα ' + withWho : '') + '.');
@@ -1298,6 +1440,7 @@ var SwimV2 = (function () {
         if (known.length >= 2) lines.push(`<li>Το καλύτερο 50άρι στα ${best.from}–${best.to}${I.u} (${F(best.dak)}), το χειρότερο στα ${worst.from}–${worst.to}${I.u} (${F(worst.dak)}).</li>`);
         if (known.length < bl.length) lines.push(`<li>Χωρίς ΔΑΚ τα 50άρια όπου λείπουν χεριές ή χρόνοι (${bl.filter(bk => !ok(bk.dak)).map(bk => bk.from + '–' + bk.to).join(', ')}).</li>`);
       }
+      if (zoneLine(x, I)) lines.push(zoneLine(x, I));
       if (ok(div)) lines.push(`<li>ΔΑΚ = (χεριές + δευτερόλεπτα από τα 15${I.u} ως τον τοίχο) ÷ μέτρα/10· ${exName.toLowerCase().replace('στο ', 'στο ')} (${F(ex.winStrokes, 1)} + ${F(ex.winTime)}) ÷ ${F(div, div % 1 ? 2 : 1)} = ${F(ex.dak)}.</li>`);
       body += `<div class="ins"><div class="ins-t">Τι λέει ο ΔΑΚ</div><ul>${lines.join('')}</ul></div>`;
       if (bl.length <= 8) body += `<div class="box">${dakTable(x, I)}</div>`;
@@ -2229,7 +2372,8 @@ var SwimV2 = (function () {
     const meta = [race.competition, race.location, race.date, race.pool === 50 ? 'Πισίνα 50μ.' : yd ? 'Πισίνα 25yd' : 'Πισίνα 25μ.', race.round, race.lane ? 'Διαδρομή ' + race.lane : '']
       .map(s => String(s || '').trim()).filter(s => s);
     const relay = relayOf(race, a, cmp);
-    return { ev, race: a, pb: other(cmp.pb), ref: other(cmp.elite), relay,
+    // (2.31.0) The zones of the ΔΑΚ of the event that came with the race (Kinovea 2.44.0, race.dakZones): the ones of the dial of the video.
+    return { ev, race: a, pb: other(cmp.pb), ref: other(cmp.elite), relay, zones: race.dakZones || null,
       details: { who: race.athlete || '', kind: gender || (race.relay ? 'Ομαδικό' : ''), competition: String(race.competition || '').trim(), club: race.relay ? '' : String(race.club || '').trim(),
         round: String(race.round || '').trim(), meta, pbLabel: cmp.pb ? String(cmp.pb.label || '') : '', refLabel: cmp.elite ? String(cmp.elite.label || '') : '',
         swimmers: relay && relay.legs.some(l => l.name) ? relay.legs.map(l => l.name) : null } };
@@ -3055,6 +3199,23 @@ var SwimV2 = (function () {
   .hero-sub { display: flex; gap: 12px; justify-content: flex-end; font-size: 10.6px; color: #C9D6E3; } .hero-sub span { white-space: nowrap; }
   .band .chip.g { background: #1C55B8; color: #fff; } .band .chip.l { background: #E57B22; color: #0B111A; }
   .heros { display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 10px; margin: 14px 0 2px; }
+  /* (2.31.0) The box of the ΔΑΚ, hanging from the band: the band's line takes the colour of the zone in the middle. */
+  .heros.withpod { grid-template-columns: 1fr 258px 1fr; }
+  .band.withpod::after { background: linear-gradient(90deg, #00C8FF, #2E6BD6 27%, var(--zc) 40%, var(--zc) 60%, #2E6BD6 73%, #E65100); }
+  .pod { position: relative; margin-top: -18px; height: 160px; color: #EAFCFF; }
+  .pod-g { position: absolute; left: -12px; top: 0; overflow: visible; }
+  .pod-g .dk-n { fill: #8FF3FF; fill-opacity: 0.8; font-family: Bahnschrift, 'Inter', sans-serif; font-weight: 600; }
+  .pod-r { position: absolute; left: 49px; top: 46px; width: 160px; display: flex; flex-direction: column; align-items: center; gap: 1px; }
+  .pod-t { font-size: 8.5px; font-weight: 800; letter-spacing: 0.34em; padding-left: 0.34em; color: #7CC8D6; }
+  .pod-v { font-family: Bahnschrift, 'Inter Display', 'Inter', sans-serif; font-weight: 600; font-size: 26px; line-height: 1.05; color: #fff;
+    text-shadow: 0 1px 0 #C8F3FF, 0 2px 0 #93DDEF, 0 3px 0 #5FBBD2, 0 4px 0 #3893AA, 0 6px 8px rgba(0,0,0,0.6); }
+  .pod-z { margin-top: 3px; padding: 1px 8px 1px calc(8px + 0.3em); border-radius: 9px; font-size: 9px; font-weight: 800; letter-spacing: 0.3em; }
+  .pod-z.none { color: #8CA0B6; background: rgba(255,255,255,0.07); letter-spacing: 0.16em; padding-left: calc(8px + 0.16em); }
+  .pod-c { position: absolute; left: 0; right: 0; top: 122px; text-align: center; font-size: 8.5px; font-weight: 700; letter-spacing: 0.14em; color: #A9BACB; white-space: nowrap; }
+  .pod-l { position: absolute; left: 0; right: 0; top: 136px; display: flex; justify-content: center; align-items: center; gap: 10px; font-size: 9.5px; color: #C9D6E3; white-space: nowrap; }
+  .pod-k { display: flex; align-items: center; gap: 4px; } .pod-k i { width: 3px; height: 10px; border-radius: 1px; }
+  .pod .chip { font-size: 9px; padding: 0 5px; } .pod .chip.g { background: #1C55B8; color: #fff; } .pod .chip.l { background: #E57B22; color: #0B111A; }
+  .pod .chip.n { background: rgba(255,255,255,0.14); color: #C9D6E3; }
   .hc { border-radius: 12px; padding: 9px 14px 8px; background: #F4F7FB; border: 1px solid #E3E9F0; }
   .hc.dak { background: linear-gradient(135deg, #FFF3E0, #FFE1C2); border-color: #F7C99A; }
   .hc.aim { background: linear-gradient(135deg, #E9F6F4, #D5EEEA); border-color: #A9DCD3; }
