@@ -280,6 +280,13 @@ namespace Kinovea.ScreenManager
         private int shownStartLeg = 1;
         private int shownVideoLeg = 1;
 
+        /// <summary>
+        /// What the tab of the start shows (the buttons of the legs; the table of a leg in place of the race's), as set: not read back from
+        /// the controls, whose Visible is false while the tab is not the one shown (set from there, the race's table stayed under the leg's).
+        /// </summary>
+        private bool? legStripShown;
+        private bool? legTableShown;
+
         /// <summary>The buttons of the legs above the table of the start and the table of the start of a leg (hidden until a relay needs them).</summary>
         private void BuildLegStart()
         {
@@ -390,8 +397,12 @@ namespace Kinovea.ScreenManager
             bool changed = leg != shownStartLeg || videoLeg != shownVideoLeg;
             shownStartLeg = leg;
             shownVideoLeg = videoLeg;
-            if (legStartStrip.Visible != relay)
+            if (legStripShown != relay)
+            {
                 legStartStrip.Visible = relay;
+                legStripShown = relay;
+            }
+
             for (int k = 0; k < 4; k++)
             {
                 SwimNoFocusButton b = legStartButtons[k] as SwimNoFocusButton;
@@ -407,10 +418,13 @@ namespace Kinovea.ScreenManager
             }
 
             bool legShown = relay && leg >= 2;
-            if (startTable.Visible == legShown)
+            if (legTableShown != legShown)
+            {
                 startTable.Visible = !legShown;
-            if (legStartTable.Visible != legShown)
                 legStartTable.Visible = legShown;
+                legTableShown = legShown;
+            }
+
             if (!legShown || (!changed && !always))
                 return;
 
@@ -448,7 +462,7 @@ namespace Kinovea.ScreenManager
             SwimRow r15 = computed.Rows.FirstOrDefault(r => r.D == d15);
             lblLegSplitTitle.Text = string.Format(CultureInfo.InvariantCulture, SwimLang.T("Πέρασμα {0}{1} (15 του σκέλους)"), d15, unit);
             lblLegSplit.Text = r15 != null && r15.T.HasValue && touched
-                ? Seconds(r15.T.Value - x.Touch.Value) + SwimLang.T(" s από την επαφή · αγώνας ") + FormatRaceTime(r15.T.Value) : "–";
+                ? Seconds(r15.T.Value - x.Touch.Value) + SwimLang.T(" από την επαφή · αγώνας ") + FormatRaceTime(r15.T.Value) : "–";
             lblLegSpeeds.Text = BreakoutSpeedsText(PhaseOf(wall), race, PhaseOf(0));
 
             bool wasUpdating = updating;

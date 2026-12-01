@@ -3345,7 +3345,7 @@ namespace Kinovea.ScreenManager
             { " · επίσημη ", " · official " },
             { " · κάτω από το νερό ", " · underwater " },
             { "Πέρασμα {0}{1} (15 του σκέλους)", "Split {0}{1} (15 of the leg)" },
-            { " s από την επαφή · αγώνας ", " s from the touch · race " },
+            { " από την επαφή · αγώνας ", " from the touch · race " },
         };
     }
 }
