@@ -198,4 +198,21 @@ assert.deepStrictEqual(pa.pbAuto, { id: 'p2', dak: meanDak(later) }, 'a later ra
 pa = pbAnswer('01.12.2026');
 assert.strictEqual(pa.pbAuto, null, 'no analysis before the race');
 
+// ---------------------------------------------------------------------------------------------
+// 5) The numbers of the PDF as the video shows them: rounded half away from zero (toFixed alone wrote 17.50 for 17.505, whose binary value is a
+//    hair under it; the dial of Kinovea and the chips of the video 17.51)
+// ---------------------------------------------------------------------------------------------
+const V2 = U.SwimV2.fmt;
+[[17.505, '17.51'], [13.835, '13.84'], [13.834, '13.83'], [9.345, '9.35'], [1.005, '1.01'], [-1.005, '-1.01'], [0, '0.00'], [9.1, '9.10']].forEach(([v, t]) =>
+  assert.strictEqual(V2.F(v), t, 'F(' + v + ')'));
+assert.strictEqual(V2.F(2.45, 1), '2.5');
+assert.strictEqual(V2.F(52.5, 0), '53');
+assert.strictEqual(V2.S(-0.125), '−0.13');
+assert.strictEqual(V2.S(0.004), '±0.00');
+assert.strictEqual(V2.S(0.005), '+0.01');
+assert.strictEqual(V2.T(25.615), '25.62');
+assert.strictEqual(V2.T(65.005), '1:05.01');
+// The same two decimals as the zones of the sheet (swimDak2_) and the dial (SwimDakZones.Round2).
+[17.505, 13.835, 9.345, 8.704999, 10.2].forEach(v => assert.strictEqual(V2.F(v), U.swimDak2_(v).toFixed(2), 'F and swimDak2_ of ' + v));
+
 console.log('test_dakzones: OK');

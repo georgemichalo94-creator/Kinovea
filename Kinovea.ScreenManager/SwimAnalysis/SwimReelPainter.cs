@@ -1033,9 +1033,9 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>
-        /// (2.40.0) The ΔΑΚ of the length the swimmer is in, up to now: the strokes as the analysis counts them and the seconds of the race
-        /// from its +15, over its metres / 10 (SwimCalculator's ΔΑΚ of a whole window). Only in a window of 20 or more (a 50 m pool), from
-        /// 10 of it on, and not past its wall.
+        /// (2.40.0) The ΔΑΚ of the length the swimmer is in, up to now: the strokes and the seconds of the race from its +15, over its
+        /// metres / 10 (SwimCalculator's ΔΑΚ of a whole window). Only in a window of 20 or more (a 50 m pool), from 10 of it on, and not
+        /// past its wall.
         /// </summary>
         private static bool LiveDak(SwimReelScene s, double now, double t, out double live)
         {
@@ -1046,22 +1046,44 @@ namespace Kinovea.ScreenManager
                 return false;
 
             int wall = (int)Math.Floor(now / pool) * pool;
-            double a = wall + 15, e = Math.Min(wall + pool, s.Race.Distance);
-            if (e - a < 20 || now - a < 10 || now >= e)
+            int a = wall + 15, e = Math.Min(wall + pool, s.Race.Distance);
+            if (e - a < 20 || now - a < 10 || now >= e || Passed(s, e, t))
                 return false;
 
-            double ta = reel.TimeAtDistance(a);
-            if (!(ta > 0) || ta >= t)
+            // (2.44.0) The strokes and the seconds as the ΔΑΚ of the 50 counts them (SwimCalculator.Blocks50: the segments of the
+            // analysis from the +15 to the wall, with their strokes and their times): the segments passed whole, the one in progress in
+            // proportion to its strokes on the video (with the part of the stroke in progress, so that the value grows smoothly). At the
+            // wall it is the ΔΑΚ of the 50, the number of the PDF. (The first build of 2.44.0 counted the strokes of the video from the +15
+            // of the curve: up to a stroke more, in the first length of a backstroke race ≈14.36 before the wall and 13.83 at it.)
+            SwimRow first = s.Computed.Rows.FirstOrDefault(x => x.D == a);
+            if (first == null || !first.T.HasValue || double.IsNaN(first.OnVideo) || first.OnVideo >= t)
                 return false;
 
-            double seconds = reel.RaceTime(t) - reel.RaceTime(ta);
+            double strokes = 0, from = first.OnVideo;
+            foreach (SwimRow row in s.Computed.Rows.Where(x => x.PrevD >= a && x.D <= e).OrderBy(x => x.D))
+            {
+                if (!row.Strokes.HasValue || !row.T.HasValue || double.IsNaN(row.OnVideo) || row.OnVideo <= from)
+                    return false;
+
+                if (row.OnVideo <= t)
+                {
+                    strokes += row.Strokes.Value;
+                    from = row.OnVideo;
+                    continue;
+                }
+
+                double all = reel.StrokesSmooth(from, row.OnVideo);
+                double part = all > 0.01 ? reel.StrokesSmooth(from, t) / all : (t - from) / (row.OnVideo - from);
+                strokes += row.Strokes.Value * Math.Max(0, Math.Min(1, part));
+                break;
+            }
+
+            double seconds = reel.RaceTime(t) - first.T.Value;
             double metres = (now - a) * s.Computed.K;
             if (!(seconds > 0) || !(metres > 0))
                 return false;
 
-            // (2.44.0) The strokes as a continuous count (the part of the stroke in progress at each end): the value grows with the
-            // swimmer, as the dial shows it, instead of by one at each stroke.
-            live = (reel.StrokesSmooth(ta, t) + seconds) / (metres / 10.0);
+            live = (strokes + seconds) / (metres / 10.0);
             return live > 0 && live < 60;
         }
         #endregion

@@ -468,17 +468,24 @@ var SwimV2 = (function () {
   // What the numbers of a race show against the reference (or the PB), phase by phase, and what the comparison means (2.25.0: a
   // description for the coach, never what the athlete should do; until 2.24.1 an action and a target).
 
+  // (2.30.0) The numbers rounded half away from zero, as Kinovea shows them on the video (.NET) and as the zones of the ΔΑΚ
+  // (swimDak2_): toFixed alone wrote 17.50 for a ΔΑΚ of 17.505 (its binary value is a hair under it), the video 17.51.
+  const rnd = (x, k) => Math.round(Math.abs(x) * k + 1e-7) / k;
   const T = x => {
     if (x === null || x === undefined || !isFinite(x)) return '–';
-    if (x < 60) return (Math.round(x * 100) / 100).toFixed(2);
-    let m = Math.floor(x / 60), s = Math.round((x - m * 60) * 100) / 100;
+    if (x < 60) return (Math.sign(x) * rnd(x, 100)).toFixed(2);
+    let m = Math.floor(x / 60), s = rnd(x - m * 60, 100);
     if (s >= 60) { m++; s = 0; }
     return m + ':' + (s < 10 ? '0' : '') + s.toFixed(2);
   };
-  const F = (x, n) => x === null || x === undefined || !isFinite(x) ? '–' : x.toFixed(n === undefined ? 2 : n);
+  const F = (x, n) => {
+    if (x === null || x === undefined || !isFinite(x)) return '–';
+    const d = n === undefined ? 2 : n;
+    return (x < 0 ? '-' : '') + rnd(x, Math.pow(10, d)).toFixed(d);
+  };
   const S = (x, n) => {
     if (x === null || x === undefined || !isFinite(x)) return '–';
-    const k = Math.pow(10, n === undefined ? 2 : n), a = Math.round(Math.abs(x) * k) / k;
+    const k = Math.pow(10, n === undefined ? 2 : n), a = rnd(x, k);
     return (a === 0 ? '±' : x < 0 ? '−' : '+') + a.toFixed(n === undefined ? 2 : n);
   };
   const vals = (l, f) => l.map(t => typeof f === 'function' ? f(t) : t[f]);
@@ -1273,7 +1280,7 @@ var SwimV2 = (function () {
         ${tile('2ο μισό − 1ο', S(rise), '', null, null, 'none', 2, !ok(rise) ? 'λείπει ΔΑΚ κάποιου 50άρι' : rise >= 0.3 ? 'ανεβαίνει στο 2ο μισό' : 'σταθερός', I)}</div>`;
       const cats = bl.map(bk => String(bk.to));
       const mid = bl.length > 4 && bl.length <= 8;
-      body += `<div class="box">${ch.lineChart({ w: W - 26, h: bl.length > 16 ? 215 : mid ? 196 : 230, cats, fmt: v => v.toFixed(2), yTitle: 'ΔΑΚ', xTitle: '50άρι (' + I.uu.trim() + ')', every: bl.length > 16 ? 2 : 1,
+      body += `<div class="box">${ch.lineChart({ w: W - 26, h: bl.length > 16 ? 215 : mid ? 196 : 230, cats, fmt: v => F(v), yTitle: 'ΔΑΚ', xTitle: '50άρι (' + I.uu.trim() + ')', every: bl.length > 16 ? 2 : 1,
         series: three(x, I, bk => bk.dak, r => r.blocks), vlines: legLines(x, cats) })}</div>`;
       const partsBl = ch.vStacked({ w: W - 26, h: bl.length > 16 ? 200 : mid ? 178 : 215, cats, every: bl.length > 16 ? 2 : 1, totalFmt: v => F(v),
         parts: [{ name: 'Χεριές ανά 10 μ.', color: C.p1, values: bl.map(bk => bk.dakStrokes) }, { name: 'Δευτερόλεπτα ανά 10 μ.', color: '#F2A65A', values: bl.map(bk => bk.dakTime) }] });
@@ -3202,5 +3209,5 @@ var SwimV2 = (function () {
   .nt0 { font-size: 10.6px; color: ${C.dim}; padding: 8px 4px; }
   `;
 
-  return { document, slides, fromScript, analyse, recommendations, blank, aligned, num, ok };
+  return { document, slides, fromScript, analyse, recommendations, blank, aligned, num, ok, fmt: { F, S, T } };
 })();

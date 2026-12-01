@@ -396,6 +396,23 @@ public static class ReelPreview
                 dialText.AppendLine(string.Format(ci, "{0,5:0.0} s {1,6:0.0} m  {2}", t, reels[dial].DistanceAt(Math.Max(0, t)), SwimReelPainter.DialText(probe)));
             }
 
+            // The value up to now just before each wall is the ΔΑΚ of the 50 of the PDF (the same strokes and seconds).
+            foreach (SwimBlock b in computed[dial].Blocks.Where(x => x.Dak.HasValue))
+            {
+                SwimRow wallRow = computed[dial].Rows.FirstOrDefault(r => r.D == b.To);
+                if (wallRow == null || !wallRow.T.HasValue)
+                    continue;
+                double before = wallRow.T.Value - 0.03;
+                SwimReelScene probe = new SwimReelScene { Race = dial, Computed = computed[dial], Reel = reels[dial], Timing = timing, Time = before, Timestamp = Ts(before) };
+                string text = SwimReelPainter.DialText(probe);
+                System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(text, @"≈(\d+\.\d+)");
+                double live = m.Success ? double.Parse(m.Groups[1].Value, ci) : double.NaN;
+                bool same = !double.IsNaN(live) && Math.Abs(live - b.Dak.Value) <= 0.03;
+                dialText.AppendLine(string.Format(ci, "wall {0}: {1:0.00} s before it {2} · the 50 {3:0.00} · {4}", b.To, 0.03, text, b.Dak.Value, same ? "ok" : "DIFFERENT"));
+                if (!same)
+                    errors.AppendLine(string.Format(ci, "dial: the value up to now before the wall of {0} ({1}) is not the ΔΑΚ of the 50 ({2:0.00})", b.To, text, b.Dak.Value));
+            }
+
             File.WriteAllText(Path.Combine(folder, "dial.txt"), dialText.ToString(), Encoding.UTF8);
 
             // (2.9.4) The speed of the curve through the checkpoints around the first wall of the backstroke: one curve per length.
