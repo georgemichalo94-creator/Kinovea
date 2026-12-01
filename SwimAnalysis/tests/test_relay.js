@@ -115,6 +115,26 @@ EXCHANGES.forEach(e => {
   assert.ok(html.indexOf('{{SNAP:' + e.touchSnap + '}}') >= 0 && html.indexOf('{{SNAP:' + e.offSnap + '}}') >= 0, 'the two snapshots of exchange ' + e.n);
 });
 assert.ok(/class="zone z\d"/.test(html) && /Αλλαγή 1 → 2/.test(text) && /επίσημη 0\.21/.test(text), 'an exchange with its zone and its official time');
+// (2.32.0, Kinovea 2.46.0) Each exchange on its own page, its two frames across the page; the three side by side on the page of the
+// exchanges; the start of the next leg from the touch: the entry of his head with its flight and its distance from the wall.
+const exPages = html.split('<div class="page').slice(1).filter(pg => /<div class="ph-r">Αλλαγή \d → \d<\/div>/.test(pg));
+assert.strictEqual(exPages.length, 3, 'a page for each exchange: ' + titles(html).join(' | '));
+exPages.forEach((pg, j) => {
+  const e = EXCHANGES[j];
+  assert.ok(pg.indexOf('{{SNAP:' + e.touchSnap + '}}') >= 0 && pg.indexOf('{{SNAP:' + e.offSnap + '}}') >= 0 && (pg.match(/class="xp-ph"/g) || []).length === 2,
+    'the two frames of exchange ' + e.n + ' on its page');
+  assert.ok(/class="xp-sc"/.test(pg) && /το σήμα του σκέλους \d/.test(pg), 'the scale of the exchange and the signal of the leg');
+});
+assert.ok(/class="xc3"/.test(html) && (html.match(/class="xs"/g) || []).length === 3, 'the three exchanges side by side on the page of the exchanges');
+const withEntry = relay({ entries: [0.97, 50.85], relayExchanges: EXCHANGES.map(e => e.n === 1 ? Object.assign({}, e, { entryDist: 3.4, entry: 50.85 }) : e) });
+const anEntry = G.swimAnalyze_(G.swimNormalizeRace_(withEntry));
+const t100 = anEntry.turns.find(t => t.wall === 100), t200 = anEntry.turns.find(t => t.wall === 200);
+assert.ok(near(t100.touch, 49.788) && near(t100.entryTime, 1.062) && near(t100.flightTime, 0.842), 'the entry of leg 2 from the touch: ' + JSON.stringify(t100));
+assert.ok(t200.entry === null && t200.entryTime === null && t200.flightTime === null, 'leg 3 without E: no entry');
+assert.strictEqual(G.swimNormalizeRace_(withEntry).relayExchanges[0].entryDist, 3.4, 'the distance of the entry kept');
+assert.strictEqual(G.swimNormalizeRace_(relay({ relayExchanges: [{ n: 1, entryDist: 40 }] })).relayExchanges[0].entryDist, null, 'an entry 40 m from the wall is not one');
+const entryHtml = call({ action: 'pdf', v2: true, race: withEntry }).v2.html;
+assert.ok(/είσοδος 1\.06 s \(πτήση 0\.84\) · 3\.4 μ\./.test(entryHtml), 'the entry on the exchange: ' + (entryHtml.match(/είσοδος[^<]{0,60}/) || [''])[0]);
 assert.ok(/Η εκκίνηση στη σκυτάλη/.test(text) && /Η εκκίνηση στη σκυτάλη και στο ατομικό ρεκόρ/.test(text), 'the page of the starts');
 assert.ok(/ατομικό ρεκόρ: 100 ελεύθερο <b>\d\d\.\d\d<\/b> · Αγώνας ατομικός δείγμα/.test(html), 'the individual best of leg 2 named');
 assert.ok(/(κερδίζει|χάνει) \d+\.\d\d s<\/span> ως τα 15 μ\.: -?\d+\.\d\d από την αλλαγή αντί για αντίδραση/.test(html), 'what leg 2 gains from the exchange');

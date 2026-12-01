@@ -120,9 +120,14 @@
  *      Οι ζώνες μετρούν μόνο ΔΑΚ από 5 ως 40 (SWIM_DAK_VALID): πιο έξω δεν γίνεται σε κολύμβηση, είναι λάθος της ανάλυσης (μια μισή ανάλυση,
  *      με σημεία που απέχουν λίγο και χωρίς χεριές, δίνει ΔΑΚ κάτω από 1 και κατεβάζει το ELITE του αγωνίσματος). Το φύλλο «Ζώνες ΔΑΚ» τις
  *      γράφει στη σημείωση του κελιού «Αναλύσεις», με το Race ID τους.
+ * 2.32.0 (με το Kinovea 2.46.0): σε ομαδικό κάθε σκέλος ξεκινά από την επαφή του προηγούμενου (ο επίσημος χρόνος όπου υπάρχει), όπως
+ *      ο αγώνας από το σήμα: η αλλαγή (επαφή → πόδια), η είσοδος του κεφαλιού (E, με την πτήση από τα πόδια και την απόσταση από τον
+ *      τοίχο της αλλαγής, relayExchanges: entry, entryDist), οι δελφινισμοί και η έξοδος, με τους χρόνους τους από την επαφή. Στο PDF
+ *      (SwimReportV2) κάθε αλλαγή έχει τη δική της σελίδα, με τα δύο καρέ του βίντεο σε όλο το πλάτος (η μακέτα «μία αλλαγή ανά
+ *      σελίδα»)· η σελίδα «Οι αλλαγές της σκυτάλης» κρατά τους κολυμβητές και τις τρεις αλλαγές με τους αριθμούς τους.
  */
 
-var SWIM_VERSION = '2.31.0';
+var SWIM_VERSION = '2.32.0';
 var SWIM_APP_ID = 'kinovea-swim';
 var SWIM_INDEX_SHEET = 'Αγώνες';
 var SWIM_SUMMARY_SHEET = 'Αναλύσεις Αγώνων';
@@ -1978,7 +1983,8 @@ function swimRelayLegs_(list) {
 
 /**
  * (2.28.0) Οι αλλαγές ενός ομαδικού όπως τις μέτρησε το Kinovea 2.42.0: [{ n (1–3), wall, touch, feetOff, ex, official, touchSnap,
- * offSnap }]· τα στιγμιότυπα (τα id τους) τα βάζει το Kinovea στις σελίδες του PDF ({{SNAP:id}}).
+ * offSnap, entry, entryDist }]· τα στιγμιότυπα (τα id τους) τα βάζει το Kinovea στις σελίδες του PDF ({{SNAP:id}}). (2.32.0, Kinovea
+ * 2.46.0) entry: η είσοδος του κεφαλιού του επόμενου (χρόνος αγώνα), entryDist: η απόστασή της από τον τοίχο (0–10 μ.).
  */
 function swimRelayExchanges_(list) {
   if (!Array.isArray(list)) return [];
@@ -1988,8 +1994,11 @@ function swimRelayExchanges_(list) {
     if (!x || typeof x !== 'object') return;
     var n = swimNum_(x.n);
     if (n === null || n < 1 || n > 3 || Math.round(n) !== n || out.some(function (o) { return o.n === n; })) return;
+    // (2.32.0, Kinovea 2.46.0) Η είσοδος του κεφαλιού του επόμενου (χρόνος αγώνα) και η απόστασή της από τον τοίχο της αλλαγής.
+    var entryDist = swimNum_(x.entryDist);
     out.push({ n: n, wall: swimNum_(x.wall), touch: swimNum_(x.touch), feetOff: swimNum_(x.feetOff), ex: swimNum_(x.ex),
-      official: swimNum_(x.official), touchSnap: id(x.touchSnap), offSnap: id(x.offSnap) });
+      official: swimNum_(x.official), touchSnap: id(x.touchSnap), offSnap: id(x.offSnap), entry: swimNum_(x.entry),
+      entryDist: entryDist !== null && entryDist > 0 && entryDist <= 10 ? entryDist : null });
   });
   out.sort(function (a, b) { return a.n - b.n; });
   return out;
@@ -2480,6 +2489,17 @@ function swimAnalyze_(race) {
     res.breakout = swimFirst_(race.breakouts, function (t) { return t > vw && t < nextT; });
     var ls = swimLast_(race.strokes, function (t) { return t < vw && t > prevT; });
     if (ls !== null) res.lastStrokeGap = vw - ls;
+    // (2.32.0, Kinovea 2.46.0) Ομαδικό: το επόμενο σκέλος ξεκινά στην αλλαγή όπως ο αγώνας στο σήμα (σήμα = η επαφή, vw)· η είσοδος του
+    // κεφαλιού του (E) μετά τα πόδια από τον βατήρα και πριν από την έξοδό του (η πρώτη εκεί, όπως στην εκκίνηση), η πτήση από τα πόδια.
+    if (res.exchange) {
+      var entryFrom = res.pushoff !== null ? res.pushoff : fromT;
+      var entryTo = res.breakout !== null ? res.breakout : nextT;
+      var legEntry = swimFirst_(race.entries, function (t) { return t > entryFrom && t < entryTo; });
+      res.touch = vw;
+      res.entry = legEntry;
+      res.entryTime = legEntry !== null ? legEntry - vw : null;
+      res.flightTime = legEntry !== null && res.pushoff !== null && legEntry > res.pushoff ? legEntry - res.pushoff : null;
+    }
     // Χρόνος στροφής: ανάποδη από την τελευταία είσοδο χεριού έως την αποκόλληση, ανοιχτή από την επαφή στον τοίχο
     // έως την αποκόλληση, αλλαγή σκυταλοδρομίας από την επαφή έως την αποδέσμευση του επόμενου.
     if (res.pushoff !== null) {

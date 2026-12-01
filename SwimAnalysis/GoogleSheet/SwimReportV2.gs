@@ -1897,12 +1897,29 @@ var SwimV2 = (function () {
   }
   const legDot = i => `<i class="rl-dot" style="background:${LEG_COLORS[i % 4]}"></i>`;
   const family = name => String(name || '').trim().split(/\s+/)[0] || '';
-  /** A snapshot of an exchange: its picture, put in by Kinovea when it prints the pages ({{SNAP:id}}), or its place when there is none. */
-  const snap = (id, color, caption) => `<div class="xc-ph">${id ? `<div class="im"><img src="{{SNAP:${esc(id)}}}" alt=""></div>` : '<div class="im none">χωρίς στιγμιότυπο</div>'}
-      <div class="xc-cap"><i style="background:${color}"></i>${caption}</div></div>`;
+
+  /** (2.32.0) What is known of exchange i (1–3): its time, the names, the official time, the team's best, the start of the next leg. */
+  function exchangeOf(x, I, i) {
+    const a = x.race, b = x.pb, rl = x.relay, l = a.legs[i];
+    const name = k => I.swimmers[k] || (rl && rl.legs[k].name) || '';
+    const t = ok(l.ex) ? l.ex : (rl ? rl.exchanges[i - 1].ex : NaN);
+    const e = rl ? rl.exchanges[i - 1] : { touchSnap: '', offSnap: '', entryDist: NaN };
+    const turn = a.turns.find(z => z.kind === 'exchange' && z.wall === l.from) || {};
+    const officialEx = rl ? rl.legs[i].officialEx : NaN;
+    const pbEx = b.legs && b.legs[i] ? b.legs[i].ex : NaN;
+    const names = name(i - 1) || name(i) ? `${legDot(i - 1)}${esc(family(name(i - 1)) || 'Σκέλος ' + i)} → ${legDot(i)}${esc(family(name(i)) || 'Σκέλος ' + (i + 1))}` : '';
+    const extra = [ok(officialEx) ? 'επίσημη ' + F(officialEx) : '', ok(pbEx) ? `${esc(I.pbShort).toLowerCase()} ${F(pbEx)}` : ''].filter(s0 => s0).join(' · ');
+    // The start of the next leg from the touch (its signal): the entry of the head (its flight, its distance), the breakout, the kicks, the 15.
+    const boT = ok(turn.turnTime) && ok(turn.uw) ? turn.turnTime + turn.uw : NaN;
+    const entry = ok(turn.entT) ? `είσοδος ${F(turn.entT)} s${ok(turn.flight) ? ` (πτήση ${F(turn.flight)})` : ''}${ok(e.entryDist) ? ` · ${F(e.entryDist, 1)}${I.u}` : ''}`
+      : ok(e.entryDist) ? `είσοδος ${F(e.entryDist, 1)}${I.u}` : '';
+    const breakout = ok(boT) || ok(turn.bd) ? `έξοδος ${[ok(boT) ? F(boT) + ' s' : '', ok(turn.bd) ? F(turn.bd, 1) + I.u : ''].filter(s0 => s0).join(' · ')}` : '';
+    const out = [entry, breakout, ok(turn.kicks) ? `${F(turn.kicks, 0)} δελφ.` : '', ok(l.out15) ? `15${I.u} από την επαφή ${F(l.out15)} s` : ''].filter(s0 => s0).join(' · ');
+    return { i, l, t, e, turn, names, extra, out, touch: a.legs[i - 1].cum };
+  }
 
   function pageExchanges(x, I, n, N, withLegs) {
-    const a = x.race, b = x.pb, rl = x.relay;
+    const a = x.race, rl = x.relay;
     const name = i => I.swimmers[i] || (rl && rl.legs[i].name) || '';
     const officialEx = i => rl ? rl.legs[i].officialEx : NaN;
     const exOf = i => ok(a.legs[i].ex) ? a.legs[i].ex : (rl && i > 0 ? rl.exchanges[i - 1].ex : NaN);
@@ -1916,28 +1933,55 @@ var SwimV2 = (function () {
         <td>${i === 0 ? (ok(a.start.block) ? 'αντ. ' + F(a.start.block) : '–') : `<b>${F(exOf(i))}</b>`}</td><td>${F(officialEx(i))}</td></tr>`).join('')}
       <tr class="tot"><td class="l">Ομάδα</td><td></td>${I.relay && x.ev.style === 'im' ? '<td></td>' : ''}<td><b>${T(a.final)}</b></td><td></td>${withLegs ? `<td class="dk"><b>${F(a.avg.dak)}</b></td><td>${F(a.avg.sr, 1)}</td><td>${F(a.avg.sl)}</td>` : ''}<td colspan="2" class="l">πάνω από 0.20: <b>${F(over)} s</b></td></tr>
     </tbody></table></div>`;
-    body += section('Οι αλλαγές', 'Επαφή του κολυμβητή που φτάνει → τα πόδια του επόμενου φεύγουν από τον βατήρα (επιτρέπεται ως −0.03 s). Ζώνη-στόχος 0.10–0.20 s. ' +
-      'Τα στιγμιότυπα είναι τα καρέ του βίντεο στις δύο στιγμές.');
-    a.legs.slice(1).forEach((l, j) => {
-      const i = j + 1, t = exOf(i), e = rl ? rl.exchanges[j] : { touchSnap: '', offSnap: '' };
-      const turn = a.turns.find(z => z.kind === 'exchange' && z.wall === l.from) || {};
-      const pbEx = b.legs && b.legs[i] ? b.legs[i].ex : NaN;
-      const extra = [ok(officialEx(i)) ? 'επίσημη ' + F(officialEx(i)) : '', ok(pbEx) ? `${esc(I.pbShort).toLowerCase()} ${F(pbEx)}` : ''].filter(s0 => s0).join(' · ');
-      const out = [ok(l.out15) ? `15${I.u} από την επαφή ${F(l.out15)} s` : '', ok(turn.bd) ? `έξοδος ${F(turn.bd, 1)}${I.u}` : '', ok(turn.kicks) ? `${F(turn.kicks, 0)} δελφ.` : ''].filter(s0 => s0).join(' · ');
-      const names = name(i - 1) || name(i) ? `${legDot(i - 1)}${esc(family(name(i - 1)) || 'Σκέλος ' + i)} → ${legDot(i)}${esc(family(name(i)) || 'Σκέλος ' + (i + 1))}` : '';
-      body += `<div class="xc"><div><div class="xc-t">Αλλαγή ${i} → ${i + 1} <small>· ${l.from}${I.u}</small></div>
-        ${names ? `<div class="xc-n">${names}</div>` : ''}
+    // (2.32.0) The three exchanges side by side with their numbers; the frames of their two moments on their own pages after this one.
+    const snaps = rl && rl.exchanges.some(e => e.touchSnap || e.offSnap);
+    body += section('Οι αλλαγές', 'Επαφή του κολυμβητή που φτάνει → τα πόδια του επόμενου φεύγουν από τον βατήρα (επιτρέπεται ως −0.03 s). Ζώνη-στόχος 0.10–0.20 s.' +
+      (snaps ? ' Τα καρέ του βίντεο κάθε αλλαγής στη σελίδα της, μετά από αυτή.' : ''));
+    body += `<div class="xc3">${a.legs.slice(1).map((l, j) => {
+      const xc = exchangeOf(x, I, j + 1), t = xc.t;
+      return `<div class="xs"><div class="xc-t">Αλλαγή ${j + 1} → ${j + 2} <small>· ${l.from}${I.u}</small></div>
+        ${xc.names ? `<div class="xc-n">${xc.names}</div>` : ''}
         <div class="xc-v">${ok(t) ? F(t) : '–'}<small> s</small></div>
         ${ok(t) ? `<span class="zone z${exZone(t)}">${exVerdict(t)}</span>` : ''}
-        ${extra ? `<div class="xc-x">${extra}</div>` : ''}${out ? `<div class="xc-x">${out}</div>` : ''}</div>
-        ${snap(e.touchSnap, '#00C8FF', `Επαφή · ${T(a.legs[i - 1].cum)}`)}
-        ${snap(e.offSnap, '#E57B22', `Πόδια φεύγουν · ${ok(t) ? S(t) + ' s' : '–'}`)}</div>`;
-    });
+        ${xc.extra ? `<div class="xc-x">${xc.extra}</div>` : ''}${xc.out ? `<div class="xc-x">${xc.out}</div>` : ''}</div>`;
+    }).join('')}</div>`;
     const exs = a.legs.slice(1).map((l, j) => exOf(j + 1));
     const chart = ch.barChart({ w: W - 26, h: 120, cats: a.legs.slice(1).map((l, j) => `${j + 1} → ${j + 2}`), values: exs.map(v => ok(v) ? Math.max(0, v) : NaN),
       fmt: v => F(v) + ' s', yTitle: 's', colors: exs.map(v => ok(v) ? EX_ZONE_COLORS[exZone(v)] : C.pb) });
     if (chart) body += `<div class="box">${chart}</div>`;
     return page(I, 'Οι αλλαγές της σκυτάλης', body, n, N);
+  }
+
+  /** (2.32.0) The scale of the time of an exchange (as the graphic of the video): its zones from −0.08 to 0.50 s and where it is. */
+  const EX_SCALE = { from: -0.08, to: 0.50, ends: [-0.03, 0.10, 0.20, 0.35], colors: ['#F7C7CA', '#CFDDF6', '#BDEBD6', '#FFE2B5', '#F9D2B2'] };
+  function exScale(t) {
+    const S0 = EX_SCALE, span = S0.to - S0.from, pct = v => Math.max(0, Math.min(100, (v - S0.from) / span * 100));
+    const edges = [S0.from].concat(S0.ends, [S0.to]);
+    const bands = S0.colors.map((c0, k) => `<span style="width:${(pct(edges[k + 1]) - pct(edges[k])).toFixed(2)}%;background:${c0}"></span>`).join('');
+    const mark = ok(t) ? `<b style="left:${pct(t).toFixed(2)}%"></b>` : '';
+    // The limits of the zones with the minus sign, as the graphic of the video writes them (not the start of the scale: the −0.03 is
+    // close to it), the end of the scale at the right.
+    const ticks = edges.slice(1).map((v, k) => k === edges.length - 2 ? `<span style="right:0">${F(v)} s</span>`
+      : `<span style="left:${pct(v).toFixed(2)}%;transform:translateX(-50%)">${v < 0 ? '−' : ''}${F(Math.abs(v))}</span>`).join('');
+    return `<div class="xp-sc"><div class="xp-bands">${bands}</div>${mark}</div><div class="xp-ticks">${ticks}</div>`;
+  }
+
+  /**
+   * (2.32.0) Exchange i (1–3) on its own page (the mockup «μία αλλαγή ανά σελίδα»): its time, its zone on the scale, the official time,
+   * the team's best and the start of the next leg from the touch, then the two frames of the video across the page: the touch (the
+   * signal of the next leg) and the feet off the block ({{SNAP:id}}, put in by Kinovea).
+   */
+  function pageExchange(x, I, i, n, N) {
+    const xc = exchangeOf(x, I, i), l = xc.l, t = xc.t;
+    let body = `<div class="sec"><div class="sec-t">Αλλαγή ${i} → ${i + 1} <span class="sec-u">· ${l.from}${I.u}</span></div><div class="sec-s">Επαφή → πόδια φεύγουν (επιτρέπεται ως −0.03 s) · ζώνη-στόχος 0.10–0.20 s · τα δύο καρέ του βίντεο σε όλο το πλάτος.</div></div>`;
+    body += `<div class="xp"><div>${xc.names ? `<div class="xc-n">${xc.names}</div>` : ''}<div class="xc-v">${ok(t) ? F(t) : '–'}<small> s</small></div>
+        ${ok(t) ? `<span class="zone z${exZone(t)}">${exVerdict(t)}</span>` : ''}</div>
+      <div class="xp-r">${exScale(t)}${xc.extra ? `<div class="xc-x">${xc.extra}</div>` : ''}${xc.out ? `<div class="xc-x">${xc.out}</div>` : ''}</div></div>`;
+    const big = (id, color, caption, note) => `<div class="xp-ph">${id ? `<div class="im"><img src="{{SNAP:${esc(id)}}}" alt=""></div>` : '<div class="im none">χωρίς στιγμιότυπο</div>'}
+      <div class="xc-cap"><i style="background:${color}"></i>${caption}${note ? ` <span>${note}</span>` : ''}</div></div>`;
+    body += big(xc.e.touchSnap, '#00C8FF', `Επαφή · ${T(xc.touch)}`, `(πέρασμα ${l.from}${I.u} · το σήμα του σκέλους ${i + 1})`);
+    body += big(xc.e.offSnap, '#E57B22', `Πόδια φεύγουν · ${ok(t) ? S(t) + ' s' : '–'}`, ok(t) ? (t < 0 ? 'πριν από την επαφή' : 'μετά την επαφή') : '');
+    return page(I, `Αλλαγή ${i} → ${i + 1}`, body, n, N);
   }
 
   /**
@@ -2108,6 +2152,9 @@ var SwimV2 = (function () {
     const legsPage = I.relay && a.legs && a.legs.some(l => ok(l.split)) && (!exPage || I.has.pb || I.has.ref);
     if (legsPage) add('legs', (R, n, N) => pageLegs(x, I, n, N, !exPage));
     if (exPage) add('exchanges', (R, n, N) => pageExchanges(x, I, n, N, !legsPage));
+    // (2.32.0) Each exchange with the frames of its two moments on its own page, the frames across the page (the mockup «μία αλλαγή ανά
+    // σελίδα»: the analyst, «στο pdf τα screenshots να βγαίνουν πολύ μεγαλύτερα»).
+    if (exPage) x.relay.exchanges.forEach((e, j) => { if (e.touchSnap || e.offSnap) add('exchange', (R, n, N) => pageExchange(x, I, j + 1, n, N)); });
     if (x.relay && x.relay.legs.some(l => l.pb && ok(l.pb.start.t15))) add('relayStart', (R, n, N) => pageRelayStart(x, I, n, N));
     if (I.D <= 100 && !I.relay) add('speed', (R, n, N) => pageSpeed(x, I, n, N));
     else add('composition', (R, n, N) => pageComposition(x, I, n, N));
@@ -2243,7 +2290,9 @@ var SwimV2 = (function () {
         kicks: ok(num(mt.kicks)) ? num(mt.kicks) : num(t0.kicks),
         bd: mt.underwaterEstimated ? NaN : num(mt.underwaterDist),
         vUw: num(mt.uwSpeed), vBo15: num(mt.bo15Speed), bo15Slow: mt.bo15Slow === true, lastGap: num(t0.lastStrokeGap), leg: legOf(w + 1),
-        ex: kind === 'exchange' ? turnTime : NaN };
+        ex: kind === 'exchange' ? turnTime : NaN,
+        // (2.32.0, Kinovea 2.46.0) An exchange: the entry of the head of the next swimmer from the touch (the start of his leg) and his flight.
+        entT: kind === 'exchange' ? num(t0.entryTime) : NaN, flight: kind === 'exchange' ? num(t0.flightTime) : NaN };
     });
     const turnAt = {};
     turns.forEach(t => { turnAt[t.wall] = t; });
@@ -2400,7 +2449,7 @@ var SwimV2 = (function () {
     });
     const exchanges = [1, 2, 3].map(n => {
       const e = exIn.find(o => o.n === n) || {};
-      return { n, touchSnap: e.touchSnap || '', offSnap: e.offSnap || '', ex: num(e.ex), official: num(e.official) };
+      return { n, touchSnap: e.touchSnap || '', offSnap: e.offSnap || '', ex: num(e.ex), official: num(e.official), entryDist: num(e.entryDist) };
     });
     return { legs, exchanges };
   }
@@ -3277,15 +3326,24 @@ var SwimV2 = (function () {
   .acb-v { font-size: 12.5px; color: #fff; font-weight: 800; text-align: right; white-space: nowrap; } .acb-v small { font-size: 10.5px; color: #A9BACB; font-weight: 700; }
   .ac-sub { margin: 6px 0 0; } .nw { white-space: nowrap; }
   .rl-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 4px 0 1px; vertical-align: 0; }
-  .xc { display: grid; grid-template-columns: 204px 1fr 1fr; gap: 10px; align-items: start; border: 1px solid #E3E8EE; border-radius: 10px; padding: 8px 10px; margin-bottom: 7px; }
   .xc-t { font-family: 'Inter Display', 'Inter', sans-serif; font-weight: 800; font-size: 14px; color: ${C.ink}; } .xc-t small { font-weight: 600; font-size: 10.5px; color: ${C.dim}; }
   .xc-n { font-size: 10.4px; font-weight: 600; color: ${C.text}; margin: 2px 0 1px; }
   .xc-v { font-family: 'Inter Display', 'Inter', sans-serif; font-size: 36px; font-weight: 800; color: ${C.ink}; line-height: 1.05; } .xc-v small { font-size: 15px; color: ${C.dim}; font-weight: 600; }
   .xc-x { font-size: 9.8px; color: ${C.dim}; margin-top: 3px; line-height: 1.35; }
-  .xc-ph .im { width: 100%; aspect-ratio: 16 / 9; border-radius: 7px; background: #DDE4EC; border: 1px solid #D3DCE6; overflow: hidden; }
-  .xc-ph .im img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .xc-ph .im.none { display: flex; align-items: center; justify-content: center; font-size: 10px; color: ${C.faint}; }
   .xc-cap { font-size: 10px; font-weight: 700; color: ${C.text}; margin-top: 3px; } .xc-cap i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: 0; }
+  .xc-cap span { font-weight: 500; color: ${C.dim}; }
+  .xc3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+  .xs { border: 1px solid #E3E8EE; border-radius: 10px; padding: 8px 10px; min-width: 0; }
+  .sec-t .sec-u { font-size: 12px; font-weight: 600; color: ${C.dim}; }
+  .xp { display: grid; grid-template-columns: 210px 1fr; gap: 16px; align-items: center; border: 1px solid #E3E8EE; border-radius: 10px; padding: 8px 14px; margin-bottom: 9px; }
+  .xp-r { min-width: 0; }
+  .xp-sc { position: relative; height: 24px; } .xp-sc b { position: absolute; top: 1px; width: 3px; height: 22px; margin-left: -1.5px; border-radius: 2px; background: ${C.ink}; }
+  .xp-bands { position: absolute; left: 0; right: 0; top: 8px; height: 8px; border-radius: 4px; overflow: hidden; display: flex; } .xp-bands span { display: block; height: 100%; }
+  .xp-ticks { position: relative; height: 12px; font-size: 9px; color: #8A97A6; margin: -2px 0 2px; } .xp-ticks span { position: absolute; top: 0; white-space: nowrap; }
+  .xp-ph { margin-bottom: 8px; }
+  .xp-ph .im { width: 100%; aspect-ratio: 16 / 9; border-radius: 7px; background: #DDE4EC; border: 1px solid #D3DCE6; overflow: hidden; }
+  .xp-ph .im img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .xp-ph .im.none { display: flex; align-items: center; justify-content: center; font-size: 11px; color: ${C.faint}; }
   .zone { display: inline-block; font-size: 10px; font-weight: 800; padding: 1px 7px; border-radius: 9px; margin-top: 3px; }
   .zone.z0 { background: #FDE0E2; color: #B3261E; } .zone.z1 { background: #E1EAFB; color: #1C55B8; } .zone.z2 { background: #DDF5EA; color: #0E7A4F; }
   .zone.z3 { background: #FFF1DA; color: #8A5300; } .zone.z4 { background: #FCE6D3; color: #A24A07; }
