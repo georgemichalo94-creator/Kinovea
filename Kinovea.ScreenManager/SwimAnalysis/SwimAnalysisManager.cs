@@ -2713,6 +2713,7 @@ namespace Kinovea.ScreenManager
             ReapplyOfficial();
             string check = CheckOnOpen();
             PbCandidates = new List<SwimAnalysisItem>();
+            ForgetDakAnswer();
             Changed(false);
             RefreshPbCandidates();
             if (form != null)
@@ -3753,6 +3754,12 @@ namespace Kinovea.ScreenManager
             else if (heatNote.Length > 0)
                 Status(heatNote, false);
             SendPendingRaces();
+
+            // (2.45.1) The analyses of the event from the Google Sheet as the video opens (2.44.0: only with the window of the analysis, a
+            // change of athlete or event), with the zones of the ΔΑΚ of the dial and of the PDF: a package made right away has its colours.
+            PbCandidates = new List<SwimAnalysisItem>();
+            ForgetDakAnswer();
+            RefreshPbCandidates();
         }
 
         /// <summary>

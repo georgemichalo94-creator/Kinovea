@@ -3291,6 +3291,10 @@ namespace Kinovea.ScreenManager
             { "Η ΘΕΣΗ ΣΤΑ {0} {1}", "THE PLACE AT {0} {1}" },
             { "Δ ΑΠΟ ΤΗΝ ΑΝΑΦΟΡΑ", "Δ FROM THE REFERENCE" },
             { "Δ ΑΝΑΦ.", "Δ REF." },
+            // (2.45.1) A package or a PDF waits for the zones of the ΔΑΚ of the event.
+            { "Περιμένει τις ζώνες του ΔΑΚ από το Google Sheet…", "Waiting for the SPI zones from the Google Sheet…" },
+            { "Οι ζώνες του ΔΑΚ δεν ήρθαν από το Google Sheet: το βίντεο και το PDF χωρίς τα χρώματά τους.", "The SPI zones did not come from the Google Sheet: the video and the PDF without their colours." },
+            { "Οι ζώνες του ΔΑΚ από το Google Sheet…", "The SPI zones from the Google Sheet…" },
         };
     }
 }

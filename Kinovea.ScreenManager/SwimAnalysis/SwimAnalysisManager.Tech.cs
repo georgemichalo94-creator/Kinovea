@@ -1797,15 +1797,25 @@ namespace Kinovea.ScreenManager
         /// </summary>
         public void RefreshPbCandidates()
         {
+            RequestPbCandidates(null);
+        }
+
+        /// <summary>
+        /// (2.45.1) RefreshPbCandidates, and done once its answer is read (with the zones of the ΔΑΚ of the event in it) or did not come:
+        /// on the UI thread, also when the answer is for an analysis no longer shown. False when nothing was asked (a technique analysis,
+        /// no connection, no athlete): done does not run then.
+        /// </summary>
+        private bool RequestPbCandidates(Action done)
+        {
             // (2.22.0) A technique analysis: its own comparisons (previous technique analyses and elite).
             if (Race != null && Race.IsTraining)
             {
                 RefreshTechCandidates();
-                return;
+                return false;
             }
 
             if (Race == null || !Settings.IsConfigured)
-                return;
+                return false;
 
             if (string.IsNullOrWhiteSpace(Race.AthleteId) && string.IsNullOrWhiteSpace(Race.Athlete))
             {
@@ -1813,7 +1823,7 @@ namespace Kinovea.ScreenManager
                 PbMessage = SwimLang.T("Επίλεξε αθλητή για τη σύγκριση με προηγούμενο αγώνα.");
                 if (form != null)
                     form.RefreshPb();
-                return;
+                return false;
             }
 
             JObject query = new JObject();
@@ -1832,55 +1842,156 @@ namespace Kinovea.ScreenManager
             // comparison chosen).
             query["pb"] = Race.ComparePb ?? "auto";
             query["date"] = Race.Date ?? "";
-            string raceId = Race.Id;
+            string raceId = Race.Id, zonesKey = DakZonesKey(Race);
             PbMessage = SwimLang.T("Φόρτωση προηγούμενων αναλύσεων…");
             client.GetAnalyses(Settings.WebAppUrl, Settings.Token, query, result =>
             {
-                if (Race == null || Race.Id != raceId)
-                    return;
-
-                List<SwimAnalysisItem> list = new List<SwimAnalysisItem>();
-                if (result.Ok && result.Raw != null)
+                try
                 {
-                    JArray array = result.Raw["analyses"] as JArray;
-                    if (array != null)
+                    if (Race == null || Race.Id != raceId)
+                        return;
+
+                    List<SwimAnalysisItem> list = new List<SwimAnalysisItem>();
+                    if (result.Ok && result.Raw != null)
                     {
-                        foreach (JToken token in array)
+                        JArray array = result.Raw["analyses"] as JArray;
+                        if (array != null)
                         {
-                            JObject o = token as JObject;
-                            if (o == null)
-                                continue;
-                            list.Add(new SwimAnalysisItem { Id = o.Value<string>("id") ?? "", Label = o.Value<string>("label") ?? "", FinalTime = o.Value<double?>("finalTime"),
-                                Dak = NumberOf(o["dak"]) });
+                            foreach (JToken token in array)
+                            {
+                                JObject o = token as JObject;
+                                if (o == null)
+                                    continue;
+                                list.Add(new SwimAnalysisItem { Id = o.Value<string>("id") ?? "", Label = o.Value<string>("label") ?? "", FinalTime = o.Value<double?>("finalTime"),
+                                    Dak = NumberOf(o["dak"]) });
+                            }
                         }
+
+                        PbMessage = list.Count == 0 ? SwimLang.T("Δεν υπάρχει άλλη ανάλυση του αθλητή σε αυτό το αγώνισμα.") : string.Format(SwimLang.T("{0} προηγούμενες αναλύσεις."), list.Count);
+                        ReadAnalysisReferences(result.Raw);
+                        // (2.45.1) The zones of this analysis and its event came (or the Apps Script has none for it): a package or a PDF
+                        // does not wait for them again.
+                        if (ReadDakZones(result.Raw, list))
+                            dakZonesRead = zonesKey;
+                        if (form != null)
+                            form.RefreshReferences();
+                    }
+                    else
+                    {
+                        PbMessage = IsUnknownAction(result) ? SwimLang.T("Για τη σύγκριση με PB χρειάζεται η νέα έκδοση του Apps Script (2.0.0).") : SwimLang.T("Δεν φορτώθηκαν οι αναλύσεις: ") + result.Error;
                     }
 
-                    PbMessage = list.Count == 0 ? SwimLang.T("Δεν υπάρχει άλλη ανάλυση του αθλητή σε αυτό το αγώνισμα.") : string.Format(SwimLang.T("{0} προηγούμενες αναλύσεις."), list.Count);
-                    ReadAnalysisReferences(result.Raw);
-                    ReadDakZones(result.Raw, list);
+                    PbCandidates = list;
                     if (form != null)
-                        form.RefreshReferences();
+                        form.RefreshPb();
                 }
-                else
+                finally
                 {
-                    PbMessage = IsUnknownAction(result) ? SwimLang.T("Για τη σύγκριση με PB χρειάζεται η νέα έκδοση του Apps Script (2.0.0).") : SwimLang.T("Δεν φορτώθηκαν οι αναλύσεις: ") + result.Error;
+                    if (done != null)
+                        done();
                 }
-
-                PbCandidates = list;
-                if (form != null)
-                    form.RefreshPb();
             });
+            return true;
+        }
+
+        /// <summary>
+        /// (2.45.1) The analysis and its event as the zones of the ΔΑΚ are asked for (the gender, the stroke, the distance and the pool of
+        /// the query): the zones read for another one are not those of this one.
+        /// </summary>
+        private static string DakZonesKey(SwimRace race)
+        {
+            if (race == null)
+                return "";
+            return string.Join("|", new[] { race.Id ?? "", SwimReference.NormalizeGender(race.AthleteGender), race.Style ?? "",
+                race.Distance.ToString(CultureInfo.InvariantCulture), race.Pool.ToString(CultureInfo.InvariantCulture), race.IsYards ? "yd" : "m",
+                race.Relay ? "relay" : "" });
+        }
+
+        /// <summary>(2.45.1) The analysis and event (DakZonesKey) whose zones of the ΔΑΚ were read from the Google Sheet since the program opened.</summary>
+        private string dakZonesRead;
+
+        /// <summary>(2.45.1) A package or a PDF waits for the zones of the ΔΑΚ (one at a time).</summary>
+        private bool dakZonesWaiting;
+
+        /// <summary>(2.45.1) Seconds a package or a PDF waits for the zones of the ΔΑΚ; without an answer by then they go without them.</summary>
+        private const int DakZonesWaitSeconds = 12;
+
+        /// <summary>
+        /// (2.45.1) Before a package or a PDF: the zones of the ΔΑΚ of the event (and the ΔΑΚ of the PB of the dial) from the Google Sheet,
+        /// when they were not read for this analysis and event since the program opened (2.44.0 read them only with the window of the
+        /// analysis, a change of athlete or event: a package made right after opening the video went without the colours, the video and
+        /// the PDF). True: they were asked and then runs once on their answer, or after DakZonesWaitSeconds without one (then without
+        /// them, said on the status line), not when another analysis is shown by then; false: nothing to wait for, the caller goes on.
+        /// </summary>
+        private bool WaitDakZones(Action then)
+        {
+            if (Race == null || Race.IsTraining || !Settings.IsConfigured || then == null)
+                return false;
+
+            // A second package or PDF asked while the first waits: the first goes when the zones come.
+            if (dakZonesWaiting)
+            {
+                Status(SwimLang.T("Περιμένει τις ζώνες του ΔΑΚ από το Google Sheet…"), false);
+                return true;
+            }
+
+            if (dakZonesRead == DakZonesKey(Race))
+                return false;
+
+            string raceId = Race.Id;
+            bool fired = false;
+            System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = DakZonesWaitSeconds * 1000 };
+            Action fire = () =>
+            {
+                if (fired)
+                    return;
+                fired = true;
+                timer.Stop();
+                timer.Dispose();
+                dakZonesWaiting = false;
+                if (Race == null || Race.Id != raceId)
+                    return;
+                if (dakZonesRead != DakZonesKey(Race))
+                    Status(SwimLang.T("Οι ζώνες του ΔΑΚ δεν ήρθαν από το Google Sheet: το βίντεο και το PDF χωρίς τα χρώματά τους."), true);
+                then();
+            };
+            timer.Tick += (s, e) => fire();
+
+            dakZonesWaiting = true;
+            if (!RequestPbCandidates(fire))
+            {
+                fired = true;
+                timer.Dispose();
+                dakZonesWaiting = false;
+                return false;
+            }
+
+            timer.Start();
+            Status(SwimLang.T("Οι ζώνες του ΔΑΚ από το Google Sheet…"), false);
+            return true;
+        }
+
+        /// <summary>(2.45.1) Another analysis shown: the answer of the zones of the previous one (its PB) is not this one's.</summary>
+        private void ForgetDakAnswer()
+        {
+            autoPb = null;
+            dakAnalyses = new List<SwimAnalysisItem>();
         }
 
         /// <summary>
         /// (2.44.0) The zones of the ΔΑΚ of the event and the ΔΑΚ of the PB from the answer of the Google Sheet (Apps Script 2.30.0): kept
         /// with the race (they go back with it, for the PDF) and the dial of the video draws with them. An older Apps Script answers
-        /// without them: what the race has stays. Not a change of the analysis (no save, no upload for it).
+        /// without them: what the race has stays. Not a change of the analysis (no save, no upload for it). (2.45.1) While the package of
+        /// the analysis is made they stay as they are (its video and its PDF with the same): false then, true when the answer was read.
         /// </summary>
-        private void ReadDakZones(JObject raw, List<SwimAnalysisItem> analyses)
+        private bool ReadDakZones(JObject raw, List<SwimAnalysisItem> analyses)
         {
-            if (Race == null || raw == null || (raw["dakZones"] == null && raw["pbAuto"] == null))
-                return;
+            if (Race == null || raw == null)
+                return false;
+            if (raw["dakZones"] == null && raw["pbAuto"] == null)
+                return true;
+            if (packageJob != null && packageJob.RaceId == Race.Id)
+                return false;
 
             SwimDakZones zones = SwimDakZones.FromJson(raw["dakZones"]);
             JObject auto = raw["pbAuto"] as JObject;
@@ -1889,9 +2000,10 @@ namespace Kinovea.ScreenManager
             bool same = SwimDakZones.Same(Race.DakZones, zones);
             Race.DakZones = zones;
             if (!UpdatePbDak() && same)
-                return;
+                return true;
 
             InvalidatePlayer();
+            return true;
         }
 
         /// <summary>(2.44.0) The PB «auto» of the race as the PDF finds it, and the analyses of the athlete with their ΔΑΚ (the last answer).</summary>
