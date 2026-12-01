@@ -505,7 +505,7 @@ namespace Kinovea.ScreenManager
 
                 using (MemoryStream stream = new MemoryStream())
                 {
-                    image.Save(stream, ImageFormat.Png);
+                    image.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
                     return stream.ToArray();
                 }
             }
