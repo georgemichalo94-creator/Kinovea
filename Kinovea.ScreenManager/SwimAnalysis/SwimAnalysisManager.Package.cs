@@ -74,15 +74,6 @@ namespace Kinovea.ScreenManager
         /// </summary>
         public void CreatePackage()
         {
-            CreatePackage(false);
-        }
-
-        /// <summary>
-        /// zonesAsked (2.45.1): the second time, when the zones of the ΔΑΚ of the event came from the Google Sheet (or did not come in
-        /// time): the package made at once, without its ready window again.
-        /// </summary>
-        private void CreatePackage(bool zonesAsked)
-        {
             if (Race == null)
                 return;
 
@@ -95,12 +86,9 @@ namespace Kinovea.ScreenManager
 
             // (2.24.3) A package made before, its video still in its folder: its window opens as it is, nothing made again; «Νέα
             // δημιουργία» there makes it again.
-            if (!zonesAsked)
-            {
-                SwimPackage ready = SwimPackage.Ready(Race, Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ffmpeg.exe"));
-                if (ready != null && !OpenReadyPackage(Race, ready))
-                    return;
-            }
+            SwimPackage ready = SwimPackage.Ready(Race, Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ffmpeg.exe"));
+            if (ready != null && !OpenReadyPackage(Race, ready))
+                return;
 
             if (!HasVideo)
             {
@@ -134,11 +122,6 @@ namespace Kinovea.ScreenManager
                 Status(SwimLang.T("Δεν υπάρχει βίντεο για την αποστολή (η ζώνη εργασίας είναι άδεια)."), true);
                 return;
             }
-
-            // (2.45.1) The zones of the ΔΑΚ of the event first, when they were not read for this analysis yet: its video and its PDF
-            // with the colours of the dial (2.44.0: a package made right after opening the video went without them).
-            if (!zonesAsked && WaitDakZones(() => CreatePackage(true)))
-                return;
 
             SwimRace race = Race;
             SwimPackage package = SwimPackage.For(race, Settings);
@@ -456,17 +439,6 @@ namespace Kinovea.ScreenManager
         {
             if (Race != null && !Race.IsTraining && Settings.IsConfigured && !ChoosePdfParts())
                 return;
-
-            // (2.45.1) The zones of the ΔΑΚ of the event first, when they were not read for this analysis yet: the PDF with the colours
-            // of the dial of the video.
-            if (WaitDakZones(PdfAfterZones))
-                return;
-            PdfAfterZones();
-        }
-
-        /// <summary>(2.45.1) The PDF of the PDF buttons, once the zones of the ΔΑΚ are there (or did not come in time).</summary>
-        private void PdfAfterZones()
-        {
             if (Race != null && packageJob == null)
                 packagePdfPending.Remove(Race.Id);
             SendByUser(true);
