@@ -324,5 +324,45 @@ if ($out) {
   }
 }
 
+# ---- 7. (2.46.0) The bars in the start of leg 2 (no video: the time given): the left bar with the signal of the leg, F with the time of
+# the exchange, E and B with their distances in boxes under them; the list of the events from the touch. Pictures of both.
+if ($out) {
+  try {
+    $inst = [System.Reflection.BindingFlags]'NonPublic,Public,Instance'
+    $tBar = T 'SwimVideoBar'; $tButton = T 'SwimBarButton'
+    $mgr = $tManager.GetProperty('Instance').GetValue($null)
+    $settings = [Activator]::CreateInstance((T 'SwimSettings')); $settings.BarListTab = 0
+    $tManager.GetProperty('Settings').SetValue($mgr, $settings)
+    $tManager.GetProperty('Race').SetValue($mgr, $race); $tManager.GetProperty('Computed').SetValue($mgr, $computed); $tManager.GetProperty('Timing').SetValue($mgr, $timing)
+    $left = [Activator]::CreateInstance($tBar, [object[]]@($mgr, $true))
+    try {
+      $tBar.GetField('PreviewTime', $inst).SetValue($left, [System.Nullable[double]]52.0)
+      $margs = [object[]]@($race, $false, [int]0, $null)
+      $buttons = @($tBar.GetMethod('MarkButtons', $inst).Invoke($left, $margs))
+      $ids = ($buttons | ForEach-Object { [string]$tButton.GetField('Id').GetValue($_) }) -join ','
+      $vals = ($buttons | ForEach-Object { [string]$tButton.GetField('Value').GetValue($_) }) -join '|'
+      $dist = ($buttons | Where-Object { $null -ne $tButton.GetField('Distance').GetValue($_) } | ForEach-Object { $d = $tButton.GetField('Distance').GetValue($_); [string]$d.Distance + ' ' + (F2 $d.DistanceValue) }) -join ', '
+      Check ($margs[3] -eq 'ΣΚΕΛΟΣ 2 · ΕΚΚΙΝΗΣΗ' -and $ids -eq 'leg-signal,block,entry,kick,breakout,stroke,split' -and $dist -eq 'TurnEntry 3.45, TurnBreakout 11.20' -and $vals.StartsWith('49.79 επίσ.|+0.23|1.05|2|4.17')) ('the left bar in the start of leg 2: «' + $margs[3] + '» ' + $ids + ' (' + $vals + '); the distances ' + $dist)
+      $left.Size = New-Object System.Drawing.Size 248, 980
+      $bmp = New-Object System.Drawing.Bitmap 248, 980
+      $left.DrawToBitmap($bmp, (New-Object System.Drawing.Rectangle 0, 0, 248, 980))
+      $bmp.Save([System.IO.Path]::Combine($out, 'bar_left_leg2_start.png'), [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+      Write-Output 'picture: bar_left_leg2_start.png'
+    } finally { $left.Dispose() }
+    $right = [Activator]::CreateInstance($tBar, [object[]]@($mgr, $false))
+    try {
+      $tBar.GetField('PreviewTime', $inst).SetValue($right, [System.Nullable[double]]52.0)
+      $right.Size = New-Object System.Drawing.Size 248, 980
+      $bmp = New-Object System.Drawing.Bitmap 248, 980
+      $right.DrawToBitmap($bmp, (New-Object System.Drawing.Rectangle 0, 0, 248, 980))
+      $bmp.Save([System.IO.Path]::Combine($out, 'bar_events_leg2_start.png'), [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+      Write-Output 'picture: bar_events_leg2_start.png'
+    } finally { $right.Dispose() }
+  } catch {
+    $x = $_.Exception; while ($null -ne $x.InnerException) { $x = $x.InnerException }
+    Check $false ('the bars in the start of leg 2: ' + $x.GetType().Name + ': ' + $x.Message + ' @ ' + (($x.StackTrace -split "`n" | Select-Object -First 3 | ForEach-Object { $_.Trim() }) -join ' < '))
+  }
+}
+
 Write-Output ('rl_ci: ' + $fails + ' failed')
 exit $fails
