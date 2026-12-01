@@ -605,6 +605,65 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>
+        /// (2.45.0) Draws graphics as a panel lying tilted back in front of the eye: drawn flat on a layer, then laid down strip by strip,
+        /// turned back by tilt degrees about the line y = pivotY (it stays where it is) and seen from distance away (units of g), so that
+        /// the rows farther from the line come closer together and narrower towards x = centerX; drop lower and see-through by alpha (the
+        /// panel rising at the ignition). place: where the graphics are, in the units of g.
+        /// </summary>
+        public static void LayerTilted(Graphics g, RectangleF place, float alpha, float centerX, float pivotY, double tilt, double distance, float drop,
+            Action<Graphics> draw)
+        {
+            if (alpha <= 0.01f || place.Width <= 0 || place.Height <= 0)
+                return;
+
+            if (Math.Abs(tilt) < 0.01 && Math.Abs(drop) < 0.01)
+            {
+                Layer(g, place, alpha, draw);
+                return;
+            }
+
+            Offscreen(g, place, draw, (device, image, transform) =>
+            {
+                // The line, the centre and the scale in pixels of the device.
+                PointF[] p = { new PointF(centerX, pivotY), new PointF(centerX + 100f, pivotY), new PointF(centerX, pivotY + drop) };
+                transform.TransformPoints(p);
+                float scale = Math.Abs(p[1].X - p[0].X) / 100f;
+                if (scale <= 0)
+                    scale = 1f;
+                double eye = Math.Max(1.0, distance * scale), a = tilt * Math.PI / 180, cos = Math.Cos(a), sin = Math.Sin(a);
+                double px = p[0].X, py = p[0].Y, down = p[2].Y - p[0].Y;
+                Func<double, double> near = h => eye / Math.Max(1.0, eye + h * sin);
+                Func<double, double> rowY = h => py - h * cos * near(h) + down;
+                using (System.Drawing.Imaging.ImageAttributes attributes = new System.Drawing.Imaging.ImageAttributes())
+                {
+                    if (alpha < 0.999f)
+                        attributes.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix { Matrix33 = alpha });
+                    // Each strip samples only its own rows (no seams between the strips).
+                    attributes.SetWrapMode(WrapMode.TileFlipXY);
+                    g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    const int strip = 2;
+                    for (int y0 = 0; y0 < device.Height; y0 += strip)
+                    {
+                        int rows = Math.Min(strip, device.Height - y0);
+                        // Heights above the line of the top and the bottom of the strip (rows under the line come nearer).
+                        double hTop = py - (device.Y + y0), hBottom = hTop - rows;
+                        double top = rowY(hTop), bottom = rowY(hBottom);
+                        if (bottom - top < 0.02)
+                            continue;
+                        double k = near((hTop + hBottom) / 2);
+                        float left = (float)(px + (device.X - px) * k), width = (float)(device.Width * k);
+                        PointF[] destination =
+                        {
+                            new PointF(left, (float)top), new PointF(left + width, (float)top), new PointF(left, (float)(bottom + 0.35))
+                        };
+                        g.DrawImage(image, destination, new RectangleF(0, y0, device.Width, rows), GraphicsUnit.Pixel, attributes);
+                    }
+                }
+            });
+        }
+
+        /// <summary>
         /// Draws graphics with a soft see-through hole where the swimmer is (2.9.1, the big panels of the HUD): about a fifth over him,
         /// more and more away from him, as they are from 'reach' away (units of g). The rest of the panel stays as it is. Empty hole,
         /// or far from the place: drawn as they are.

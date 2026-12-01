@@ -182,11 +182,19 @@ namespace Kinovea.ScreenManager
             DrawBadges(g, s, layout, ig);
             if (!summary)
             {
-                Part(g, new RectangleF(0, 0, layout.W, layout.H), ig.Fade(1.3), 0, layer =>
+                // (2.45.0) With the band at the top, the board of the final and the Δ as one band at the bottom; else the two boards.
+                if (layout.Band)
                 {
-                    RectangleF board = DrawFinalsBoard(layer, s, layout);
-                    DrawDeltaCard(layer, s, layout, board);
-                });
+                    DrawDock(g, s, layout, ig);
+                }
+                else
+                {
+                    Part(g, new RectangleF(0, 0, layout.W, layout.H), ig.Fade(1.3), 0, layer =>
+                    {
+                        RectangleF board = DrawFinalsBoard(layer, s, layout);
+                        DrawDeltaCard(layer, s, layout, board);
+                    });
+                }
             }
 
             if (summary)

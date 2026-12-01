@@ -415,6 +415,60 @@ public static class ReelPreview
 
             File.WriteAllText(Path.Combine(folder, "dial.txt"), dialText.ToString(), Encoding.UTF8);
 
+            // (2.45.0) The band at the bottom (the board of the final and the Δ as one band, the mockup «Κάτω πλαίσια» Α): the ignition (the
+            // band rising, the tiles turning up), before the first checkpoint, the change at the 95 m (the athlete from 7th to 4th: the tiles
+            // slide across the pod, their numbers turn over), the finish as an export of 1280. Its numbers are those of the board of each
+            // checkpoint and the Δ of the race.
+            foreach (double intro in new double[] { 1.10, 1.35, 1.60, 1.90 })
+                frames.Add(new Frame { Name = string.Format(ci, "dock-ign-{0:0.00}", intro), Race = back, Time = intro - 2.0, Intro = intro, Width = 960, Height = 540, Final = final });
+            frames.Add(new Frame { Name = "dock-03.0-before", Race = back, Time = 3.0, Width = 960, Height = 540, Final = final });
+            SwimRow r95 = computed[back].Rows.First(r => r.D == 95);
+            foreach (double dt in new double[] { 0.12, 0.30, 0.55, 1.20 })
+                frames.Add(new Frame { Name = string.Format(ci, "dock-95+{0:0.00}", dt), Race = back, Time = r95.T.Value + dt, Width = 960, Height = 540, Final = final });
+            frames.Add(new Frame { Name = "dock-54.0-finish-1280", Race = back, Time = 54.0, Width = 1280, Height = 720, ExportWidth = 1280, Final = final });
+            SwimRace noFinal = Backstroke100();
+            noFinal.Reference = back.Reference;
+            computed[noFinal] = SwimCalculator.Compute(noFinal, timing, 0.5);
+            reels[noFinal] = SwimReel.Build(noFinal, computed[noFinal]);
+            frames.Add(new Frame { Name = "dock-31.0-delta-only", Race = noFinal, Time = 31.0, Width = 960, Height = 540 });
+
+            StringBuilder dockText = new StringBuilder();
+            for (double t = -1.0; t <= 56.0 + 1e-9; t += 1.0)
+            {
+                SwimReelScene probe = new SwimReelScene { Race = back, Computed = computed[back], Reel = reels[back], Timing = timing, Time = t, Timestamp = Ts(t),
+                    Final = final, BoardName = "ΔΟΚΙΜΑΣΤΙΚΟΣ", Delta = true };
+                dockText.AppendLine(string.Format(ci, "{0,5:0.0} s  {1}", t, SwimReelPainter.DockText(probe)));
+            }
+
+            // One second after each checkpoint of the final: the place, each swimmer from the athlete and the Δ, as the board and the race.
+            foreach (SwimRow row in computed[back].Rows.Where(r => r.T.HasValue && final.Swimmers.Any(sw => sw.TimeAt(r.D).HasValue)))
+            {
+                double at = row.T.Value + 1.0;
+                SwimReelScene probe = new SwimReelScene { Race = back, Computed = computed[back], Reel = reels[back], Timing = timing, Time = at, Timestamp = Ts(at),
+                    Final = final, BoardName = "ΔΟΚΙΜΑΣΤΙΚΟΣ", Delta = true };
+                string text = SwimReelPainter.DockText(probe);
+                List<SwimFinalsBoardRow> board = SwimFinalsCompare.Board(final, row.D, row.T.Value, "ΔΟΚΙΜΑΣΤΙΚΟΣ");
+                SwimFinalsBoardRow me = board.First(b => b.IsAthlete);
+                List<string> missing = new List<string>();
+                if (!text.StartsWith(string.Format(ci, "{0} M · {1} · ", row.D, SwimLang.Ordinal(me.Place)), StringComparison.Ordinal))
+                    missing.Add("the place " + SwimLang.Ordinal(me.Place));
+                foreach (SwimFinalsBoardRow b in board.Where(x => !x.IsAthlete))
+                {
+                    string family = b.Name.Contains(". ") ? b.Name.Substring(b.Name.IndexOf(". ", StringComparison.Ordinal) + 2) : b.Name;
+                    string want = b.Place.ToString(ci) + ":" + family + ":" + SwimReference.FormatDelta(b.Time - me.Time);
+                    if (!text.Contains(want))
+                        missing.Add(want);
+                }
+
+                if (row.Delta.HasValue && !text.EndsWith("Δ " + SwimReference.FormatDelta(row.Delta.Value) + " s", StringComparison.Ordinal))
+                    missing.Add("Δ " + SwimReference.FormatDelta(row.Delta.Value));
+                dockText.AppendLine(string.Format(ci, "{0} M +1 s: {1} · {2}", row.D, text, missing.Count == 0 ? "ok" : "MISSING " + string.Join(", ", missing.ToArray())));
+                if (missing.Count > 0)
+                    errors.AppendLine(string.Format(ci, "dock: at {0} m the band does not show {1} ({2})", row.D, string.Join(", ", missing.ToArray()), text));
+            }
+
+            File.WriteAllText(Path.Combine(folder, "dock.txt"), dockText.ToString(), Encoding.UTF8);
+
             // (2.9.4) The speed of the curve through the checkpoints around the first wall of the backstroke: one curve per length.
             StringBuilder speed = new StringBuilder();
             for (double t = 21.0; t <= 34.0 + 1e-9; t += 0.25)

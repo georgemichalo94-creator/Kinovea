@@ -3284,6 +3284,13 @@ namespace Kinovea.ScreenManager
             { "ΠΡΙΝ ΑΠΟ ΤΟ ΣΗΜΑ", "BEFORE THE SIGNAL" },
             { "ΧΩΡΙΣ ΧΕΡΙΕΣ", "NO STROKES" },
             { "ΑΠΟ ΤΑ {0} {1}", "FROM {0} {1}" },
+            // (2.45.0) The band at the bottom of the technical view: the place in the final and the Δ with the reference.
+            { " ΑΠΟ ΤΟΝ 2Ο", " FROM 2ND" },
+            { "ΤΕΛΙΚΟΣ · ", "FINAL · " },
+            { "ΔΙΑΦΟΡΑ ΑΠΟ ΤΟΝ ΑΘΛΗΤΗ · − ΜΠΡΟΣΤΑ · + ΠΙΣΩ", "GAP TO THE ATHLETE · − AHEAD · + BEHIND" },
+            { "Η ΘΕΣΗ ΣΤΑ {0} {1}", "THE PLACE AT {0} {1}" },
+            { "Δ ΑΠΟ ΤΗΝ ΑΝΑΦΟΡΑ", "Δ FROM THE REFERENCE" },
+            { "Δ ΑΝΑΦ.", "Δ REF." },
         };
     }
 }
