@@ -518,6 +518,28 @@ public static class ReelPreview
             reels[relayPlain] = SwimReel.Build(relayPlain, computed[relayPlain]);
             frames.Add(new Frame { Name = "relay-150.0-nozones", Race = relayPlain, Time = 150.0, Width = 960, Height = 540 });
             CheckRelay(folder, relay, computed[relay], reels[relay], timing, errors);
+
+            // (2.48.1) The heads of the swimmers in the water after the exchanges (entries) are not the entry of the start: the first
+            // leg in backstroke has none. No ENTRY card at an exchange, and the time under water of the start never below zero (it
+            // was "−50.58 s under water", the breakout of the start minus the entry of the second swimmer).
+            SwimRace relayIn = MedleyRelay400();
+            foreach (SwimExchange x in exchanges.Where(e => e.FeetOff.HasValue))
+                Add(relayIn, SwimMarkType.Entry, x.FeetOff.Value + 0.86, 0);
+            SwimComputed cIn = SwimCalculator.Compute(relayIn, timing, 0.5);
+            SwimReel rIn = SwimReel.Build(relayIn, cIn);
+            if (rIn.Entry.HasValue)
+                errors.AppendLine(string.Format(ci, "relay entries: the entry of the start at {0:0.00} s (the head after an exchange)", rIn.Entry.Value));
+            foreach (SwimReelBadge badge in rIn.Badges)
+            {
+                if (badge.Title == SwimLang.T("ΕΙΣΟΔΟΣ"))
+                    errors.AppendLine(string.Format(ci, "relay entries: an ENTRY card at {0:0.00} s ({1})", badge.Time, badge.Value));
+                string detail = (badge.Detail ?? "").Trim();
+                if (detail.StartsWith("-") || detail.StartsWith("\u2212"))
+                    errors.AppendLine(string.Format(ci, "relay entries: {0} at {1:0.00} s: {2}", badge.Title, badge.Time, detail));
+            }
+
+            if (!rIn.FirstBreakout.HasValue || Math.Abs(rIn.FirstBreakout.Value - 5.40) > 0.02)
+                errors.AppendLine("relay entries: the breakout of the start " + F(rIn.FirstBreakout) + " (want 5.40)");
         }
         catch (Exception e)
         {

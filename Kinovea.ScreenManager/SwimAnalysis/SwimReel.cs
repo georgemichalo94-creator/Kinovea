@@ -302,8 +302,14 @@ namespace Kinovea.ScreenManager
                     reel.Walls.Add(double.NaN);
             }
 
-            reel.Entry = computed.Entries.Count > 0 ? (double?)computed.Entries[0] : null;
+            // (2.48.1) The entry of the start: an entry before the first breakout (before the first wall without one). In a relay whose
+            // first swimmer starts in the water (backstroke) the first entry is the head of the second swimmer after the exchange: the
+            // breakout of the start showed "−50.58 s under water" (in the video and in its summary card) and an ENTRY card came at the
+            // exchange, with the time of the race.
             reel.FirstBreakout = computed.Breakouts.Count > 0 ? (double?)computed.Breakouts[0] : null;
+            double firstWall = reel.Walls.Where(w => !double.IsNaN(w)).DefaultIfEmpty(double.PositiveInfinity).First();
+            double entryBefore = reel.FirstBreakout ?? firstWall;
+            reel.Entry = computed.Entries.Where(e => e < entryBefore).Select(e => (double?)e).FirstOrDefault();
 
             reel.BuildLaps(race, computed);
             reel.BuildBreakouts(race, computed);
