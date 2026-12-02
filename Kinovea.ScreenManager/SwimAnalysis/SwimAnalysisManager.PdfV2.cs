@@ -31,6 +31,9 @@ namespace Kinovea.ScreenManager
         /// <summary>The Apps Script that makes the pages of the 2nd version.</summary>
         private static readonly Version v2Backend = new Version(2, 22, 0);
 
+        /// <summary>(2.48.0) The Apps Script whose pages, slides and posts are also in English (before it: the PDF of the sheet in English).</summary>
+        private static readonly Version v2EnglishBackend = new Version(2, 34, 0);
+
         /// <summary>The races whose pages are being printed.</summary>
         private readonly HashSet<string> v2Printing = new HashSet<string>();
 
@@ -66,15 +69,15 @@ namespace Kinovea.ScreenManager
 
         private bool WantsV2(SwimRace race)
         {
-            return race != null && !race.IsTraining && Settings != null && Settings.PdfV2 && !v2Off && !SwimLang.English &&
-                SwimPdfPrinter.BrowserPath != null;
+            // (2.48.0) In English too (the Apps Script 2.34.0 writes the pages, the slides and the posts in English; an older one answers
+            // with the PDF of the sheet, as before).
+            return race != null && !race.IsTraining && Settings != null && Settings.PdfV2 && !v2Off && SwimPdfPrinter.BrowserPath != null;
         }
 
         /// <summary>The PDF button: without a browser to print the pages, the PDF of the sheet as before (said once).</summary>
         private void V2BrowserNote()
         {
-            if (v2BrowserWarned || Settings == null || !Settings.PdfV2 || Race == null || Race.IsTraining || SwimLang.English ||
-                SwimPdfPrinter.BrowserPath != null)
+            if (v2BrowserWarned || Settings == null || !Settings.PdfV2 || Race == null || Race.IsTraining || SwimPdfPrinter.BrowserPath != null)
                 return;
 
             v2BrowserWarned = true;
@@ -122,12 +125,12 @@ namespace Kinovea.ScreenManager
             Version backend;
             string version = raw.Value<string>("version");
             if (!v2BackendWarned && !string.IsNullOrEmpty(result.PdfUrl) && WantsV2(race) && !string.IsNullOrEmpty(version) &&
-                Version.TryParse(version, out backend) && backend < v2Backend)
+                Version.TryParse(version, out backend) && (backend < v2Backend || (SwimLang.English && backend < v2EnglishBackend)))
             {
                 v2BackendWarned = true;
                 Status(string.Format(CultureInfo.InvariantCulture,
                     SwimLang.T("Το PDF το έφτιαξε το Apps Script {0} από το φύλλο: για τη νέα αναφορά βάλε την έκδοση {1} με το αρχείο SwimReportV2 (δες τον οδηγό, «Ενημέρωση του script»)."),
-                    version, v2Backend.ToString(3)), true);
+                    version, (backend < v2Backend ? v2Backend : v2EnglishBackend).ToString(3)), true);
             }
         }
 

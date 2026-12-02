@@ -153,11 +153,74 @@ namespace Kinovea.ScreenManager
         /// </summary>
         public const double FinishBoardSeconds = 5.0;
 
+        /// <summary>
+        /// (2.48.0) The smallest scale of the band (a landscape image of 640 × 360): a smaller image (the video in half a screen, a screen at
+        /// 125 %, the video of a package made from it, which keeps the proportions of the screen) is drawn at this size and scaled down, so
+        /// that the graphics are the same at every size. Until 2.47.0 it had the layout of the narrow images (the header and the chart,
+        /// without the dial of the ΔΑΚ and the band at the bottom).
+        /// </summary>
+        private const float BandMinK = 0.5f;
+
+        /// <summary>
+        /// (2.48.0) The scale of a landscape image smaller than the smallest of the band (BandMinK), 1 when it is drawn at its own size
+        /// (bigger images, portrait images).
+        /// </summary>
+        public static float Shrink(Size size)
+        {
+            if (size.Width <= 0 || size.Height <= 0 || size.Width < 1.2f * size.Height)
+                return 1f;
+
+            float k = Math.Min(size.Width / 1280f, size.Height / 720f);
+            return k < BandMinK ? k / BandMinK : 1f;
+        }
+
+        /// <summary>
+        /// (2.48.0) paint at the size of the image, or (a small landscape image) at the smallest size of the band and scaled down to it:
+        /// the athlete label follows, its points in the units of the bigger drawing.
+        /// </summary>
+        private static void Scaled(Graphics g, Size size, SwimReelScene s, Action<Graphics, Size, SwimReelScene> paint)
+        {
+            float shrink = Shrink(size);
+            if (shrink >= 1f)
+            {
+                paint(g, size, s);
+                return;
+            }
+
+            Size big = new Size((int)Math.Round(size.Width / shrink), (int)Math.Round(size.Height / shrink));
+            Func<PointF, PointF> from = s.FromImage;
+            GraphicsState state = g.Save();
+            try
+            {
+                g.ScaleTransform(shrink, shrink);
+                if (from != null)
+                {
+                    s.FromImage = p =>
+                    {
+                        PointF q = from(p);
+                        return new PointF(q.X / shrink, q.Y / shrink);
+                    };
+                }
+
+                paint(g, big, s);
+            }
+            finally
+            {
+                s.FromImage = from;
+                g.Restore(state);
+            }
+        }
+
         public static void Paint(Graphics g, Size size, SwimReelScene s)
         {
             if (s == null || s.Race == null || s.Computed == null || !CanPaint(size, s.Reel))
                 return;
 
+            Scaled(g, size, s, PaintAt);
+        }
+
+        private static void PaintAt(Graphics g, Size size, SwimReelScene s)
+        {
             // (2.9.4) The boards stay whole over the swimmer (the analyst's choice: they go with the boxes «Στο βίντεο» or V; the HUD
             // keeps the swimmer in front): Layout.Swimmer stays empty, so nothing fades.
             Layout layout = new Layout(size, LongEvent(s.Race));
@@ -211,7 +274,7 @@ namespace Kinovea.ScreenManager
                 return;
 
             if (s.Time >= SummaryStart(s))
-                DrawSummary(g, s, new Layout(size, LongEvent(s.Race)), false);
+                Scaled(g, size, s, (gs, big, sc) => DrawSummary(gs, sc, new Layout(big, LongEvent(sc.Race)), false));
         }
 
         /// <summary>After the touch the board of the final comes first (when there is one), then the summary card.</summary>

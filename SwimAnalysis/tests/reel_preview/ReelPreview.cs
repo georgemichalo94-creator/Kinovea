@@ -362,6 +362,13 @@ public static class ReelPreview
             frames.Add(new Frame { Name = "bk-26.5-small", Race = back, Time = 26.5, Width = 640, Height = 360, Final = final });
             frames.Add(new Frame { Name = "bk-03.0-underwater", Race = back, Time = 3.0, Width = 960, Height = 540, Final = final });
             frames.Add(new Frame { Name = "bk-28.0-underwater", Race = back, Time = 28.0, Width = 960, Height = 540, Final = final });
+
+            // (2.48.0) The band at every size: the video in half a screen at 125 % (480 × 270), the video of a package made from it (an
+            // export of 1280 with the proportions of a screen of 480) and an export of 1280 made from a big screen: the same graphics.
+            frames.Add(new Frame { Name = "bk-31.6-half-480", Race = back, Time = 31.6, Width = 480, Height = 270, Final = final });
+            frames.Add(new Frame { Name = "bk-31.6-pack-480", Race = back, Time = 31.6, Width = 1280, Height = 720, ExportWidth = 480, Final = final });
+            frames.Add(new Frame { Name = "bk-31.6-pack-1280", Race = back, Time = 31.6, Width = 1280, Height = 720, ExportWidth = 1280, Final = final });
+            CheckSizes(folder, back, final, computed[back], reels[back], timing, errors);
             RenderReport(folder, names, back, computed[back], final, timing);
 
             // (2.44.0) The dial of the ΔΑΚ in the band: fictional zones around the race and a PB, the ignition at the start of the video
@@ -629,6 +636,75 @@ public static class ReelPreview
             using (Bitmap image = (Bitmap)preview.Invoke(null, new object[] { i }))
                 SaveJpeg(image, Path.Combine(folder, variants[i] + ".jpg"), 85);
             names.Add(variants[i]);
+        }
+    }
+
+    /// <summary>
+    /// (2.48.0) The graphics of the technical view the same at every size: a package made from half a screen (an export of 1280 with
+    /// the proportions of a screen of 480) and one made from a big screen differ only in the rounding of their drawing, and the video in
+    /// half a screen is the export of 1280 made smaller (until 2.47.0 a small screen had the layout of the narrow images, without the dial
+    /// and the band at the bottom). The mean difference of their pixels (0–255) in band-sizes.txt.
+    /// </summary>
+    private static void CheckSizes(string folder, SwimRace back, SwimFinal final, SwimComputed computed, SwimReel reel, SwimTiming timing, StringBuilder errors)
+    {
+        StringBuilder text = new StringBuilder();
+        foreach (Size size in new Size[] { new Size(384, 216), new Size(480, 270), new Size(560, 315), new Size(640, 360), new Size(960, 540), new Size(405, 720) })
+            text.AppendLine(string.Format(ci, "{0} × {1}: drawn at {2:0.000} of its size", size.Width, size.Height, SwimReelPainter.Shrink(size)));
+
+        foreach (double t in new double[] { 2.0, 31.6, 54.0 })
+        {
+            Frame small = new Frame { Race = back, Time = t, Width = 1280, Height = 720, ExportWidth = 480, Final = final };
+            Frame big = new Frame { Race = back, Time = t, Width = 1280, Height = 720, ExportWidth = 1280, Final = final };
+            Frame half = new Frame { Race = back, Time = t, Width = 480, Height = 270, Final = final };
+            using (Bitmap a = Draw(small, computed, reel, timing))
+            using (Bitmap b = Draw(big, computed, reel, timing))
+            using (Bitmap h = Draw(half, computed, reel, timing))
+            using (Bitmap bh = new Bitmap(480, 270, PixelFormat.Format24bppRgb))
+            {
+                using (Graphics g = Graphics.FromImage(bh))
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.DrawImage(b, new Rectangle(0, 0, 480, 270));
+                }
+
+                double pack = MeanDifference(a, b), screen = MeanDifference(h, bh);
+                bool same = pack <= 6.0 && screen <= 9.0;
+                text.AppendLine(string.Format(ci, "{0:0.0} s: package of a screen of 480 vs of 1280 {1:0.00} · half a screen vs the export of 1280 made smaller {2:0.00} · {3}",
+                    t, pack, screen, same ? "the same" : "DIFFERENT"));
+                if (!same)
+                    errors.AppendLine(string.Format(ci, "sizes: at {0:0.0} s the graphics of a small screen are not those of a big one ({1:0.00}, {2:0.00})", t, pack, screen));
+            }
+        }
+
+        File.WriteAllText(Path.Combine(folder, "band-sizes.txt"), text.ToString(), Encoding.UTF8);
+    }
+
+    /// <summary>The mean difference of the pixels of two images of the same size (0–255, the three colours).</summary>
+    private static double MeanDifference(Bitmap a, Bitmap b)
+    {
+        Rectangle r = new Rectangle(0, 0, a.Width, a.Height);
+        BitmapData da = a.LockBits(r, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+        BitmapData db = b.LockBits(r, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+        try
+        {
+            byte[] pa = new byte[da.Stride * a.Height], pb = new byte[db.Stride * b.Height];
+            System.Runtime.InteropServices.Marshal.Copy(da.Scan0, pa, 0, pa.Length);
+            System.Runtime.InteropServices.Marshal.Copy(db.Scan0, pb, 0, pb.Length);
+            double total = 0;
+            for (int y = 0; y < a.Height; y++)
+            {
+                int ia = y * da.Stride, ib = y * db.Stride;
+                for (int x = 0; x < 3 * a.Width; x++)
+                    total += Math.Abs(pa[ia + x] - pb[ib + x]);
+            }
+
+            return total / (3.0 * a.Width * a.Height);
+        }
+        finally
+        {
+            a.UnlockBits(da);
+            b.UnlockBits(db);
         }
     }
 
