@@ -11,6 +11,10 @@ on:
         description: 'Preview images of the technical view (reel) with fictional races, as notice annotations'
         type: boolean
         default: false
+      demo:
+        description: 'With reel_preview: the clips of the demo for the coaches (three fictional races) and the payloads of their reports, in the zip'
+        type: boolean
+        default: false
       analyze:
         description: 'Only read the C# of the swim module with the static analyzers (no build of the program, no release)'
         type: boolean
@@ -860,6 +864,9 @@ jobs:
     - name: Draw the images
       continue-on-error: true
       shell: powershell
+      env:
+        # (2.47.0) The clips of the demo only in the first part (the zip of the release).
+        SWIM_DEMO: ${{ inputs.demo && matrix.part == 0 && '1' || '0' }}
       run: |
         Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
         .\SwimAnalysis\tests\reel_preview\reel_preview.ps1 -Mode render -Bin portable -Out reel-preview

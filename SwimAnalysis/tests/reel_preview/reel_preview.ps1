@@ -37,7 +37,8 @@ if ($Mode -eq 'render') {
             if (Test-Path (Join-Path $binFull $name)) { $refs += (Join-Path $binFull $name) }
         }
         $refs += @('System.Drawing', 'System.Core', 'System.Windows.Forms')
-        Add-Type -Path (Join-Path $here 'ReelPreview.cs') -ReferencedAssemblies $refs -OutputAssembly $dll -OutputType Library
+        # (2.47.0) With the demo for the coaches (ReelDemo.cs: its clips only when SWIM_DEMO is 1).
+        Add-Type -Path @((Join-Path $here 'ReelPreview.cs'), (Join-Path $here 'ReelDemo.cs')) -ReferencedAssemblies $refs -OutputAssembly $dll -OutputType Library
         $asm = [System.Reflection.Assembly]::LoadFrom($dll)
         # The charts of the PDF report first (they do not need the races).
         try {
@@ -107,6 +108,21 @@ if ($Mode -eq 'render') {
         }
         $result = $asm.GetType('ReelPreview').GetMethod('Render').Invoke($null, [object[]]@($outFull))
         Write-Output $result
+        # (2.47.0) The demo for the coaches: the clips of three fictional races by the ffmpeg of the build, the payloads of their reports.
+        if ($env:SWIM_DEMO -eq '1') {
+            try {
+                $ff = Get-ChildItem -Path $binFull -Recurse -Filter 'ffmpeg.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+                if (-not $ff) { throw 'no ffmpeg.exe in the build' }
+                $demo = $asm.GetType('ReelDemo').GetMethod('Render').Invoke($null, [object[]]@([string](Join-Path $outFull 'demo'), [string]$ff.FullName))
+                Write-Output $demo
+            }
+            catch {
+                $text = $_.Exception.ToString()
+                if ($_.Exception.InnerException) { $text = $_.Exception.InnerException.ToString() + "`n" + $text }
+                [System.IO.File]::AppendAllText((Join-Path $outFull 'errors.txt'), "demo: " + $text + "`n", [System.Text.Encoding]::UTF8)
+                Write-Output $text
+            }
+        }
         # The same images in English, in the folder en (in the zip only).
         try {
             $sample = [string](Join-Path $here 'charts_sample.json')
