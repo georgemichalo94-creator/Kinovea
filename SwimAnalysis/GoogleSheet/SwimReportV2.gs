@@ -1356,7 +1356,9 @@ var SwimV2 = (function () {
     const key = _l`<span class="kk"><span class="k a"></span>αγώνας${I.has.pb ? ` <span class="k p"></span>${esc(I.pbShort)}` : ''}${I.has.ref ? _t(' <span class="k r"></span>αναφορά') : ''}</span>`;
     const against0 = [I.has.pb ? (I.relay ? _t('το ρεκόρ της ομάδας') : _t('το ατομικό ρεκόρ (ΑΡ)')) : '', I.has.ref ? _t('την αναφορά') : ''].filter(t => t).join(_t(' και '));
     const pod = podOf(x, I), pods = pod ? null : podsOf(x, I);
-    const body = band(x, I, pod) + heroCards(x, I, R, pod, pods) + section(_t('Οι δείκτες του αγώνα'), key + (against0 ? _t(' Κάθε δείκτης δίπλα στο ') + against0 + _t('· μπλε: καλύτερα, πορτοκαλί: χειρότερα.') : _t(' Οι δείκτες του αγώνα.'))) +
+    // (2.35.0) «δίπλα στο ατομικό ρεκόρ (ΑΡ) και στην αναφορά» (ήταν «δίπλα στο το ατομικό ρεκόρ (ΑΡ) και την αναφορά»).
+    const beside0 = inEnglish() ? against0 : against0.replace(/(^| και )το /g, '$1στο ').replace(/(^| και )την /g, '$1στην ');
+    const body = band(x, I, pod) + heroCards(x, I, R, pod, pods) + section(_t('Οι δείκτες του αγώνα'), key + (against0 ? _t(' Κάθε δείκτης δίπλα ') + beside0 + _t('· μπλε: καλύτερα, πορτοκαλί: χειρότερα.') : _t(' Οι δείκτες του αγώνα.'))) +
       `<div class="box">${scorecard(x, I)}${compareNote(I)}</div>` + strip + section(_t('Τα 3 βασικά μηνύματα'), '') +
       `<div class="msgs">${msgs.map((m, i) => `<div class="msg"><span class="num">${i + 1}</span><div>${m}</div></div>`).join('')}</div>`;
     return page(I, '', body, n, N, true);
@@ -4148,7 +4150,7 @@ var SwimV2 = (function () {
     "το ρεκόρ της ομάδας": "the team record",
     "το ατομικό ρεκόρ (ΑΡ)": "the personal best (PB)",
     "Οι δείκτες του αγώνα": "The indicators of the race",
-    " Κάθε δείκτης δίπλα στο ": " Each indicator beside ",
+    " Κάθε δείκτης δίπλα ": " Each indicator beside ",
     "· μπλε: καλύτερα, πορτοκαλί: χειρότερα.": " · blue: better, orange: worse.",
     " Οι δείκτες του αγώνα.": " The indicators of the race.",
     "Τα 3 βασικά μηνύματα": "The 3 key messages",
