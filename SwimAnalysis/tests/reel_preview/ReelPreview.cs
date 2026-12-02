@@ -250,9 +250,9 @@ public static class ReelPreview
             frames.Add(new Frame { Name = name, Race = race, Time = t, Width = w, Height = h, ExportWidth = export });
         add("fly-06.4", fly, 6.4, 960, 540, 0);
         add("fly-14.2", fly, 14.2, 960, 540, 0);
-        add("fly-summary", fly, 28.6, 960, 540, 0);
+        add("fly-end", fly, 28.6, 960, 540, 0);
         add("free-15.0", free, 15.0, 960, 540, 0);
-        add("free-summary", free, 51.0, 960, 540, 0);
+        add("free-end", free, 51.0, 960, 540, 0);
         add("fly-14.2-export", fly, 14.2, 960, 540, 1280);
         add("fly-14.2-small", fly, 14.2, 640, 360, 0);
         add("fly-14.2-portrait", fly, 14.2, 405, 720, 0);
@@ -357,7 +357,7 @@ public static class ReelPreview
             frames.Add(new Frame { Name = "bk-31.6-boards", Race = back, Time = 31.6, Width = 960, Height = 540, Final = final });
             frames.Add(new Frame { Name = "bk-26.5-final-export", Race = back, Time = 26.5, Width = 960, Height = 540, ExportWidth = 1280, Final = final });
             frames.Add(new Frame { Name = "bk-54.0-finish", Race = back, Time = 54.0, Width = 960, Height = 540, Final = final });
-            frames.Add(new Frame { Name = "bk-58.6-summary", Race = back, Time = 58.6, Width = 960, Height = 540, Final = final });
+            frames.Add(new Frame { Name = "bk-58.6-end", Race = back, Time = 58.6, Width = 960, Height = 540, Final = final });
             frames.Add(new Frame { Name = "bk-26.5-portrait", Race = back, Time = 26.5, Width = 405, Height = 720, Final = final });
             frames.Add(new Frame { Name = "bk-26.5-small", Race = back, Time = 26.5, Width = 640, Height = 360, Final = final });
             frames.Add(new Frame { Name = "bk-03.0-underwater", Race = back, Time = 3.0, Width = 960, Height = 540, Final = final });
@@ -751,7 +751,6 @@ public static class ReelPreview
             scene.Timing = timing;
             scene.Timestamp = timestamp;
             scene.Time = timing.Seconds(timestamp, frame.Race.StartTimestamp.Value);
-            scene.Summary = true;
             scene.Final = frame.Final;
             scene.BoardName = "ΔΟΚΙΜΑΣΤΙΚΟΣ";
             scene.Delta = true;
@@ -2250,13 +2249,13 @@ public static class ReelPreview
             new HudShot { Name = "hud-09-swim2", Time = 40.00 },
             new HudShot { Name = "hud-10-finish", Time = 52.42 },
             new HudShot { Name = "hud-11-finish2", Time = 54.00 },
-            new HudShot { Name = "hud-12-dash-in", Time = 57.62 },
-            new HudShot { Name = "hud-13-dash", Time = 60.50 },
+            new HudShot { Name = "hud-12-after", Time = 57.62 },
+            new HudShot { Name = "hud-13-end", Time = 60.50 },
             new HudShot { Name = "hud-20-add-35m", Kind = 1, Time = 17.00 },
             new HudShot { Name = "hud-21-add-turn", Kind = 1, Time = 27.00 },
             new HudShot { Name = "hud-22-add-finish", Kind = 1, Time = 55.00 },
-            new HudShot { Name = "hud-23-add-dash", Kind = 1, Time = 64.00 },
-            new HudShot { Name = "hud-24-add-dash-still", Kind = 1, Time = 66.50 },
+            new HudShot { Name = "hud-23-add-after", Kind = 1, Time = 64.00 },
+            new HudShot { Name = "hud-24-add-end", Kind = 1, Time = 66.50 },
             new HudShot { Name = "hud-30-tech", Kind = 2, Time = 6.20 },
             new HudShot { Name = "hud-31-label", Kind = 3, Time = 18.00 },
             new HudShot { Name = "hud-32-under", Kind = 4, Time = 18.00 },
@@ -2345,8 +2344,8 @@ public static class ReelPreview
             }
 
             SwimSettings settings = manager.Settings;
-            info.AppendLine(string.Format(ci, "hud-50-manager: ok (HUD {0}, board {1}, speed {2}, Δ chart {3}, final {4}, summary {5})", settings.HudLayout,
-                settings.ShowSplitBoard, settings.ShowSpeedChart, settings.ShowDeltaChart, settings.ShowFinalsBoard, settings.ReelSummary));
+            info.AppendLine(string.Format(ci, "hud-50-manager: ok (HUD {0}, board {1}, speed {2}, Δ chart {3}, final {4})", settings.HudLayout,
+                settings.ShowSplitBoard, settings.ShowSpeedChart, settings.ShowDeltaChart, settings.ShowFinalsBoard));
         }
         catch (Exception e)
         {
@@ -2388,7 +2387,6 @@ public static class ReelPreview
             scene.Calibrated = true;
             scene.Sync = SwimSyncState.Synced;
             scene.PdfReady = true;
-            scene.Summary = true;
             scene.SpeedTrace = true;
             scene.DeltaInfo = false;
             scene.DeltaChart = false;

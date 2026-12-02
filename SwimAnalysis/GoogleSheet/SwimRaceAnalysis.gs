@@ -137,9 +137,11 @@
  *      στο πλάι (οι άκρες μένουν στις στιγμές τους)· το όνομα μιας φάσης που δεν χωρά στο κουτί της δεν γράφεται. Στη σελίδα 1:
  *      «Κάθε δείκτης δίπλα στο ατομικό ρεκόρ (ΑΡ) και στην αναφορά» (ήταν «δίπλα στο το ατομικό ρεκόρ (ΑΡ) και την αναφορά»).
  *      Στο ύπτιο η πρώτη στιγμή της εκκίνησης «Ώθηση» (λωρίδα, φάσεις, διαφάνειες, posts), όπως ο πίνακας («Ώθηση από τον τοίχο»).
+ * 2.35.1 (με το Kinovea 2.48.1): χωρίς την κάρτα σύνοψης του βίντεο στην πρώτη σελίδα του PDF του φύλλου (δεν τη θέλουμε πια): μια
+ *      εικόνα «summary» που στέλνει ένα Kinovea πριν από την 2.48.1 δεν κρατιέται· οι πίνακες ξεκινούν πάλι στη γραμμή 12.
  */
 
-var SWIM_VERSION = '2.35.0';
+var SWIM_VERSION = '2.35.1';
 var SWIM_APP_ID = 'kinovea-swim';
 var SWIM_INDEX_SHEET = 'Αγώνες';
 var SWIM_SUMMARY_SHEET = 'Αναλύσεις Αγώνων';
@@ -1937,7 +1939,7 @@ function swimNormalizeRace_(raw) {
     source: r.source ? String(r.source) : '',
     // Το καρέ του τερματισμού με τα γραφικά του Kinovea (εικόνα στο Drive).
     finalFrame: swimFinalFrame_(r.finalFrame),
-    // Τα γραφικά του βίντεο για το report: η κάρτα σύνοψης και ο αγώνας απέναντι στον τελικό (εικόνες στο Drive).
+    // Τα γραφικά του βίντεο για το report: ο αγώνας απέναντι στον τελικό (εικόνα στο Drive· 2.35.1: όχι πια η κάρτα σύνοψης).
     graphics: swimGraphics_(r.graphics),
     // Τα γραφήματα του report σχεδιασμένα από το Kinovea (εικόνες στο Drive), με το hash των τιμών από τις οποίες σχεδιάστηκαν.
     chartImages: swimChartImages_(r.chartImages)
@@ -2100,7 +2102,8 @@ function swimGraphics_(raw) {
   (Array.isArray(raw) ? raw : []).forEach(function (x) {
     if (!x || typeof x !== 'object') return;
     var id = String(x.id || ''), fileId = swimDriveId_(x.fileId);
-    if ((id === 'summary' || id === 'versus' || id === 'panel-start' || id === 'panel-turn') && fileId) out[id] = fileId;
+    // (2.35.1) Όχι η κάρτα σύνοψης («summary»), ούτε από ένα Kinovea πριν από την 2.48.1 που τη στέλνει.
+    if ((id === 'versus' || id === 'panel-start' || id === 'panel-turn') && fileId) out[id] = fileId;
   });
   return out;
 }
@@ -3210,9 +3213,9 @@ function swimBuildRaceLayout_(race, analysis, extras, paging) {
   var layout = { signature: '', grid: L.g, charts: [], images: [], inputs: { blocks: [] }, kpi: {}, paging: paging };
   L.layout = layout;
 
-  // Θέσεις που χρειάζονται οι τύποι από την αρχή (KPI): εκκίνηση στη γραμμή 12, χρόνοι από τη 17 (με την κάρτα σύνοψης
-  // του βίντεο, μετά από αυτήν).
-  L.startRow = 12 + swimSummaryGraphicRows_(race);
+  // Θέσεις που χρειάζονται οι τύποι από την αρχή (KPI): εκκίνηση στη γραμμή 12, χρόνοι από τη 17 (2.35.1: χωρίς την κάρτα
+  // σύνοψης του βίντεο πριν από αυτές).
+  L.startRow = 12;
   // 2.21.0: η εκκίνηση πάλι σε μία γραμμή (οι ταχύτητες των φάσεων μέσα της, με τη σειρά τους· 2.20.0: δύο γραμμές ακόμη).
   L.T0 = L.startRow + 6;
   L.rowOf = {};
@@ -3225,7 +3228,6 @@ function swimBuildRaceLayout_(race, analysis, extras, paging) {
 
   swimLayoutHeader_(L);
   swimLayoutTiles_(L, false);
-  swimLayoutSummaryGraphic_(L);
   swimLayoutStart_(L);
   swimLayoutTiming_(L);
   swimLayoutPer50_(L);
@@ -4266,27 +4268,8 @@ function swimLayoutExtras_(L) {
   L.cur = cur;
 }
 
-/** Η κάρτα σύνοψης του βίντεο σε όλο το πλάτος (16:9): ύψος εικόνας και γραμμές της ενότητας (τίτλος, εικόνα, κενό). */
+/** Ένα γραφικό του βίντεο σε όλο το πλάτος (16:9): ο αγώνας απέναντι στον τελικό. */
 var SWIM_GRAPHIC = { width: 1116, height: 628 };
-
-function swimSummaryGraphicRows_(race) {
-  if (!race.graphics || !race.graphics.summary || race.training) return 0;
-  return 1 + Math.ceil((SWIM_GRAPHIC.height + 8) / SWIM_ROW_H) + 1;
-}
-
-/**
- * Η κάρτα σύνοψης του αγώνα με τα γραφικά του βίντεο (Kinovea), στην πρώτη σελίδα κάτω από τα πλακίδια: ο χρόνος, η θέση
- * στον τελικό ή το Δ, αντίδραση, 15μ., έξοδος, χρόνοι, χεριές, συχνότητα, απόσταση και ταχύτητα ανά τμήμα και κύκλο.
- */
-function swimLayoutSummaryGraphic_(L) {
-  var rows = swimSummaryGraphicRows_(L.race);
-  if (!rows) return;
-  var g = L.g, top = 12;
-  g.section(top, swimT_('Ο αγώνας με τα γραφικά του βίντεο (Kinovea)'), L.LAST);
-  var full = swimLayoutWidth_(L.LAST);
-  L.layout.images.push({ fileId: L.race.graphics.summary, row: top + 1, x: Math.round((full - SWIM_GRAPHIC.width) / 2), offsetY: 4,
-    width: SWIM_GRAPHIC.width, height: SWIM_GRAPHIC.height, fit: true });
-}
 
 /**
  * Ο αγώνας απέναντι στον τελικό του αγωνίσματος (ή στην αναφορά) μετά τον τερματισμό, με τα γραφικά του βίντεο: ο πίνακας

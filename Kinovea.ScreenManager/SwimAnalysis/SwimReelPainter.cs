@@ -31,9 +31,6 @@ namespace Kinovea.ScreenManager
         /// <summary>(2.39.1) The label of the athlete and its arcs around him (the analyst's «Ταμπέλα αθλητή»).</summary>
         public bool Label = true;
 
-        /// <summary>Summary card after the finish.</summary>
-        public bool Summary = true;
-
         /// <summary>The final of the event (its board at the checkpoints and at the finish), null without one.</summary>
         public SwimFinal Final;
 
@@ -42,15 +39,6 @@ namespace Kinovea.ScreenManager
 
         /// <summary>The Δ with the reference of the race, in the header and as a card.</summary>
         public bool Delta = true;
-
-        /// <summary>Only the summary card, whole, on a dark background (the graphics of the report).</summary>
-        public bool SummaryOnly;
-
-        /// <summary>
-        /// (2.9.5) Race time of the last frame of the video (its working zone, as exported), null when not known: a video that ends soon
-        /// after the touch shows the summary card in its last seconds.
-        /// </summary>
-        public double? VideoEnd;
 
         /// <summary>
         /// (2.44.0) Seconds of the video from its start (its working zone, as exported) while it plays or is exported: in the first
@@ -62,7 +50,8 @@ namespace Kinovea.ScreenManager
     /// <summary>
     /// Drawing of the technical view of a race (as the swimming reels) on the video or on an exported image: athlete label,
     /// header with the race time, strokes, tempo, distance per cycle and speed, phase, badges, chart of the speed of the race
-    /// (2.31.0: from the start to the finish) and, after the finish, the summary card. Sizes follow the image (designed for 1280 × 720).
+    /// (2.31.0: from the start to the finish). (2.48.1) No summary card after the finish any more (the analyst's choice): the boards of
+    /// the finish stay to the end. Sizes follow the image (designed for 1280 × 720).
     /// </summary>
     public static partial class SwimReelPainter
     {
@@ -148,12 +137,6 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>
-        /// Seconds the board of the final at the finish stays before the summary card (2.9.4: the board of each checkpoint stays until
-        /// the next one, the one of the finish when there is no summary card).
-        /// </summary>
-        public const double FinishBoardSeconds = 5.0;
-
-        /// <summary>
         /// (2.48.0) The smallest scale of the band (a landscape image of 640 × 360): a smaller image (the video in half a screen, a screen at
         /// 125 %, the video of a package made from it, which keeps the proportions of the screen) is drawn at this size and scaled down, so
         /// that the graphics are the same at every size. Until 2.47.0 it had the layout of the narrow images (the header and the chart,
@@ -224,79 +207,31 @@ namespace Kinovea.ScreenManager
             // (2.9.4) The boards stay whole over the swimmer (the analyst's choice: they go with the boxes «Στο βίντεο» or V; the HUD
             // keeps the swimmer in front): Layout.Swimmer stays empty, so nothing fades.
             Layout layout = new Layout(size, LongEvent(s.Race));
-            if (s.SummaryOnly)
-            {
-                if (s.Reel.Finish.HasValue)
-                    DrawSummary(g, s, layout, true);
-                return;
-            }
-
-            double t = s.Time;
-            bool summary = s.Summary && s.Reel.Finish.HasValue && t >= SummaryStart(s);
 
             // (2.44.0) At the start of the video the graphics come on as the dials of a car (after it, all of them).
             Ignition ig = Ignition.At(s.Intro, layout.K);
-            if (s.FromImage != null && s.Label && !summary)
+            if (s.FromImage != null && s.Label)
                 DrawLabel(g, s, layout, ig.Fade(1.3));
             if (layout.Band)
                 DrawBand(g, s, layout, ig);
             DrawHeader(g, s, layout, ig);
             DrawChart(g, s, layout, ig);
             DrawBadges(g, s, layout, ig);
-            if (!summary)
+
+            // (2.45.0) With the band at the top, the board of the final and the Δ as one band at the bottom; else the two boards.
+            // (2.48.1) After the finish they stay to the end of the video (no summary card any more).
+            if (layout.Band)
             {
-                // (2.45.0) With the band at the top, the board of the final and the Δ as one band at the bottom; else the two boards.
-                if (layout.Band)
-                {
-                    DrawDock(g, s, layout, ig);
-                }
-                else
-                {
-                    Part(g, new RectangleF(0, 0, layout.W, layout.H), ig.Fade(1.3), 0, layer =>
-                    {
-                        RectangleF board = DrawFinalsBoard(layer, s, layout);
-                        DrawDeltaCard(layer, s, layout, board);
-                    });
-                }
+                DrawDock(g, s, layout, ig);
             }
-
-            if (summary)
-                DrawSummary(g, s, layout, false);
-        }
-
-        /// <summary>
-        /// (2.9.5) Only the summary card after the finish, over the boards of the race (the graphics of the video without the technical view
-        /// or the HUD): when the technical view shows it, with the same choice («σύνοψη στο τέλος»).
-        /// </summary>
-        public static void PaintSummary(Graphics g, Size size, SwimReelScene s)
-        {
-            if (s == null || s.Race == null || s.Computed == null || !s.Summary || !CanPaint(size, s.Reel) || !s.Reel.Finish.HasValue)
-                return;
-
-            if (s.Time >= SummaryStart(s))
-                Scaled(g, size, s, (gs, big, sc) => DrawSummary(gs, sc, new Layout(big, LongEvent(sc.Race)), false));
-        }
-
-        /// <summary>After the touch the board of the final comes first (when there is one), then the summary card.</summary>
-        private static double SummaryDelay(SwimReelScene s)
-        {
-            return FinishBoard(s) != null ? FinishBoardSeconds : 1.0;
-        }
-
-        /// <summary>Seconds the summary card stays at least at the end of a video that ends soon after the touch (2.9.5).</summary>
-        private const double SummaryReadSeconds = 2.0;
-
-        /// <summary>
-        /// Race time when the summary card comes: after the board of the final at the touch (or 1 s after the touch); sooner when the video
-        /// ends before the card could be read, but not before 1 s after the touch (2.9.5).
-        /// </summary>
-        private static double SummaryStart(SwimReelScene s)
-        {
-            double finish = s.Reel.Finish.Value;
-            double start = finish + SummaryDelay(s);
-            if (s.VideoEnd.HasValue && s.VideoEnd.Value < start + SummaryReadSeconds)
-                start = Math.Max(finish + 1.0, Math.Min(start, s.VideoEnd.Value - SummaryReadSeconds));
-            return start;
+            else
+            {
+                Part(g, new RectangleF(0, 0, layout.W, layout.H), ig.Fade(1.3), 0, layer =>
+                {
+                    RectangleF board = DrawFinalsBoard(layer, s, layout);
+                    DrawDeltaCard(layer, s, layout, board);
+                });
+            }
         }
 
         /// <summary>The board of the final at the finish (the athlete among its swimmers), null without a final or a finish time.</summary>
@@ -1263,395 +1198,7 @@ namespace Kinovea.ScreenManager
         }
         #endregion
 
-        #region Summary
-        /// <summary>The summary card after the finish; whole: alone and complete on a dark background (the graphics of the report).</summary>
-        private static void DrawSummary(Graphics g, SwimReelScene s, Layout L, bool whole)
-        {
-            SwimReel reel = s.Reel;
-            float a = whole ? 1f : (float)Math.Max(0, Math.Min(1, (s.Time - SummaryStart(s)) / 0.4));
-            if (a <= 0.01f)
-                return;
-
-            float k = L.K;
-            if (whole)
-            {
-                using (LinearGradientBrush back = new LinearGradientBrush(new RectangleF(0, 0, L.W, L.H), SwimTheme.Back, SwimTheme.Surface, LinearGradientMode.Vertical))
-                    g.FillRectangle(back, 0, 0, L.W, L.H);
-            }
-            else
-            {
-                using (SolidBrush dim = new SolidBrush(Color.FromArgb((int)(200 * a), 2, 12, 20)))
-                    g.FillRectangle(dim, 0, 0, L.W, L.H);
-            }
-
-            float mx = whole ? L.M : Math.Max(L.M, L.W * 0.06f), my = whole ? L.M : Math.Max(L.M, L.H * 0.06f);
-            RectangleF card = new RectangleF(mx, my, L.W - 2 * mx, L.H - 2 * my);
-            Card(g, card, SwimTheme.Amber, k, a);
-
-            float x0 = card.Left + 30 * k;
-            float inner = card.Width - 60 * k;
-            SwimTheme.CapsIn(g, Title(s.Race, false), F(11f, k, false, FontStyle.Bold), Fade(SwimTheme.AccentLight, a), new RectangleF(x0, card.Top + 14 * k, inner, 24 * k));
-            Glow(g, SwimReference.FormatTime(reel.FinalTime ?? reel.Finish.Value), FL(54f, k), Fade(SwimTheme.Amber, a), x0 - 4 * k, card.Top + 34 * k, false, a, SwimTheme.Amber);
-            DrawResultRibbon(g, s, L, card, a);
-
-            // Values of the race.
-            SwimComputed c = s.Computed;
-            string unit = Unit(s.Race);
-            string partsLabel = string.Join(" / ", reel.Parts.Select(p => p.From.ToString(CultureInfo.InvariantCulture) + "-" + p.To.ToString(CultureInfo.InvariantCulture)));
-            Func<Func<SwimReelPart, double?>, string, string> joined = (get, format) =>
-                string.Join(" / ", reel.Parts.Select(p => get(p).HasValue ? get(p).Value.ToString(format, CultureInfo.InvariantCulture) : "–"));
-
-            double? reaction = c.ReactionTime ?? s.Race.Reaction;
-            double bd;
-            bool hasBreakout = reel.BreakoutDistances.TryGetValue(0, out bd);
-            string under = reel.FirstBreakout.HasValue
-                ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("{0:0.00} s κάτω από το νερό"), reel.FirstBreakout.Value - (reel.Entry ?? 0))
-                : "";
-            List<string[]> tiles = new List<string[]>
-            {
-                new[] { SwimLang.T("ΑΝΤΙΔΡΑΣΗ"), reaction.HasValue ? SwimReel.Seconds(reaction.Value) : "–",
-                    // (2.48.1) In backstroke the push-off from the wall, as the report says it (the table and the phases of the start).
-                    c.BlockTime.HasValue ? string.Format(CultureInfo.InvariantCulture, SwimPresets.StyleAt(s.Race, 1) == "bk"
-                        ? SwimLang.T("ώθηση από τον τοίχο {0:0.00} s") : SwimLang.T("πόδια εκτός βατήρα {0:0.00} s"), c.BlockTime.Value) : "" },
-                new[] { "15 " + UnitCaps(s.Race) + SwimLang.T(" ΑΠΟ ΤΗΝ ΕΚΚΙΝΗΣΗ"), c.Start15.HasValue ? SwimReel.Seconds(c.Start15.Value) : "–",
-                    c.EntryTime.HasValue ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("είσοδος στο νερό {0:0.00} s"), c.EntryTime.Value) : "" },
-                new[] { "BREAKOUT", hasBreakout ? (reel.BreakoutMeasured.Contains(0) ? "" : "≈") + bd.ToString("0.0", CultureInfo.InvariantCulture) + " " + unit : "–", under },
-                new[] { SwimLang.T("ΧΡΟΝΟΣ ΑΝΑ ΤΜΗΜΑ"), string.Join(" / ", reel.Parts.Select(p => p.Time.HasValue ? SwimReference.FormatTime(p.Time.Value) : "–")), partsLabel + " " + unit },
-                new[] { SwimLang.T("ΧΕΡΙΕΣ"), string.Join(" / ", reel.Parts.Select(p => p.Strokes.ToString(CultureInfo.InvariantCulture))), SwimLang.T("χεριές ανά τμήμα (της ανάλυσης)") },
-                new[] { SwimLang.T("ΣΥΧΝΟΤΗΤΑ"), joined(p => p.Tempo.HasValue && p.Tempo.Value > 0 ? (double?)(60.0 / p.Tempo.Value) : null, "0.0"), SwimLang.T("κύκλοι ανά λεπτό") },
-                // (2.34.0) Without ≈ when every part has the numbers of the analysis (the clean swimming, as the PDF).
-                new[] { SwimLang.T("ΑΠΟΣΤΑΣΗ/ΚΥΚΛΟ"), (reel.Parts.Count > 0 && reel.Parts.All(p => p.FromAnalysis || !p.Dps.HasValue) ? "" : "≈") + joined(p => p.Dps, "0.00"),
-                    SwimLang.T("μέτρα ανά κύκλο") },
-                new[] { SwimLang.T("ΤΑΧΥΤΗΤΑ"), joined(p => p.Speed, "0.00"), SwimLang.T("m/s ανά τμήμα") }
-            };
-
-            // (2.9.5) A third row when the card has room for it over the bars: the ΔΑΚ of each 50, the turns, their breakouts, the last 5.
-            List<int> spans = tiles.Select(tile => 1).ToList();
-            if (card.Height >= SummaryThirdRowHeight * k)
-            {
-                foreach (SummaryTile extra in ExtraTiles(s))
-                {
-                    tiles.Add(extra.Text());
-                    spans.Add(extra.Span);
-                }
-            }
-
-            float gap = 12 * k;
-            float tw = (inner - 3 * gap) / 4, th = 70 * k;
-            float ty = card.Top + 118 * k;
-            Font tileCaption = F(8f, k, false, FontStyle.Bold);
-            Font tileDetail = F(7.5f, k);
-            int column = 0, row = 0;
-            for (int i = 0; i < tiles.Count; i++)
-            {
-                // Four columns; a tile of the third row can take two.
-                if (column + spans[i] > 4)
-                {
-                    column = 0;
-                    row++;
-                }
-
-                RectangleF r = new RectangleF(x0 + column * (tw + gap), ty + row * (th + gap), spans[i] * tw + (spans[i] - 1) * gap, th);
-                column += spans[i];
-                SwimTheme.HudChip(g, r, SwimTheme.Accent, a, 8 * k, 190);
-                SwimTheme.CapsIn(g, tiles[i][0], tileCaption, Fade(SwimTheme.AccentLight, a), new RectangleF(r.Left + 12 * k, r.Top + 4 * k, r.Width - 18 * k, 18 * k),
-                    StringAlignment.Near, 0.08f);
-
-                // The value in the width of the tile (four parts of a long race take more room), thin and glowing.
-                float size = 21f;
-                Font value = FL(size, k);
-                while (size > 10f && Width(g, tiles[i][1], value) > r.Width - 22 * k)
-                {
-                    size -= 1.5f;
-                    value = FL(size, k);
-                }
-
-                Glow(g, tiles[i][1], value, Fade(SwimTheme.Text, a), r.Left + 10 * k, r.Top + th / 2 - value.GetHeight(g) / 2, false, 0.6f * a);
-                TextIn(g, tiles[i][2], tileDetail, Fade(SwimTheme.Dim, a), new RectangleF(r.Left + 12 * k, r.Bottom - 20 * k, r.Width - 18 * k, 16 * k));
-            }
-
-            // Distance of each cycle, the lengths apart (or of each length, in a long race), with the tempo under it.
-            int rows = row + 1;
-            float by0 = ty + rows * th + (rows - 1) * gap + 36 * k;
-            float by1 = card.Bottom - 46 * k;
-            List<List<SwimReelCycle>> lengths = reel.Cycles.GroupBy(cy => cy.Lap).OrderBy(gr => gr.Key).Select(gr => gr.ToList()).ToList();
-            bool perCycle = reel.Cycles.Count <= 80;
-            List<KeyValuePair<double, double>> bars = new List<KeyValuePair<double, double>>();
-            List<int> lapOfBar = new List<int>();
-            for (int l = 0; l < lengths.Count; l++)
-            {
-                if (perCycle)
-                {
-                    bars.AddRange(lengths[l].Select(cy => new KeyValuePair<double, double>(cy.ShownDps, 60.0 / cy.ShownTempo)));
-                    lapOfBar.AddRange(lengths[l].Select(cy => l));
-                }
-                else
-                {
-                    bars.Add(new KeyValuePair<double, double>(lengths[l].Average(cy => cy.Dps), 60.0 / lengths[l].Average(cy => cy.Tempo)));
-                    lapOfBar.Add(l);
-                }
-            }
-
-            if (bars.Count > 0 && by1 - by0 > 40 * k)
-            {
-                // A gap of half a bar between the lengths.
-                float space = perCycle ? 0.6f : 0f;
-                float bw = inner / (bars.Count + space * (lengths.Count - 1));
-                bool labels = bw >= 24 * k;
-                string barsTitle = !perCycle ? SwimLang.T("ΑΝΑ ΜΗΚΟΣ  ·  μέση απόσταση ανά κύκλο (m) και, κάτω, συχνότητα (κ/λ)")
-                    : labels ? SwimLang.T("ΑΝΑ ΚΥΚΛΟ  ·  απόσταση (m) και, κάτω, συχνότητα (κ/λ)")
-                    : SwimLang.T("ΑΝΑ ΚΥΚΛΟ  ·  απόσταση ανά κύκλο και, κάτω, μέση συχνότητα κάθε μήκους (κ/λ)");
-                Text(g, barsTitle, F(8.5f, k, false, FontStyle.Bold), Fade(SwimTheme.AccentLight, a), x0, by0 - 8 * k, StringAlignment.Near, StringAlignment.Far);
-                double median = bars.Select(v => v.Key).OrderBy(v => v).ElementAt(bars.Count / 2);
-                double dpsTop = DpsScale(bars.Select(v => v.Key));
-                float maxH = by1 - by0 - 20 * k;
-                Font valueFont = F(7f, k, false, FontStyle.Bold);
-                Font tempoFont = F(6.75f, k);
-                float inset = Math.Min(3 * k, bw * 0.15f);
-                float x = x0;
-                float groupLeft = x0;
-                for (int i = 0; i < bars.Count; i++)
-                {
-                    if (i > 0 && lapOfBar[i] != lapOfBar[i - 1])
-                        x += space * bw;
-                    if (i == 0 || lapOfBar[i] != lapOfBar[i - 1])
-                        groupLeft = x;
-
-                    float h = (float)(Math.Max(0, Math.Min(dpsTop, bars[i].Key)) / dpsTop * maxH);
-                    RectangleF r = new RectangleF(x + inset, by1 - h, Math.Max(1, bw - 2 * inset), h);
-                    Color color = bars[i].Key >= median ? SwimTheme.Green : SwimTheme.Amber;
-                    if (r.Height >= 1)
-                        SwimTheme.FillRounded(g, Color.FromArgb((int)(220 * a), color), r, Math.Min(4 * k, r.Width / 3));
-                    if (labels)
-                    {
-                        Text(g, bars[i].Key.ToString("0.00", CultureInfo.InvariantCulture), valueFont, Fade(SwimTheme.Text, a), r.Left + r.Width / 2, r.Top - 2 * k, StringAlignment.Center, StringAlignment.Far);
-                        Text(g, bars[i].Value.ToString("0.0", CultureInfo.InvariantCulture), tempoFont, Fade(SwimTheme.Dim, a), r.Left + r.Width / 2, by1 + 3 * k, StringAlignment.Center);
-                    }
-
-                    x += bw;
-
-                    // Narrow bars: the length and its tempo under its bars.
-                    bool lastOfLength = i == bars.Count - 1 || lapOfBar[i + 1] != lapOfBar[i];
-                    if (!labels && lastOfLength)
-                    {
-                        List<SwimReelCycle> length = lengths[lapOfBar[i]];
-                        double rate = 60.0 / length.Average(cy => cy.Tempo);
-                        string caption = string.Format(CultureInfo.InvariantCulture, SwimLang.T("ΜΗΚΟΣ {0} · {1:0.0} κ/λ"), lapOfBar[i] + 1, rate);
-                        if (Width(g, caption, tempoFont) > x - groupLeft - 4 * k)
-                            caption = string.Format(CultureInfo.InvariantCulture, "{0} · {1:0.0}", lapOfBar[i] + 1, rate);
-                        TextIn(g, caption, tempoFont, Fade(SwimTheme.Dim, a), new RectangleF(groupLeft, by1 + 2 * k, x - groupLeft, 14 * k), StringAlignment.Center);
-                    }
-                }
-            }
-
-            string note = SwimLang.T("Χρόνοι και χεριές από τα σημάδια της ανάλυσης · απόσταση και ταχύτητα ανά κύκλο εκτιμώνται από τα περάσματα (≈)");
-            if (reel.DoubleMarks.Count > 0)
-            {
-                note += string.Format(CultureInfo.InvariantCulture, SwimLang.T(" · {0} διπλό χτύπημα χεριάς δεν μετρήθηκε ({1})"), reel.DoubleMarks.Count,
-                    string.Join(", ", reel.DoubleMarks.Take(3).Select(d => d.ToString("0.00", CultureInfo.InvariantCulture) + " s")));
-            }
-
-            TextIn(g, note, F(7.25f, k), Fade(SwimTheme.Dim, a), new RectangleF(x0, card.Bottom - 26 * k, inner, 18 * k));
-        }
-
-        /// <summary>
-        /// Height of the summary card (at the scale 1) from which it has a third row of tiles: the title and the time, three rows, the
-        /// bars of the cycles (at least 60) and the note.
-        /// </summary>
-        private const float SummaryThirdRowHeight = 118 + 3 * 70 + 2 * 12 + 36 + 60 + 46;
-
-        /// <summary>A tile of the third row of the summary card: the value of each part when they fit, else their mean and range.</summary>
-        private sealed class SummaryTile
-        {
-            public string Caption;
-
-            /// <summary>The value of each part as shown ("2.31", "≈13.8", "–"), and the numbers of those that have one.</summary>
-            public List<string> Parts = new List<string>();
-            public List<double> Numbers = new List<double>();
-
-            /// <summary>Format of the mean and the range; before the mean ("≈" when estimated); after a single value or the mean (" s").</summary>
-            public string Format = "0.00";
-            public string Prefix = "";
-            public string Unit = "";
-
-            /// <summary>Under the values (when they are all shown).</summary>
-            public string Detail = "";
-
-            /// <summary>Columns of the card it takes (1 or 2).</summary>
-            public int Span = 1;
-
-            /// <summary>All the values fit: four on a column.</summary>
-            public bool Fits
-            {
-                get { return Parts.Count <= 4 * Span; }
-            }
-
-            /// <summary>Caption, value and detail as the other tiles.</summary>
-            public string[] Text()
-            {
-                if (Parts.Count == 1)
-                    return new[] { Caption, Parts[0] + Unit, Detail };
-                if (Fits)
-                    return new[] { Caption, string.Join(" / ", Parts), Detail };
-
-                string mean = Prefix + Numbers.Average().ToString(Format, CultureInfo.InvariantCulture) + Unit;
-                string range = string.Format(CultureInfo.InvariantCulture, SwimLang.T("μέσος όρος · {0}–{1}"),
-                    Numbers.Min().ToString(Format, CultureInfo.InvariantCulture), Numbers.Max().ToString(Format, CultureInfo.InvariantCulture));
-                return new[] { Caption, mean, range };
-            }
-        }
-
-        /// <summary>
-        /// (2.9.5) The third row of the summary card, what is known of it: the ΔΑΚ of each 50, the turns from 5 before to 15 after the
-        /// wall, the breakouts after the turns and the last 5 of the race. A long race: the ΔΑΚ, then the turns, on two columns when
-        /// their values fit there (the breakouts of the turns give their place), else their mean and range.
-        /// </summary>
-        private static List<SummaryTile> ExtraTiles(SwimReelScene s)
-        {
-            CultureInfo ci = CultureInfo.InvariantCulture;
-            SwimComputed c = s.Computed;
-            SwimReel reel = s.Reel;
-            string unit = Unit(s.Race);
-            int pool = Math.Max(1, s.Race.Pool);
-            Func<double?, string> number = v => v.HasValue ? v.Value.ToString("0.00", ci) : "–";
-            List<SummaryTile> list = new List<SummaryTile>();
-
-            SummaryTile dak = null;
-            List<SwimBlock> blocks = c.Blocks.OrderBy(b => b.From).ToList();
-            if (blocks.Any(b => b.Dak.HasValue))
-            {
-                dak = new SummaryTile
-                {
-                    Caption = blocks.Count > 1 ? SwimLang.T("ΔΑΚ ΑΝΑ 50") + " " + UnitCaps(s.Race) : SwimLang.T("ΔΑΚ"),
-                    Parts = blocks.Select(b => number(b.Dak)).ToList(),
-                    Numbers = blocks.Where(b => b.Dak.HasValue).Select(b => b.Dak.Value).ToList(),
-                    Detail = blocks.Count > 1
-                        ? (c.AvgDak.HasValue ? string.Format(ci, SwimLang.T("μέσος όρος {0:0.00}"), c.AvgDak.Value) : "")
-                        : blocks[0].From.ToString(ci) + "-" + blocks[0].To.ToString(ci) + " " + unit
-                };
-                list.Add(dak);
-            }
-
-            // The turns (not the exchanges of a relay), from 5 before to 15 after the wall.
-            SummaryTile turns = null;
-            List<SwimTurnComputed> walls = c.Turns.Where(x => !x.Exchange).OrderBy(x => x.Wall).ToList();
-            if (walls.Any(x => x.InOut.HasValue))
-            {
-                turns = new SummaryTile
-                {
-                    Caption = (walls.Count == 1 ? SwimLang.T("ΣΤΡΟΦΗ") : SwimLang.T("ΣΤΡΟΦΕΣ")) + " −5/+15",
-                    Parts = walls.Select(x => number(x.InOut)).ToList(),
-                    Numbers = walls.Where(x => x.InOut.HasValue).Select(x => x.InOut.Value).ToList(),
-                    Unit = " s",
-                    Detail = walls.Count == 1
-                        ? string.Format(ci, SwimLang.T("−5 → τοίχος {0} · τοίχος → +15 {1}"), number(walls[0].In5), number(walls[0].Out15))
-                        : string.Format(ci, SwimLang.T("τοίχοι {0}"), string.Join(" / ", walls.Select(x => x.Wall.ToString(ci)))) + " " + unit
-                };
-                list.Add(turns);
-            }
-
-            // The breakouts after the turns (not after the dive of a relay swimmer).
-            SummaryTile breakouts = null;
-            HashSet<int> exchanges = new HashSet<int>(c.Turns.Where(x => x.Exchange).Select(x => x.Wall));
-            List<int> laps = reel.BreakoutDistances.Keys.Where(l => l >= 1 && !exchanges.Contains(l * pool)).OrderBy(l => l).ToList();
-            if (laps.Count > 0)
-            {
-                SwimTurnComputed first = c.Turns.FirstOrDefault(x => x.Wall == laps[0] * pool);
-                breakouts = new SummaryTile
-                {
-                    Caption = laps.Count == 1 ? SwimLang.T("BREAKOUT ΣΤΡΟΦΗΣ") : SwimLang.T("BREAKOUT ΣΤΡΟΦΩΝ"),
-                    Parts = laps.Select(l => (reel.BreakoutMeasured.Contains(l) ? "" : "≈") + reel.BreakoutDistances[l].ToString("0.0", ci)).ToList(),
-                    Numbers = laps.Select(l => reel.BreakoutDistances[l]).ToList(),
-                    Format = "0.0",
-                    Prefix = laps.All(l => reel.BreakoutMeasured.Contains(l)) ? "" : "≈",
-                    Unit = " " + unit,
-                    Detail = laps.Count == 1
-                        ? (first != null && first.UnderwaterTime.HasValue ? string.Format(ci, SwimLang.T("{0:0.00} s κάτω από το νερό"), first.UnderwaterTime.Value) : "")
-                        : string.Format(ci, SwimLang.T("τοίχοι {0}"), string.Join(" / ", laps.Select(l => (l * pool).ToString(ci)))) + " " + unit
-                };
-                list.Add(breakouts);
-            }
-
-            if (c.FinishLast5.HasValue)
-            {
-                list.Add(new SummaryTile
-                {
-                    Caption = SwimLang.T("ΤΕΛΕΥΤΑΙΑ 5") + " " + UnitCaps(s.Race),
-                    Parts = new List<string> { number(c.FinishLast5) },
-                    Numbers = new List<double> { c.FinishLast5.Value },
-                    Unit = " s",
-                    Detail = c.FinishLast15.HasValue ? string.Format(ci, SwimLang.T("τελευταία 15 {0}: {1:0.00} s"), unit, c.FinishLast15.Value) : ""
-                });
-            }
-
-            foreach (SummaryTile wide in new[] { dak, turns })
-            {
-                if (wide == null || wide.Fits || wide.Parts.Count > 8)
-                    continue;
-
-                if (list.Sum(x => x.Span) >= 4 && breakouts != null)
-                {
-                    list.Remove(breakouts);
-                    breakouts = null;
-                }
-
-                if (list.Sum(x => x.Span) < 4)
-                    wide.Span = 2;
-            }
-
-            return list;
-        }
-
-        /// <summary>
-        /// On the right of the final time: the place the athlete would have in the final of the event (and the gap to the first), else
-        /// the Δ with the reference at the finish.
-        /// </summary>
-        private static void DrawResultRibbon(Graphics g, SwimReelScene s, Layout L, RectangleF card, float a)
-        {
-            float k = L.K;
-            string caption = null, value = null;
-            Color color = SwimTheme.Amber;
-            List<SwimFinalsBoardRow> board = FinishBoard(s);
-            SwimFinalsBoardRow me = board != null ? board.FirstOrDefault(b => b.IsAthlete) : null;
-            if (me != null)
-            {
-                caption = SwimLang.T("ΘΕΣΗ ΣΤΟΝ ΤΕΛΙΚΟ  ·  ") + SwimAthleteList.Normalize(s.Final.Short);
-                string gap = me.Place == 1
-                    ? SwimReference.FormatDelta(me.Behind) + SwimLang.T(" ΑΠΟ ΤΟΝ ΝΙΚΗΤΗ")
-                    : "+" + me.Behind.ToString("0.00", CultureInfo.InvariantCulture) + SwimLang.T(" ΑΠΟ ΤΟΝ 1Ο");
-                value = SwimLang.Ordinal(me.Place) + "  ·  " + gap;
-                if (me.Place <= 3)
-                    color = SwimTheme.Green;
-            }
-            else if (s.Delta && s.Computed.Reference != null)
-            {
-                SwimRow finish = s.Computed.Rows.FirstOrDefault(r => r.D >= s.Race.Distance && r.Delta.HasValue);
-                if (finish != null)
-                {
-                    caption = SwimLang.T("Δ ΑΠΟ ΤΗΝ ΑΝΑΦΟΡΑ  ·  ") + ReferenceShort(s.Computed.Reference);
-                    value = SwimReference.FormatDelta(finish.Delta.Value) + " s";
-                    color = finish.Delta.Value <= 0 ? SwimTheme.Green : SwimTheme.Red;
-                }
-            }
-
-            if (value == null)
-                return;
-
-            float right = card.Right - 30 * k;
-            float left = card.Left + card.Width * 0.42f;
-            SwimTheme.CapsIn(g, caption, F(8.5f, k, false, FontStyle.Bold), Fade(SwimTheme.AccentLight, a), new RectangleF(left, card.Top + 46 * k, right - left, 18 * k),
-                StringAlignment.Far, 0.08f);
-            Font font = FL(21f, k);
-            float size = 21f;
-            while (size > 11f && Width(g, value, font) > right - left)
-            {
-                size -= 1.5f;
-                font = FL(size, k);
-            }
-
-            Glow(g, value, font, Fade(color, a), right, card.Top + 64 * k, true, a, color);
-        }
-
+        #region Boards of the race
         /// <summary>
         /// The swimmers of the final at the last checkpoint passed and the athlete among them, as on the television, for a few seconds
         /// (longer at the finish), at the bottom on the left. Its place, empty when it is not drawn.

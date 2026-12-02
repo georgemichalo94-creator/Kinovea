@@ -2362,8 +2362,8 @@ namespace Kinovea.ScreenManager
         private static readonly SolidBrush brushReference = new SolidBrush(colorReference);
 
         /// <summary>
-        /// The graphics of the race on the video without the technical view or the HUD: the boards and, after the finish, the summary card
-        /// of the race (2.9.5, as in the technical view), not on the images of the report.
+        /// The graphics of the race on the video without the technical view or the HUD: the boards (2.48.1: no summary card after the
+        /// finish any more), not on the images of the report.
         /// all: the boards of the whole race (the image of the final frame); report: an image of the report.
         /// </summary>
         /// <param name="swimmer">Where the swimmer is on the screen (2.9.0): the graphics fade over him, he stays in front; empty: not known.</param>
@@ -2372,7 +2372,6 @@ namespace Kinovea.ScreenManager
             DrawRaceBoards(g, timestamp, size, all, report, swimmer);
             if (!all && !report)
             {
-                DrawRaceSummary(g, timestamp, size);
                 DrawExchangeBoard(g, timestamp, size);
             }
         }
@@ -2487,38 +2486,6 @@ namespace Kinovea.ScreenManager
                 HudLayer(g, delta, SwimmerFade(delta, swimmer), layer =>
                     SwimFinalsPainter.PaintDelta(layer, delta, points, Race.Distance, PoolLength, Computed.Reference.Name, true, 1f));
             }
-        }
-
-        /// <summary>
-        /// (2.9.5) After the finish, the summary card of the race over the boards, as in the technical view (the choice «σύνοψη στο
-        /// τέλος»): on the screen and in the exported video, sooner when the video ends soon after the touch; not while a click on the
-        /// video is awaited.
-        /// </summary>
-        private void DrawRaceSummary(Graphics g, long timestamp, Size size)
-        {
-            if (Settings == null || !Settings.ReelSummary || PickTarget != SwimPickTarget.None || Race == null || Race.IsTraining ||
-                Computed == null || !Race.StartTimestamp.HasValue || !Timing.IsValid)
-                return;
-
-            SwimReel reel = Reel;
-            if (reel == null || !reel.Finish.HasValue)
-                return;
-
-            SwimReelScene scene = new SwimReelScene
-            {
-                Race = Race,
-                Computed = Computed,
-                Reel = reel,
-                Timing = Timing,
-                Timestamp = timestamp,
-                Time = Timing.Seconds(timestamp, Race.StartTimestamp.Value),
-                Summary = true,
-                Final = Settings.ShowFinalsBoard ? FinalForRace() : null,
-                BoardName = BoardName(Race.Athlete),
-                Delta = Settings.CompareDelta || Settings.ShowDeltaChart,
-                VideoEnd = VideoEndSeconds()
-            };
-            SwimReelPainter.PaintSummary(g, size, scene);
         }
 
         /// <summary>Race time of the last frame of the video (its working zone, what is exported), null when not known (2.9.5).</summary>

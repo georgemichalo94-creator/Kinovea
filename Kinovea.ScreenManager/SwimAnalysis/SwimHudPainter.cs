@@ -44,8 +44,11 @@ namespace Kinovea.ScreenManager
         public SwimFinal Final;
         public string BoardName = "";
 
-        /// <summary>«Η ανάλυση με μια ματιά» after the finish.</summary>
-        public bool Summary = true;
+        /// <summary>
+        /// «Η ανάλυση με μια ματιά» after the finish. (2.48.1) Off in the program (no summary after the finish any more, the analyst's
+        /// choice): the final time leaves a few seconds after the touch.
+        /// </summary>
+        public bool Summary;
 
         /// <summary>
         /// (2.9.5) Race time of the last frame of the video (its working zone, as exported), null when not known: a video that ends soon

@@ -1063,7 +1063,7 @@ namespace Kinovea.ScreenManager
             DrawButton(g, list, "reel", reel, reelOn ? SwimLang.T("✓ Τεχνική") : SwimLang.T("Τεχνική"), null, null, reelOn ? Look.Primary : Look.Normal, false,
                 reelOn ? SwimLang.T("Κλείνει την τεχνική ανάλυση στο βίντεο (ξανά ο πίνακας του αγώνα και το γράφημα ταχύτητας).")
                        : SwimLang.T("Τεχνική ανάλυση στο βίντεο, όπως στα reels: χρόνος, χεριές, συχνότητα, απόσταση ανά κύκλο, ταχύτητα,\n") +
-                         SwimLang.T("φάση, γράφημα ανά κύκλο και σύνοψη μετά τον τερματισμό. Φαίνεται και στην εξαγωγή βίντεο."),
+                         SwimLang.T("φάση και γράφημα ανά κύκλο. Φαίνεται και στην εξαγωγή βίντεο."),
                 () => manager.SetReel(!manager.Settings.ReelOverlay));
             bool picking = manager.PickingTrack;
             string tracked = manager.TrackDescription;

@@ -171,7 +171,7 @@ for (let c = 2; c <= 4; c++) width += G.swimColumnWidth_(c);
 assert.ok(width >= 200, 'room for the label: ' + width);
 
 // 10) Η έκδοση στο φύλλο (στην ενημέρωση, ώστε να φαίνεται στο PDF ποιο script το έφτιαξε).
-assert.ok(/έκδοση 2\.35\.0$/.test(String(sh.getRange(2, 11).getValue())), sh.getRange(2, 11).getValue());
+assert.ok(/έκδοση 2\.35\.1$/.test(String(sh.getRange(2, 11).getValue())), sh.getRange(2, 11).getValue());
 
 console.log('test_charts: ok (' + keys.length + ' charts, finals table row ' + head + ')');
 
@@ -180,8 +180,9 @@ const stored = G.swimStoredRace_('c100');
 assert.ok(stored && stored.race, 'stored race');
 const again = G.swimNormalizeRace_(stored.race);
 assert.strictEqual(Object.keys(again.chartImages).length, keys.length, 'chart images kept in the index');
-const gr = G.swimNormalizeRace_({ id: 'x', checkpoints: [{ d: 50, t: 30 }], graphics: { summary: chartImages[0].fileId, versus: 'bad', other: chartImages[0].fileId } }).graphics;
-assert.deepStrictEqual(JSON.parse(JSON.stringify(gr)), { summary: chartImages[0].fileId }, 'graphics of the index');
+// (2.35.1) Not the summary card any more.
+const gr = G.swimNormalizeRace_({ id: 'x', checkpoints: [{ d: 50, t: 30 }], graphics: { summary: chartImages[0].fileId, versus: 'bad', 'panel-start': chartImages[0].fileId, other: chartImages[0].fileId } }).graphics;
+assert.deepStrictEqual(JSON.parse(JSON.stringify(gr)), { 'panel-start': chartImages[0].fileId }, 'graphics of the index');
 const menu = G.swimUpsertRace_(stored.race);
 assert.ok(menu.chartsMissing.length <= 1, 'the menu keeps the images: ' + menu.chartsMissing.length);
 console.log('test_charts: stored race ok');

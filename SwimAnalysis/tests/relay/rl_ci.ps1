@@ -295,7 +295,7 @@ if ($out) {
         $scene.Race = $race; $scene.Computed = $computed; $scene.Reel = $reel; $scene.Timing = $timing
         $scene.Timestamp = $ts; $scene.Time = $timing.Seconds($ts, [long]1000); $scene.FrameNumber = [long](($ts - 1000) / 20)
         $scene.VideoSeconds = $scene.FrameNumber / 50.0; $scene.Fps = 50; $scene.VideoSize = New-Object System.Drawing.Size 1920, 1080
-        $scene.Calibrated = $true; $scene.Summary = $true; $scene.SpeedTrace = $true; $scene.DeltaInfo = $false
+        $scene.Calibrated = $true; $scene.SpeedTrace = $true; $scene.DeltaInfo = $false
         $tHud.GetMethod('Paint').Invoke($null, [object[]]@($g, [System.Drawing.Size]::new(1920, 1080), $scene))
       } finally { $g.Dispose() }
       $bmp.Save([System.IO.Path]::Combine($out, $s[1]), [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()

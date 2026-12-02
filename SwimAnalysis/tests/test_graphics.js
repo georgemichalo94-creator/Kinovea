@@ -1,4 +1,4 @@
-// Τα γραφικά του βίντεο στο report (η κάρτα σύνοψης, ο αγώνας απέναντι στον τελικό), οι τιμές και τα χρώματα του βίντεο
+// Τα γραφικά του βίντεο στο report (ο αγώνας απέναντι στον τελικό· 2.35.1: όχι πια η κάρτα σύνοψης), οι τιμές και τα χρώματα του βίντεο
 // στα γραφήματα, και τα γραφήματα ως εικόνες στο PDF (το Google δεν τα σχεδιάζει πάντα σε φύλλο που δεν είναι ανοιχτό).
 const { makeContext } = require('./mock_gas');
 const assert = require('assert');
@@ -28,25 +28,21 @@ const race100 = { id: 'g100', athlete: 'ΔΟΚΙΜΑΣΤΙΚΟΣ ΑΘΛΗΤΗΣ'
   competition: 'Δοκιμή γραφικών', date: '16.10.2026', round: 'Final', checkpoints: cps.map((d, i) => ({ d, t: times[i] })), strokes,
   graphics: [{ id: 'summary', fileId: summary }, { id: 'versus', fileId: versus }, { id: 'other', fileId: summary }, { id: 'versus', fileId: 'not an id' }] };
 
-// 1) Από το Kinovea: μόνο οι δύο γνωστές εικόνες με έγκυρο id του Drive.
+// 1) Από το Kinovea: μόνο οι γνωστές εικόνες με έγκυρο id του Drive· (2.35.1) η κάρτα σύνοψης δεν κρατιέται.
 const race = G.swimNormalizeRace_(Object.assign({}, race100, { graphics: race100.graphics.slice(0, 3) }));
-assert.deepStrictEqual(JSON.parse(JSON.stringify(race.graphics)), { summary, versus });
+assert.deepStrictEqual(JSON.parse(JSON.stringify(race.graphics)), { versus });
 assert.deepStrictEqual(JSON.parse(JSON.stringify(G.swimNormalizeRace_(Object.assign({}, race100, { graphics: 'x' })).graphics)), {});
 assert.deepStrictEqual(JSON.parse(JSON.stringify(G.swimNormalizeRace_(Object.assign({}, race100, { graphics: [{ id: 'summary', fileId: 'bad' }] })).graphics)), {});
 
-// 2) Η κάρτα σύνοψης στην πρώτη σελίδα, κάτω από τα πλακίδια, σε όλο το πλάτος· οι πίνακες μετά από αυτήν.
+// 2) (2.35.1) Χωρίς την κάρτα σύνοψης στην πρώτη σελίδα, ακόμη κι αν τη στείλει ένα Kinovea πριν από την 2.48.1: οι πίνακες στη
+// γραμμή 12, όπως χωρίς γραφικά.
 const layout = G.swimBuildLayout_(race, G.swimAnalyze_(race), {});
 const plainRace = G.swimNormalizeRace_(Object.assign({}, race100, { graphics: [] }));
 const plain = G.swimBuildLayout_(plainRace, G.swimAnalyze_(plainRace), {});
-const sIm = layout.images.find(im => im.fileId === summary);
-assert.ok(sIm && sIm.row === 13 && sIm.width === G.SWIM_GRAPHIC.width && sIm.height === G.SWIM_GRAPHIC.height && sIm.fit, JSON.stringify(sIm));
-assert.ok(sIm.x >= 0 && sIm.x + sIm.width <= 1124, 'inside the columns A-O');
-assert.ok(/γραφικά του βίντεο/.test(layout.grid.get(12, 1).v), layout.grid.get(12, 1).v);
-const rows = G.swimSummaryGraphicRows_(race);
-assert.ok(rows * G.SWIM_ROW_H >= G.SWIM_GRAPHIC.height + G.SWIM_ROW_H, 'room for the image: ' + rows);
-assert.strictEqual(layout.T0, plain.T0 + rows, 'the tables after the card');
-assert.ok(/^Εκκίνηση/.test(layout.grid.get(12 + rows, 1).v), 'start after the card: ' + layout.grid.get(12 + rows, 1).v);
-assert.ok(!plain.images.some(im => im.fileId === summary), 'no card without the graphic');
+assert.ok(!layout.images.some(im => im.fileId === summary), 'no summary card: ' + JSON.stringify(layout.images));
+assert.strictEqual(typeof G.swimSummaryGraphicRows_, 'undefined', 'no room kept for it');
+assert.strictEqual(layout.T0, plain.T0, 'the tables where they are without the card');
+assert.ok(/^Εκκίνηση/.test(layout.grid.get(12, 1).v), 'start at row 12: ' + layout.grid.get(12, 1).v);
 // Τα πλακίδια δείχνουν ακόμη τον τελικό χρόνο του πίνακα (μετατοπισμένο).
 const ft = layout.grid.get(9, 3).v;
 assert.ok(ft.indexOf('$B$' + (layout.T0 + cps.length - 1)) >= 0, 'final time tile: ' + ft);
@@ -91,7 +87,7 @@ assert.strictEqual(exp.chartImages, sh._charts.length, 'an image for each chart'
 const built = G.swimBuildLayout_(race, G.swimAnalyze_(race), { pageHeight: w => G.swimPdfPageHeight_(reports, w) });
 sh._charts.forEach((c, i) => assert.strictEqual(c.pos[0], built.charts[i].row, 'chart back at its row: ' + built.charts[i].title));
 assert.ok(!sh._images.some(im => im.blob && im.blob._name === 'chart.png'), 'the images of the charts removed');
-assert.ok(sh._images.some(im => im.blob === G._drive._files[summary]._blob), 'the summary card in the sheet');
+assert.ok(!sh._images.some(im => im.blob === G._drive._files[summary]._blob), 'no summary card in the sheet (2.35.1)');
 // Ένα γράφημα που δεν δίνει εικόνα μένει όπως είναι, τα άλλα γίνονται εικόνες.
 const one = sh._charts[0];
 one.getAs = () => { throw new Error('no image'); };
@@ -101,4 +97,4 @@ const exp2 = G._exports[G._exports.length - 1];
 assert.strictEqual(exp2.chartImages, n - 1);
 assert.strictEqual(exp2.printedCharts, 1);
 assert.strictEqual(sh._charts.length, n, 'no chart lost');
-console.log('test_graphics: ok (' + sh._charts.length + ' charts, card rows ' + rows + ')');
+console.log('test_graphics: ok (' + sh._charts.length + ' charts, no summary card)');

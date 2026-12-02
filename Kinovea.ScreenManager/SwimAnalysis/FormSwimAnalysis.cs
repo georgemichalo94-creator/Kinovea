@@ -123,7 +123,6 @@ namespace Kinovea.ScreenManager
         private Button btnAutoStrokes;
         private Label lblAutoStrokes;
         private CheckBox chkReel;
-        private CheckBox chkReelSummary;
         private CheckBox chkReelLabel;
         private Button btnTrack;
         private Label lblTrack;
@@ -885,7 +884,7 @@ namespace Kinovea.ScreenManager
                     manager.SetHud(chkHud.Checked);
             };
             toolTip.SetToolTip(chkHud, SwimLang.T("Τα γραφικά του αγώνα ως HUD, όπως το demo: πίνακας ανάλυσης αριστερά (χρόνος, φάση, ταχύτητα, συχνότητα),\n") +
-                SwimLang.T("περάσματα και καταγραφή δεξιά, χάρτης πισίνας κάτω, ενδείξεις πάνω στο βίντεο και «Η ανάλυση με μια ματιά» μετά τον τερματισμό.\n") +
+                SwimLang.T("περάσματα και καταγραφή δεξιά, χάρτης πισίνας κάτω, ενδείξεις πάνω στο βίντεο και ο τελικός χρόνος στον τερματισμό.\n") +
                 SwimLang.T("Τα κουτάκια δίπλα προσθέτουν τα πινακάκια: Δ και ΔΑΚ, γράφημα Δ, πίνακας τελικού, ταχύτητα. Χωρίς αυτό: τα πινακάκια όπως πριν.\n") +
                 SwimLang.T("Σε μικρή εικόνα (κάτω από 900×500) φαίνονται τα πινακάκια."));
             chkSplitBoard = new CheckBox { Text = SwimLang.T("Χρόνος, πέρασμα, Δ"), AutoSize = true, Margin = new Padding(6, 5, 3, 3) };
@@ -958,7 +957,7 @@ namespace Kinovea.ScreenManager
 
             string reelHelp = SwimLang.T("Τεχνική ανάλυση πάνω στο βίντεο, όπως στα reels κολύμβησης: ετικέτα που ακολουθεί τον αθλητή, χρόνος αγώνα με\n") +
                 SwimLang.T("χεριές του μήκους, συχνότητα και απόσταση του τελευταίου κύκλου, ταχύτητα, φάση (εκκίνηση, υποβρύχια, στυλ, στροφή),\n") +
-                SwimLang.T("σημάδια στην αντίδραση, την είσοδο, το breakout και τα περάσματα, γράφημα των κύκλων του μήκους και κάρτα σύνοψης μετά τον τερματισμό.\n") +
+                SwimLang.T("σημάδια στην αντίδραση, την είσοδο, το breakout και τα περάσματα και γράφημα των κύκλων του μήκους.\n") +
                 SwimLang.T("Οι χρόνοι και οι χεριές είναι από τα σημάδια της ανάλυσης· η απόσταση και η ταχύτητα ανά κύκλο εκτιμώνται από τα περάσματα (≈).\n") +
                 SwimLang.T("Αντικαθιστά τον χρόνο και το γράφημα ταχύτητας στο βίντεο, και μπαίνει και στην εξαγωγή βίντεο («και στις εξαγωγές»).");
             chkReel = new CheckBox { Text = SwimLang.T("στο βίντεο"), AutoSize = true, Margin = new Padding(6, 7, 3, 3) };
@@ -976,16 +975,6 @@ namespace Kinovea.ScreenManager
             Button btnDeleteTrack = new SwimNoFocusButton { Text = "✕", Width = 32, Height = 26, Margin = new Padding(2, 2, 0, 2) };
             btnDeleteTrack.Click += (s, e) => manager.DeleteTrack();
             toolTip.SetToolTip(btnDeleteTrack, SwimLang.T("Διαγραφή της ακολούθησης του αθλητή (η ετικέτα δεν φαίνεται πια)"));
-            chkReelSummary = new CheckBox { Text = SwimLang.T("σύνοψη στο τέλος"), AutoSize = true, Margin = new Padding(10, 7, 3, 3) };
-            chkReelSummary.CheckedChanged += (s, e) =>
-            {
-                if (!updating)
-                    manager.SetReelSummary(chkReelSummary.Checked);
-            };
-            toolTip.SetToolTip(chkReelSummary, SwimLang.T("Κάρτα με τα στοιχεία του αγώνα στο τέλος του βίντεο, με όλα τα γραφικά (και τους πίνακες) και στις εξαγωγές: τελικός χρόνος,\n") +
-                SwimLang.T("αντίδραση, 15μ., breakout, ενδιάμεσοι, χεριές, συχνότητα, απόσταση ανά κύκλο και ταχύτητα ανά τμήμα, ΔΑΚ κάθε 50άρι, στροφές −5/+15,\n") +
-                SwimLang.T("breakout στροφών, τελευταία 5μ. και η απόσταση κάθε κύκλου. Έρχεται ένα δευτερόλεπτο μετά τον τερματισμό (μετά τον πίνακα του τελικού, όταν υπάρχει).\n") +
-                SwimLang.T("Στο HUD είναι «Η ανάλυση με μια ματιά»."));
             // (2.39.1) The label of the athlete on the video on or off, the following kept (also the button of the bar beside the video).
             chkReelLabel = new CheckBox { Text = SwimLang.T("ταμπέλα αθλητή"), AutoSize = true, Margin = new Padding(10, 7, 3, 3) };
             chkReelLabel.CheckedChanged += (s, e) =>
@@ -996,7 +985,7 @@ namespace Kinovea.ScreenManager
             toolTip.SetToolTip(chkReelLabel, SwimLang.T("Η ταμπέλα με το όνομα και τη διαδρομή του αθλητή και ο κύκλος γύρω του, στο βίντεο και στις εξαγωγές (και στο βίντεο της αποστολής).\n") +
                 SwimLang.T("Χωρίς αυτήν η ακολούθηση μένει (τη χρειάζεται η σύγκριση με την αναφορά)."));
             lblTrack = new Label { AutoSize = true, ForeColor = SwimTheme.Dim, Margin = new Padding(6, 7, 0, 3), Text = "–" };
-            AddEventRow(t, SwimLang.T("Τεχνική ανάλυση (reel)"), null, null, reelHelp, chkReel, btnTrack, btnDeleteTrack, chkReelLabel, chkReelSummary, lblTrack);
+            AddEventRow(t, SwimLang.T("Τεχνική ανάλυση (reel)"), null, null, reelHelp, chkReel, btnTrack, btnDeleteTrack, chkReelLabel, lblTrack);
 
             AddEventRow(t, SwimLang.T("Πέρασμα σημείου ελέγχου"), PlayerScreenCommands.SwimSplit, SwimLang.T("Πέρασμα"),
                 SwimLang.T("Το κεφάλι περνά το επόμενο σημείο ελέγχου (25μ., 35μ., …). Στους τοίχους: το χέρι ακουμπά τον τοίχο."), Caption(SwimLang.T("Η κίτρινη γραμμή είναι το επόμενο σημείο.")));
@@ -1804,7 +1793,6 @@ namespace Kinovea.ScreenManager
                 chkAutoStrokes.Checked = settings.AutoStrokes;
                 chkLearnMarks.Checked = settings.LearnFromMarks;
                 chkReel.Checked = settings.ReelOverlay;
-                chkReelSummary.Checked = settings.ReelSummary;
                 chkReelLabel.Checked = settings.ReelLabel;
                 cmbCorner.SelectedIndex = Math.Max(0, Array.IndexOf(corners, settings.OverlayCorner));
             }

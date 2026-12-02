@@ -412,7 +412,6 @@ public static class ReelDemo
                         scene.Timing = timing;
                         scene.Timestamp = Ts(t);
                         scene.Time = timing.Seconds(scene.Timestamp, race.StartTimestamp.Value);
-                        scene.Summary = true;
                         scene.Final = final;
                         scene.BoardName = race.Athlete;
                         scene.Delta = true;

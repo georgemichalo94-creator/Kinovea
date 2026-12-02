@@ -255,7 +255,8 @@ function races(files, reference) {
       turns: { 50: { underwaterDist: 8.4, turnTime: 0.85 } }, finishLastStrokeDist: 0.4 },
     reference, compare: { pb: 'auto' }, finals: finalsOf(),
     finalFrame: { fileId: files.final, t: 57.94 },
-    graphics: [{ id: 'summary', fileId: files.summary }, { id: 'versus', fileId: files.versus }],
+    // (2.35.1) Without the summary card: the script before the English lays it out, this one does not take it any more (test_graphics).
+    graphics: [{ id: 'versus', fileId: files.versus }],
     tech: {
       phases: [
         { id: 'start', kind: 'start', label: 'Εκκίνηση', values: { reaction: 0.21, handsOff: 0.39, backFoot: 0.55, blockTime: 0.7, blockPhase: 0.49, flight: 0.32,
@@ -381,7 +382,7 @@ const Rold = races(envOld.files, envOld.reference), Rnew = races(envNew.files, e
 const outOld = postAll(envOld, Rold, undefined);
 const outNew = postAll(envNew, Rnew, 'el');
 const vOld = versionOf(ORIGINAL), vNew = versionOf(CURRENT);
-assert.strictEqual(vNew, '2.35.0');
+assert.strictEqual(vNew, '2.35.1');
 const norm = (x, v) => JSON.parse(JSON.stringify(x).split(v).join('<version>'));
 // 2.8.0: οι αναλύσεις του αθλητή και με τους χρόνους τους (για σύγκριση στο βίντεο)· το PDF λέει αν έγινε η πρώτη σελίδα (εδώ
 // όχι: χωρίς copyTo).
@@ -493,7 +494,7 @@ like(/^=IF\(COUNT\(L\d+,L\d+\)=0,"Swimming Performance Index \(average of the 50
 like(/^100m Butterfly · Pool 50m · Final$/, 'event line');
 like(/^Test Swim Club · Reg\. no\. 910001 · Women · 2008$/, 'club line');
 like(/^TESTER Anna {2}\(Lane 4\)$/, 'athlete and lane');
-like(/^Updated .* · version 2\.35\.0$/, 'version line');
+like(/^Updated .* · version 2\.35\.1$/, 'version line');
 has('Turn 50m'); has('Start 2'); has('Turn 3'); has('Angle: Knee (°)'); has('Water entry angle (°)'); has('Angle: ' + CUSTOM_ANGLE + ' (°)');
 has('Shoulder'); has('Trunk'); has('Angle');
 like(/^Start · Start signal · Ready position · t = 0\.00 s$/, 'snapshot title with the event before the stage');

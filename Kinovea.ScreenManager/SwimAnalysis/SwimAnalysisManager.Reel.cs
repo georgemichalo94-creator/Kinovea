@@ -88,13 +88,6 @@ namespace Kinovea.ScreenManager
                 form.RefreshReel();
         }
 
-        public void SetReelSummary(bool on)
-        {
-            Settings.ReelSummary = on;
-            Settings.Save();
-            InvalidatePlayer();
-        }
-
         /// <summary>(2.39.1) The label of the athlete on the video on or off (the bar «Ταμπέλα αθλητή», the box of the panel).</summary>
         public void SetReelLabel(bool on)
         {
@@ -397,11 +390,9 @@ namespace Kinovea.ScreenManager
                 Time = Timing.Seconds(timestamp, Race.StartTimestamp.Value),
                 FromImage = fromImage,
                 Label = Settings.ReelLabel,
-                Summary = Settings.ReelSummary,
                 Final = Settings.ShowFinalsBoard && PickTarget == SwimPickTarget.None ? FinalForRace() : null,
                 BoardName = BoardName(Race.Athlete),
                 Delta = Settings.ShowDeltaChart,
-                VideoEnd = VideoEndSeconds(),
                 Intro = intro ? IntroSeconds(timestamp) : null
             };
             SwimReelPainter.Paint(g, size, scene);
@@ -437,9 +428,9 @@ namespace Kinovea.ScreenManager
         private readonly HashSet<string> reportGraphicsMissed = new HashSet<string>();
 
         /// <summary>
-        /// The graphics of the video for the PDF report (PNG): "summary", the summary card of the race; "versus", the race against the
-        /// final of the event (or the reference) after the touch. Empty while the race has no finish. (2.24.0) A technique analysis: the
-        /// panels of its best start and turn ("panel-start", "panel-turn").
+        /// The graphics of the video for the PDF report (PNG): "versus", the race against the final of the event (or the reference) after
+        /// the touch (2.48.1: no "summary" any more, the summary card is gone). Empty while the race has no finish. (2.24.0) A technique
+        /// analysis: the panels of its best start and turn ("panel-start", "panel-turn").
         /// </summary>
         private Dictionary<string, byte[]> RenderReportGraphics()
         {
@@ -452,28 +443,6 @@ namespace Kinovea.ScreenManager
                 return images;
 
             SwimFinal final = FinalForRace();
-            try
-            {
-                SwimReelScene scene = new SwimReelScene
-                {
-                    Race = Race,
-                    Computed = Computed,
-                    Reel = reel,
-                    Timing = Timing,
-                    Time = reel.Finish.Value + 10,
-                    Summary = true,
-                    SummaryOnly = true,
-                    Final = final,
-                    BoardName = BoardName(Race.Athlete),
-                    Delta = true
-                };
-                images["summary"] = RenderGraphic(g => SwimReelPainter.Paint(g, ReportGraphicSize, scene));
-            }
-            catch (Exception e)
-            {
-                log.Error("Could not draw the summary card of the report.", e);
-            }
-
             if (final != null || Computed.Reference != null)
             {
                 try

@@ -98,7 +98,7 @@ namespace Kinovea.ScreenManager
 
         /// <summary>
         /// Since 2.9.1: the graphics of a race as the HUD of the demo (the panel of the analysis on the left, the checkpoints and the
-        /// log on the right, the map of the pool below, the call-outs on the video and «Η ανάλυση με μια ματιά» after the finish); the
+        /// log on the right, the map of the pool below, the call-outs on the video and the final time at the finish); the
         /// boards of before are added to it with «Στο βίντεο» (Δ and ΔΑΚ, the Δ chart, the board of the final, the speed). Off: the
         /// boards as before («Πινακάκια»).
         /// </summary>
@@ -212,9 +212,6 @@ namespace Kinovea.ScreenManager
         /// It replaces the race board and the velocity chart.
         /// </summary>
         public bool ReelOverlay = false;
-
-        /// <summary>Technical view: summary card of the race after the finish.</summary>
-        public bool ReelSummary = true;
 
         /// <summary>
         /// (2.39.1) The label of the athlete on the video (his name and lane, the arcs around him) where he is followed: on the screen, in

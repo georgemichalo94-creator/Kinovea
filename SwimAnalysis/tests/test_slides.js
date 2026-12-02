@@ -84,7 +84,7 @@ all().forEach(p => VARIANTS.forEach(v => {
   assert.ok(asked.slides && asked.slides.html.indexOf('<section class="sl v') > 0 && asked.slides.video >= 8 && asked.slides.social >= 6, 'the slides when asked');
   assert.strictEqual(asked.html, plain.html, 'the pages the same with the slides');
   assert.ok(short.slides && short.slides.video <= 4, 'the slides of the short analysis: ' + (short.slides && short.slides.video));
-  assert.strictEqual(asked.version, '2.35.0');
+  assert.strictEqual(asked.version, '2.35.1');
 }
 // (2.33.0) A relay with its swimmers, the frames of its exchanges and the zones of its legs (FICTIONAL): each leg as its own race (its time
 // from the touch before it, as the PDF), each exchange with its two frames ({{SNAP:id}}, put in by Kinovea) before the leg it starts, the
