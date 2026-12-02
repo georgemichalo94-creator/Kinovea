@@ -500,7 +500,7 @@ namespace Kinovea.ScreenManager
             string phase = reel.PhaseAt(t);
             string phaseText = SwimLang.Upper(SwimLang.T(phase));
             Font phaseFont = F(9f, k, false, FontStyle.Bold);
-            Color dot = phase == "ΥΠΟΒΡΥΧΙΑ" ? SwimTheme.Green : (phase == "ΤΕΡΜΑΤΙΣΜΟΣ" || phase == "ΣΤΡΟΦΗ" ? SwimTheme.Amber : SwimTheme.Accent);
+            Color dot = phase == "ΥΠΟΒΡΥΧΙΑ" ? SwimTheme.Green : (phase == "ΤΕΡΜΑΤΙΣΜΟΣ" || phase == "ΣΤΡΟΦΗ" || phase == "ΑΛΛΑΓΗ" ? SwimTheme.Amber : SwimTheme.Accent);
             RectangleF pill = new RectangleF(r.Left, r.Bottom + 8 * k, SwimTheme.TrackedWidth(g, phaseText, phaseFont, 0.12f) + 36 * k, 24 * k);
             float phaseIn = ig.Fade(1.25);
             Part(g, pill, phaseIn, ig.Rise(phaseIn), layer =>
@@ -763,8 +763,9 @@ namespace Kinovea.ScreenManager
                 // over the speed and the ΔΑΚ with «ΣΤΡΟΦΗ» on its left where it fits.
                 List<SwimRow> shownRows = rows.Where(row => row.D < total && inView(row.D)).ToList();
                 bool dense = shownRows.Count > 0 && plot.Width / shownRows.Count < 7 * k;
-                string turnText = SwimLang.Upper(SwimLang.T("ΣΤΡΟΦΗ"));
-                float turnW = SwimTheme.TrackedWidth(g, turnText, small, 0.1f);
+                // (2.47.0) The walls of the exchanges of a relay: «ΑΛΛΑΓΗ», not «ΣΤΡΟΦΗ».
+                string turnText = SwimLang.Upper(SwimLang.T("ΣΤΡΟΦΗ")), exchangeText = SwimLang.Upper(SwimLang.T("ΑΛΛΑΓΗ"));
+                float turnW = SwimTheme.TrackedWidth(g, turnText, small, 0.1f), exchangeW = SwimTheme.TrackedWidth(g, exchangeText, small, 0.1f);
                 float lastTurn = plot.Left;
                 using (Pen passed = new Pen(Color.FromArgb(220, SwimTheme.Amber), Math.Max(1f, 0.9f * k)) { DashStyle = DashStyle.Dash })
                 using (Pen coming = new Pen(Color.FromArgb(150, SwimTheme.Faint), Math.Max(1f, 0.9f * k)) { DashStyle = DashStyle.Dash })
@@ -784,10 +785,12 @@ namespace Kinovea.ScreenManager
                         }
 
                         g.DrawLine(done ? wallPassed : wallComing, x, plot.Top, x, plot.Bottom);
-                        RectangleF box = new RectangleF(x - 4 * k - turnW, plot.Top + 2 * k, turnW, smallH);
+                        bool exchange = reel.IsExchangeWall(row.D);
+                        float wallW = exchange ? exchangeW : turnW;
+                        RectangleF box = new RectangleF(x - 4 * k - wallW, plot.Top + 2 * k, wallW, smallH);
                         if (box.Left > lastTurn + 4 * k)
                         {
-                            Caps(g, turnText, small, done ? SwimTheme.Text : SwimTheme.Faint, x - 4 * k, plot.Top + 2 * k, true, 0.1f);
+                            Caps(g, exchange ? exchangeText : turnText, small, done ? SwimTheme.Text : SwimTheme.Faint, x - 4 * k, plot.Top + 2 * k, true, 0.1f);
                             taken.Add(box);
                         }
 

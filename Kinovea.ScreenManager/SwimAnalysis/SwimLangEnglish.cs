@@ -1663,6 +1663,7 @@ namespace Kinovea.ScreenManager
             { "στο σχοινί Β (το άλλο σχοινί του διαδρόμου)", "on rope B (the other rope of the lane)" },
             { "στον υπολογιστή · ανεβαίνει με την επόμενη Αποστολή", "on the computer · uploads with the next Send" },
             { "στροφή", "turn" },
+            { "αλλαγή", "exchange" },
             { "στροφή ", "turn " },
             { "συνεχίζει μόνος του ως το PDF · Esc: σταμάτημα.", "carries on by itself up to the PDF · Esc: stop." },
             { "συνεχίζει σε {0} s", "continues in {0} s" },

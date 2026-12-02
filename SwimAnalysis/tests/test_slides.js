@@ -116,6 +116,19 @@ all().forEach(p => VARIANTS.forEach(v => {
   });
   const html = r.html.replace(/<style>[\s\S]*?<\/style>/, '');
   assert.ok(!BAD.test(html), 'no NaN in the slides of the relay: ' + (html.match(BAD) || [''])[0]);
+  // The track of the start of a leg: without its entry (not marked, no distance) the stretch from the exchange to the breakout is the flight
+  // and the under water together, never the flight alone; with it, the flight to the entry and then the under water.
+  const names = sec => (sec.match(/fill="#0B111A">([^<]*)<\/text>/g) || []).map(m0 => m0.replace(/^[^>]*>|<\/text>$/g, '')).join('|');
+  const raw2 = Object.assign({}, raw, { entries: (p.race.entries || []).slice(0, 1), relayExchanges: ex.map(e => Object.assign({}, e, { entryDist: null })) });
+  const race2 = G.swimNormalizeRace_(JSON.parse(JSON.stringify(raw2)));
+  const r2 = V2.slides(V2.fromScript(race2, G.swimAnalyze_(race2), {}), {});
+  const legSecs = r2.html.split('<section').slice(1).filter(s0 => / v lgs/.test(s0.slice(0, 40)));
+  assert.strictEqual(legSecs.length, 4, 'the four legs');
+  legSecs.slice(1).forEach((s0, i) => {
+    const n0 = names(s0);
+    assert.ok(/^Πτ(ήση|\.) \+ υποβρ/.test(n0) && n0.indexOf('Πτήση|') < 0, 'leg ' + (i + 2) + ' without its entry: ' + n0);
+  });
+  assert.ok(/^Πτήση\|Υποβρύχια/.test(names(legSecs[0])), 'leg 1 with its entry: ' + names(legSecs[0]));
 }
 assert.ok(speedPosts > 100, 'speed posts checked: ' + speedPosts);
 console.log('test_slides: ' + built + ' slide sets OK (' + speedPosts + ' speed posts with the start)');

@@ -1049,7 +1049,7 @@ namespace Kinovea.ScreenManager
             int lap = reel.LapAt(t);
             double breakout;
             bool known = TryBreakoutTime(s, lap, out breakout);
-            string where = lap == 0 ? SwimLang.T("εκκίνηση") : SwimLang.T("στροφή");
+            string where = lap == 0 ? SwimLang.T("εκκίνηση") : (reel.IsExchangeLap(lap) ? SwimLang.T("αλλαγή") : SwimLang.T("στροφή"));
             double bd;
             if (known && t >= breakout && reel.BreakoutDistances.TryGetValue(lap, out bd))
             {

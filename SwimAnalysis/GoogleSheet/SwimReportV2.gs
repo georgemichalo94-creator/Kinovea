@@ -2932,14 +2932,18 @@ var SwimV2 = (function () {
     const ev = [{ d: 0, t: s.block, name: f0 }, ok(s.entryDist) ? { d: s.entryDist, t: s.entryT, name: 'Είσοδος' } : null,
       ok(s.bd) ? { d: s.bd, t: s.bt, name: 'Έξοδος' } : null, { d: 15, t: s.t15, name: '15' + I.u }].filter(q => q);
     let g = `<rect x="${x0}" y="${yT}" width="${x1 - x0}" height="${th}" rx="${th / 2}" fill="rgba(255,255,255,0.08)"/>`;
-    const names = { [f0]: 'Πτήση', 'Είσοδος': 'Υποβρύχια φάση', 'Έξοδος': 'Κολύμβηση' };
-    const cols = { 'Πτήση': '#5A8EDC', 'Υποβρύχια φάση': '#2BB3A0', 'Κολύμβηση': '#F08A3E' };
+    // (2.33.0) The name of a stretch from its two ends: without the entry the stretch to the breakout is the flight and the under water
+    // together (a leg of a relay whose entry is not marked), not the flight alone.
+    const nameOf = (A, B) => A.name === f0 ? (B.name === 'Είσοδος' ? 'Πτήση' : B.name === 'Έξοδος' ? 'Πτήση + υποβρύχια' : 'Ως τα 15' + I.u)
+      : A.name === 'Είσοδος' ? (B.name === 'Έξοδος' ? 'Υποβρύχια φάση' : 'Υποβρύχια + κολύμβηση') : 'Κολύμβηση';
+    const shortOf = { 'Πτήση + υποβρύχια': 'Πτ. + υποβρ.', 'Υποβρύχια + κολύμβηση': 'Υποβρ. + κολ.' };
+    const cols = { 'Πτήση': '#5A8EDC', 'Υποβρύχια φάση': '#2BB3A0', 'Κολύμβηση': '#F08A3E', 'Πτήση + υποβρύχια': '#4AA2C8', 'Υποβρύχια + κολύμβηση': '#9AA27A' };
     const vel = { 'Πτήση': s.sigEntryVel, 'Υποβρύχια φάση': s.entryBoVel, 'Κολύμβηση': s.bo15Vel };
     for (let i = 0; i < ev.length - 1; i++) {
-      const A = ev[i], B = ev[i + 1], nm = names[A.name] || '', xa = Xd(A.d), xb = Xd(B.d);
+      const A = ev[i], B = ev[i + 1], nm = nameOf(A, B), xa = Xd(A.d), xb = Xd(B.d);
       g += `<rect x="${(xa + 3).toFixed(1)}" y="${yT}" width="${Math.max(2, xb - xa - 6).toFixed(1)}" height="${th}" rx="${th / 2}" fill="${cols[nm] || '#5A8EDC'}"/>`;
       const label = nm === 'Υποβρύχια φάση' && ok(s.kicks) ? `${nm} · ${s.kicks} δελφ.` : nm;
-      if (xb - xa > fs * 4) g += `<text x="${((xa + xb) / 2).toFixed(1)}" y="${(yT + th * 0.5 + fs * 0.33).toFixed(1)}" text-anchor="middle" font-size="${fs * 0.8}" font-weight="800" fill="#0B111A">${esc(xb - xa > fs * 9 ? label : nm.split(' ')[0])}</text>`;
+      if (xb - xa > fs * 4) g += `<text x="${((xa + xb) / 2).toFixed(1)}" y="${(yT + th * 0.5 + fs * 0.33).toFixed(1)}" text-anchor="middle" font-size="${fs * 0.8}" font-weight="800" fill="#0B111A">${esc(xb - xa > fs * 9 ? label : (shortOf[nm] || nm.split(' ')[0]))}</text>`;
       if (ok(vel[nm])) g += `<text x="${((xa + xb) / 2).toFixed(1)}" y="${(yT + th + fs * 1.75).toFixed(1)}" text-anchor="middle" font-size="${fs * 0.95}" font-weight="800" fill="#FFFFFF">${F(vel[nm])} <tspan font-size="${fs * 0.7}" font-weight="600" fill="${K.dim}">m/s</tspan></text>`;
     }
     ev.forEach((e, i) => {

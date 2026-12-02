@@ -969,6 +969,26 @@ public static class ReelPreview
                 errors.AppendLine(string.Format(ci, "relay dial: before the wall of {0} «{1}», the zone of leg {2} is {3}", blk.To, dial, leg + 1, want));
         }
 
+        // The walls of the exchanges are exchanges, not turns: the board of the wall («αλλαγή»), the phase just after the touch («ΑΛΛΑΓΗ»,
+        // never «ΣΤΡΟΦΗ»); the turns inside a leg stay turns.
+        foreach (SwimRow wallRow in c.Rows.Where(r => r.T.HasValue && r.D < relay.Distance && r.D % relay.Pool == 0))
+        {
+            bool exchange = SwimRelay.ExchangeAt(relay, wallRow.D) > 0;
+            if (reel.IsExchangeWall(wallRow.D) != exchange)
+                errors.AppendLine(string.Format(ci, "relay walls: the wall of {0} told {1}", wallRow.D, exchange ? "a turn" : "an exchange"));
+            SwimReelBadge badge = reel.Badges.FirstOrDefault(x => Math.Abs(x.Time - wallRow.OnVideo) < 0.02 || x.Title == wallRow.D.ToString(ci) + " M");
+            string phase = reel.PhaseAt(wallRow.T.Value + 0.05);
+            string wantDetail = exchange ? "αλλαγή" : "στροφή";
+            bool okDetail = badge != null && badge.Detail == wantDetail;
+            bool okPhase = exchange ? phase != "ΣΤΡΟΦΗ" : phase != "ΑΛΛΑΓΗ";
+            text.AppendLine(string.Format(ci, "wall {0}: {1} · board «{2}» · phase «{3}» · {4}", wallRow.D, exchange ? "exchange" : "turn",
+                badge != null ? badge.Detail : "-", phase, okDetail && okPhase ? "ok" : "WRONG"));
+            if (!okDetail)
+                errors.AppendLine(string.Format(ci, "relay walls: the board of {0} says «{1}», want «{2}»", wallRow.D, badge != null ? badge.Detail : "(none)", wantDetail));
+            if (!okPhase)
+                errors.AppendLine(string.Format(ci, "relay walls: the phase after the wall of {0} is «{1}»", wallRow.D, phase));
+        }
+
         File.WriteAllText(Path.Combine(folder, "relaydock.txt"), text.ToString(), Encoding.UTF8);
     }
 

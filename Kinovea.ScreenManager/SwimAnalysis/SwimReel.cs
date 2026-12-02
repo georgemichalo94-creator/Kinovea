@@ -175,6 +175,9 @@ namespace Kinovea.ScreenManager
         public int Distance;
         public int Pool = 50;
 
+        /// <summary>(2.47.0) The distance of a leg of a relay of four (0: not a relay): its walls are the exchanges, not turns.</summary>
+        public int LegDistance;
+
         /// <summary>Final time (s) on the video (the frame of the finish), null until the finish is marked.</summary>
         public double? Finish;
 
@@ -250,6 +253,7 @@ namespace Kinovea.ScreenManager
             reel.UnitShort = race.IsYards ? "yd" : "m";
             reel.Distance = race.Distance;
             reel.Pool = Math.Max(1, race.Pool);
+            reel.LegDistance = race.IsRelayOfFour ? race.LegDistance : 0;
 
             // Distance-time model: the start and the checkpoints with a time, all increasing. The curve on the times of the race (T, the
             // official one where typed), the swimmer on the video at OnVideo (2.32.0: T too, the official time also when the mark is a
@@ -691,7 +695,7 @@ namespace Kinovea.ScreenManager
                 else if (wall)
                 {
                     title = row.D.ToString(CultureInfo.InvariantCulture) + " " + UnitShort.ToUpperInvariant();
-                    detail = SwimLang.T("στροφή");
+                    detail = IsExchangeWall(row.D) ? SwimLang.T("αλλαγή") : SwimLang.T("στροφή");
                     tone = SwimReelTone.Amber;
                 }
                 else
@@ -1418,6 +1422,18 @@ namespace Kinovea.ScreenManager
             return Finish ?? double.PositiveInfinity;
         }
 
+        /// <summary>(2.47.0) The wall (in pool units from the start) is an exchange of a relay of four, not a turn.</summary>
+        public bool IsExchangeWall(int wall)
+        {
+            return LegDistance > 0 && wall > 0 && wall < Distance && wall % LegDistance == 0;
+        }
+
+        /// <summary>(2.47.0) The lap (from 0) starts at an exchange of a relay of four, not at a turn.</summary>
+        public bool IsExchangeLap(int lap)
+        {
+            return lap > 0 && IsExchangeWall(lap * Pool);
+        }
+
         /// <summary>Lap at a time after the start (0 = first length).</summary>
         public int LapAt(double t)
         {
@@ -1505,7 +1521,7 @@ namespace Kinovea.ScreenManager
             {
                 double push = !double.IsNaN(inWater) ? inWater : lapFeetOff[lap];
                 if (double.IsNaN(push) || t < push)
-                    return "ΣΤΡΟΦΗ";
+                    return IsExchangeLap(lap) ? "ΑΛΛΑΓΗ" : "ΣΤΡΟΦΗ";
                 return "ΥΠΟΒΡΥΧΙΑ";
             }
 
