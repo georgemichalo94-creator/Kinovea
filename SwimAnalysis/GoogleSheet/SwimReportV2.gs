@@ -18,7 +18,49 @@
 var SwimV2 = (function () {
   'use strict';
 
-  const STYLE_NAME = { fs: 'Ελεύθερο', bk: 'Ύπτιο', br: 'Πρόσθιο', fly: 'Πεταλούδα', im: 'Μικτή' };
+  // ---------------------------------------------------------------------------------------------------------------------------
+  // (2.34.0) The language of the report
+  // ---------------------------------------------------------------------------------------------------------------------------
+  // The pages, the slides and the posts in English when the request asks for it (SWIM_LANG_ of SwimRaceAnalysis.gs is 'en'), else as
+  // they are written. _t('…'): a text (also a value that came in Greek, as the names of the stretches); _l`…`: a template literal, its key
+  // its texts with {0}, {1}… in the place of its values, so that the English puts them where its sentence needs them; tr({…}): a table
+  // made when the file loads (in Greek then), translated where it is read. The English: SWIM_V2_EN at the end of the file. A text
+  // without English stays as it is (missing() lists them, for the tests).
+  const inEnglish = () => typeof SWIM_LANG_ !== 'undefined' && SWIM_LANG_ === 'en';
+  const hasEn = k => Object.prototype.hasOwnProperty.call(SWIM_V2_EN, k);
+  const MISSING = new Set();
+  const KEYS = new Map();
+  function _t(s) {
+    if (typeof s !== 'string' || !inEnglish()) return s;
+    if (hasEn(s)) return SWIM_V2_EN[s];
+    if (/[\u0370-\u03FF\u1F00-\u1FFF]/.test(s)) MISSING.add(s);
+    return s;
+  }
+  function _l(strings) {
+    const n = arguments.length, args = arguments;
+    if (inEnglish()) {
+      let key = KEYS.get(strings);
+      if (key === undefined) {
+        key = strings[0];
+        for (let i = 1; i < strings.length; i++) key += '{' + (i - 1) + '}' + strings[i];
+        KEYS.set(strings, key);
+      }
+      if (hasEn(key)) return SWIM_V2_EN[key].replace(/\{(\d+)\}/g, (all, k) => { const i = Number(k) + 1; return i < n ? String(args[i]) : all; });
+      MISSING.add(key);
+    }
+    let text = strings[0];
+    for (let i = 1; i < n; i++) text += String(args[i]) + strings[i];
+    return text;
+  }
+  function tr(table) {
+    const out = Array.isArray(table) ? [] : {};
+    Object.keys(table).forEach(k => Object.defineProperty(out, k, { get: () => _t(table[k]), enumerable: true }));
+    return out;
+  }
+  /** A value that came with the race in Greek (the round, the category, the pool): in English as the sheet writes it (swimL_). */
+  const dataT = v => inEnglish() && typeof swimL_ === 'function' && typeof v === 'string' ? swimL_(v) : v;
+
+  const STYLE_NAME = tr({ fs: 'Ελεύθερο', bk: 'Ύπτιο', br: 'Πρόσθιο', fly: 'Πεταλούδα', im: 'Μικτή' });
   const IM_ORDER = ['fly', 'bk', 'br', 'fs'];
   const MEDLEY_RELAY = ['bk', 'br', 'fly', 'fs'];
   const PPC = s => (s === 'fs' || s === 'bk') ? 2 : 1;
@@ -243,8 +285,8 @@ var SwimV2 = (function () {
     const x0 = labelW + (w - labelW - noteW) / 2, half = (w - labelW - noteW) / 2 - 8;
     const X = v => x0 + half * v / amp;
     const fmt = o.fmt || (v => (v > 0.004 ? '+' : v < -0.004 ? '−' : '±') + Math.abs(v).toFixed(2));
-    let g = `<text x="${(x0 - 8).toFixed(1)}" y="11" class="ax" text-anchor="end">← ${esc(o.leftLabel || 'πιο γρήγορα')}</text>` +
-      `<text x="${(x0 + 8).toFixed(1)}" y="11" class="ax">${esc(o.rightLabel || 'πιο αργά')} →</text>`;
+    let g = `<text x="${(x0 - 8).toFixed(1)}" y="11" class="ax" text-anchor="end">← ${esc(o.leftLabel || _t('πιο γρήγορα'))}</text>` +
+      `<text x="${(x0 + 8).toFixed(1)}" y="11" class="ax">${esc(o.rightLabel || _t('πιο αργά'))} →</text>`;
     o.items.forEach((it, i) => {
       const y = 20 + i * rowH, cy = y + rowH / 2;
       if (i % 2 === 0) g += `<rect x="0" y="${y}" width="${w}" height="${rowH}" fill="#F7F9FB"/>`;
@@ -298,9 +340,9 @@ var SwimV2 = (function () {
     const w = o.w, h = 150, l = 18, r = 18, X = d => l + (w - l - r) * d / 15;
     const s = o.s;
     const zones = [
-      { from: 0, to: s.entryDist, name: 'Πτήση', color: '#DCE7F7' },
-      { from: s.entryDist, to: s.bd, name: 'Υποβρύχια φάση', color: '#C5D8F2' },
-      { from: s.bd, to: 15, name: 'Κολύμβηση', color: '#E8EEF5' }
+      { from: 0, to: s.entryDist, name: _t('Πτήση'), color: '#DCE7F7' },
+      { from: s.entryDist, to: s.bd, name: _t('Υποβρύχια φάση'), color: '#C5D8F2' },
+      { from: s.bd, to: 15, name: _t('Κολύμβηση'), color: '#E8EEF5' }
     ];
     let g = '';
     zones.forEach(z => {
@@ -310,14 +352,14 @@ var SwimV2 = (function () {
     // Distance axis.
     for (let d = 0; d <= 15; d += 5) {
       g += `<line x1="${X(d).toFixed(1)}" y1="88" x2="${X(d).toFixed(1)}" y2="93" stroke="${C.axis}"/>`;
-      g += `<text x="${X(d).toFixed(1)}" y="104" class="ax" text-anchor="middle">${d} μ.</text>`;
+      g += _l`<text x="${X(d).toFixed(1)}" y="104" class="ax" text-anchor="middle">${d} μ.</text>`;
     }
     g += `<line x1="${X(0)}" y1="88" x2="${X(15)}" y2="88" stroke="${C.axis}"/>`;
     const ev = [
-      { d: 0, t: s.block, top: 'Βατήρας', sub: o.fmt(s.block) + ' s' },
-      { d: s.entryDist, t: s.entryT, top: s.entryHead ? 'Είσοδος κεφαλιού' : 'Είσοδος', sub: o.fmt(s.entryT) + ' s · ' + fx(s.entryDist, 2) + ' μ.' },
-      { d: s.bd, t: s.bt, top: 'Έξοδος', sub: o.fmt(s.bt) + ' s · ' + fx(s.bd, 2) + ' μ.' },
-      { d: 15, t: s.t15, top: '15 μ.', sub: o.fmt(s.t15) + ' s' }
+      { d: 0, t: s.block, top: _t('Βατήρας'), sub: o.fmt(s.block) + ' s' },
+      { d: s.entryDist, t: s.entryT, top: s.entryHead ? _t('Είσοδος κεφαλιού') : _t('Είσοδος'), sub: o.fmt(s.entryT) + ' s · ' + fx(s.entryDist, 2) + _t(' μ.') },
+      { d: s.bd, t: s.bt, top: _t('Έξοδος'), sub: o.fmt(s.bt) + ' s · ' + fx(s.bd, 2) + _t(' μ.') },
+      { d: 15, t: s.t15, top: _t('15 μ.'), sub: o.fmt(s.t15) + ' s' }
     ];
     const close = 15 - s.bd < 2.6;
     ev.forEach((e, i) => {
@@ -331,16 +373,16 @@ var SwimV2 = (function () {
     });
     // Speeds under the zones.
     const sp = [
-      { a: 0, b: s.entryDist, v: s.sigEntryVel, txt: 'σήμα → είσοδος' },
-      { a: s.entryDist, b: s.bd, v: s.entryBoVel, txt: 'είσοδος → έξοδος' },
-      { a: s.bd, b: 15, v: s.bo15Vel, txt: s.bo15Slow ? 'έξοδος → 15 μ. ⚠' : 'έξοδος → 15 μ.' }
+      { a: 0, b: s.entryDist, v: s.sigEntryVel, txt: _t('σήμα → είσοδος') },
+      { a: s.entryDist, b: s.bd, v: s.entryBoVel, txt: _t('είσοδος → έξοδος') },
+      { a: s.bd, b: 15, v: s.bo15Vel, txt: s.bo15Slow ? _t('έξοδος → 15 μ. ⚠') : _t('έξοδος → 15 μ.') }
     ];
     sp.forEach(z => {
       const cx = (X(z.a) + X(z.b)) / 2;
       g += `<text x="${cx.toFixed(1)}" y="124" class="sv2" text-anchor="middle">${fx(z.v, 2)} m/s</text>`;
       g += `<text x="${cx.toFixed(1)}" y="138" class="ax" text-anchor="middle">${esc(z.txt)}</text>`;
     });
-    if (isNum(s.kicks)) g += `<text x="${((X(s.entryDist) + X(s.bd)) / 2).toFixed(1)}" y="50" class="ax" text-anchor="middle">${s.kicks} δελφινισμοί</text>`;
+    if (isNum(s.kicks)) g += _l`<text x="${((X(s.entryDist) + X(s.bd)) / 2).toFixed(1)}" y="50" class="ax" text-anchor="middle">${s.kicks} δελφινισμοί</text>`;
     return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="chart">${g}</svg>`;
   }
 
@@ -349,9 +391,9 @@ var SwimV2 = (function () {
     const w = o.w, h = 128, l = 18, r = 18, X = d => l + (w - l - r) * (d + 5) / 20;
     const t = o.t;
     const zones = [
-      { from: -5, to: 0, name: 'Προσέγγιση', color: '#E8EEF5' },
-      { from: 0, to: t.bd, name: 'Στροφή · υποβρύχια φάση', color: '#C5D8F2' },
-      { from: t.bd, to: 15, name: 'Κολύμβηση', color: '#E8EEF5' }
+      { from: -5, to: 0, name: _t('Προσέγγιση'), color: '#E8EEF5' },
+      { from: 0, to: t.bd, name: _t('Στροφή · υποβρύχια φάση'), color: '#C5D8F2' },
+      { from: t.bd, to: 15, name: _t('Κολύμβηση'), color: '#E8EEF5' }
     ];
     let g = '';
     zones.forEach(z => {
@@ -360,14 +402,14 @@ var SwimV2 = (function () {
     });
     for (let d = -5; d <= 15; d += 5) {
       g += `<line x1="${X(d).toFixed(1)}" y1="82" x2="${X(d).toFixed(1)}" y2="87" stroke="${C.axis}"/>`;
-      g += `<text x="${X(d).toFixed(1)}" y="98" class="ax" text-anchor="middle">${d === 0 ? 'τοίχος' : (d > 0 ? '+' : '−') + Math.abs(d) + ' μ.'}</text>`;
+      g += `<text x="${X(d).toFixed(1)}" y="98" class="ax" text-anchor="middle">${d === 0 ? _t('τοίχος') : (d > 0 ? '+' : '−') + Math.abs(d) + _t(' μ.')}</text>`;
     }
     g += `<line x1="${X(-5)}" y1="82" x2="${X(15)}" y2="82" stroke="${C.axis}"/>`;
     const ev = [
-      { d: -5, top: '−5 μ.', sub: '' },
-      { d: 0, top: 'Τοίχος', sub: o.fmt(t.in5) + ' s από −5' },
-      { d: t.bd, top: 'Έξοδος', sub: fx(t.bd, 1) + ' μ.' + (isNum(t.kicks) ? ' · ' + t.kicks + ' δελφ.' : typeof t.kicks === 'string' && t.kicks !== '–' ? ' · ' + t.kicks + ' δελφ.' : '') },
-      { d: 15, top: '+15 μ.', sub: o.fmt(t.out15) + ' s από τοίχο' }
+      { d: -5, top: _t('−5 μ.'), sub: '' },
+      { d: 0, top: _t('Τοίχος'), sub: o.fmt(t.in5) + _t(' s από −5') },
+      { d: t.bd, top: _t('Έξοδος'), sub: fx(t.bd, 1) + _t(' μ.') + (isNum(t.kicks) ? ' · ' + t.kicks + _t(' δελφ.') : typeof t.kicks === 'string' && t.kicks !== '–' ? ' · ' + t.kicks + _t(' δελφ.') : '') },
+      { d: 15, top: _t('+15 μ.'), sub: o.fmt(t.out15) + _t(' s από τοίχο') }
     ];
     ev.forEach((e, i) => {
       const x = X(e.d), anchor = i === 0 ? 'start' : i === ev.length - 1 ? 'end' : 'middle';
@@ -376,7 +418,7 @@ var SwimV2 = (function () {
       g += `<text x="${x.toFixed(1)}" y="13" class="et" text-anchor="${anchor}">${esc(e.top)}</text>`;
       if (e.sub) g += `<text x="${x.toFixed(1)}" y="27" class="es" text-anchor="${anchor}">${esc(e.sub)}</text>`;
     });
-    g += `<text x="${((X(0) + X(t.bd)) / 2).toFixed(1)}" y="116" class="ax" text-anchor="middle">στροφή ${o.fmt(t.turnTime)} s · υποβρύχια ${o.fmt(t.uw)} s${isNum(t.vUw) ? ' · ' + t.vUw.toFixed(2) + ' m/s' : ''}</text>`;
+    g += _l`<text x="${((X(0) + X(t.bd)) / 2).toFixed(1)}" y="116" class="ax" text-anchor="middle">στροφή ${o.fmt(t.turnTime)} s · υποβρύχια ${o.fmt(t.uw)} s${isNum(t.vUw) ? ' · ' + t.vUw.toFixed(2) + ' m/s' : ''}</text>`;
     if (isNum(t.vBo15)) g += `<text x="${((X(t.bd) + X(15)) / 2).toFixed(1)}" y="116" class="ax" text-anchor="middle">${t.vBo15.toFixed(2)} m/s${t.bo15Slow ? ' ⚠' : ''}</text>`;
     return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="chart">${g}</svg>`;
   }
@@ -417,7 +459,7 @@ var SwimV2 = (function () {
       const xs = n > 16;
       g += `<text x="${(x + bw / 2).toFixed(1)}" y="${y + (xs ? 11 : sm ? 12 : 15)}" class="hs${sm ? ' s' : ''}" text-anchor="middle">${esc(it.label)}</text>`;
       g += `<text x="${(x + bw / 2).toFixed(1)}" y="${y + (xs ? 25.5 : sm ? 27.5 : 36)}" class="hv${sm ? ' s' : ''}" text-anchor="middle">${esc(it.time)}</text>`;
-      g += `<text x="${(x + bw / 2).toFixed(1)}" y="${y + (xs ? 37.5 : sm ? 40.5 : 53)}" class="hd${sm ? ' s' : ''}" text-anchor="middle">ΔΑΚ ${esc(it.dakText)}</text>`;
+      g += _l`<text x="${(x + bw / 2).toFixed(1)}" y="${y + (xs ? 37.5 : sm ? 40.5 : 53)}" class="hd${sm ? ' s' : ''}" text-anchor="middle">ΔΑΚ ${esc(it.dakText)}</text>`;
     });
     const h = rows * (bh + gap) - gap;
     return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="chart">${g}</svg>`;
@@ -493,20 +535,20 @@ var SwimV2 = (function () {
   const avg = (l, f) => { const v = vals(l, f).filter(ok); return v.length ? v.reduce((s0, y) => s0 + y, 0) / v.length : NaN; };
   /** The sum of all the values: NaN when one of them is missing (a part is never counted as the whole); 0 for none. */
   const sum = (l, f) => { const v = vals(l, f); return v.every(ok) ? v.reduce((s0, y) => s0 + y, 0) : NaN; };
-  const U = ev => ev.unit === 'yd' ? ' yd' : ' μ.';
-  const IN_STYLE = { fly: 'στην πεταλούδα', bk: 'στο ύπτιο', br: 'στο πρόσθιο', fs: 'στο ελεύθερο' };
-  const kicksText = n => n <= 1 ? 'ένας δελφινισμός' : n + ' δελφινισμοί';
+  const U = ev => ev.unit === 'yd' ? ' yd' : _t(' μ.');
+  const IN_STYLE = tr({ fly: 'στην πεταλούδα', bk: 'στο ύπτιο', br: 'στο πρόσθιο', fs: 'στο ελεύθερο' });
+  const kicksText = n => n <= 1 ? _t('ένας δελφινισμός') : n + _t(' δελφινισμοί');
   const end = t => /[.!]$/.test(t.replace(/<[^>]+>/g, '')) ? t : t + '.';
   /** (2.23.0) A title in a sentence: lower case, the ΔΑΚ (an acronym) as it is. */
-  const low = t => t.toLowerCase().replace(/δακ/g, 'ΔΑΚ');
+  const low = t => t.toLowerCase().replace(/δακ/g, _t('ΔΑΚ'));
 
   /**
    * What the race is compared with in the recommendations: the reference when it has the value of the phase, else the personal best;
    * null when neither has it (no recommendation from a comparison then). { m: the model, name: its name in the text, ref }.
    */
   function against(x, has) {
-    if (has(x.ref)) return { m: x.ref, name: 'αναφορά', ref: true };
-    if (has(x.pb)) return { m: x.pb, name: x.ev.relay ? 'ρεκόρ ομάδας' : 'ΑΡ', ref: false };
+    if (has(x.ref)) return { m: x.ref, name: _t('αναφορά'), ref: true };
+    if (has(x.pb)) return { m: x.pb, name: x.ev.relay ? _t('ρεκόρ ομάδας') : _t('ΑΡ'), ref: false };
     return null;
   }
 
@@ -514,10 +556,10 @@ var SwimV2 = (function () {
   const vs = (v, name, w, n, unit) => `${F(v, n)}${unit || ''}` + (ok(w) ? ` (${name} ${F(w, n)}${unit || ''})` : '');
 
   /** (2.25.0) The comparison in a sentence: «την αναφορά» / «το ΑΡ» (accusative), «της αναφοράς» / «του ΑΡ» (genitive). */
-  const theC = c => c.ref ? 'την αναφορά' : 'το ' + c.name;
-  const ofC = c => c.ref ? 'της αναφοράς' : 'του ' + c.name;
-  const nearC = c => c.ref ? 'στην αναφορά' : 'στο ' + c.name;
-  const TheC = c => c.ref ? 'Η αναφορά' : 'Το ' + c.name;
+  const theC = c => c.ref ? _t('την αναφορά') : _t('το ') + c.name;
+  const ofC = c => c.ref ? _t('της αναφοράς') : _t('του ') + c.name;
+  const nearC = c => c.ref ? _t('στην αναφορά') : _t('στο ') + c.name;
+  const TheC = c => c.ref ? _t('Η αναφορά') : _t('Το ') + c.name;
 
   /** (2.25.0) How much a speed is above (+) or below (−) another, in % with a decimal comma. */
   const VP = (v, w) => ok(v) && ok(w) && w > 0 ? P(100 * (v - w) / w) : '–';
@@ -531,24 +573,24 @@ var SwimV2 = (function () {
     if (!ok(mine.sl) || !ok(theirs.sl) || !ok(mine.sr) || !ok(theirs.sr) || !(theirs.sl > 0) || !(theirs.sr > 0)) return null;
     const lsl = Math.log(mine.sl / theirs.sl), lsr = Math.log(mine.sr / theirs.sr), lv = lsl + lsr;
     const sl = VP(mine.sl, theirs.sl), sr = VP(mine.sr, theirs.sr);
-    const slTxt = `μήκος κύκλου ${F(mine.sl)} μ. (${name} ${F(theirs.sl)}, ${sl})`, srTxt = `συχνότητα ${F(mine.sr, 1)} (${name} ${F(theirs.sr, 1)}, ${sr})`;
+    const slTxt = _l`μήκος κύκλου ${F(mine.sl)} μ. (${name} ${F(theirs.sl)}, ${sl})`, srTxt = _l`συχνότητα ${F(mine.sr, 1)} (${name} ${F(theirs.sr, 1)}, ${sr})`;
     let text, main, why;
     if (lv < 0 && lsl < 0 && lsr < 0) {
       main = Math.abs(lsl) > 2 * Math.abs(lsr) ? 'sl' : Math.abs(lsr) > 2 * Math.abs(lsl) ? 'sr' : 'both';
-      text = `Και τα δύο είναι χαμηλότερα: ${slTxt}, ${srTxt}` + (main === 'sl' ? ', με το μεγαλύτερο μέρος στο μήκος κύκλου.' : main === 'sr' ? ', με το μεγαλύτερο μέρος στη συχνότητα.' : '.');
-      why = main === 'sl' ? 'μικρότερο μήκος κύκλου' : main === 'sr' ? 'χαμηλότερη συχνότητα' : 'μικρότερο μήκος κύκλου και χαμηλότερη συχνότητα';
+      text = _l`Και τα δύο είναι χαμηλότερα: ${slTxt}, ${srTxt}` + (main === 'sl' ? _t(', με το μεγαλύτερο μέρος στο μήκος κύκλου.') : main === 'sr' ? _t(', με το μεγαλύτερο μέρος στη συχνότητα.') : '.');
+      why = main === 'sl' ? _t('μικρότερο μήκος κύκλου') : main === 'sr' ? _t('χαμηλότερη συχνότητα') : _t('μικρότερο μήκος κύκλου και χαμηλότερη συχνότητα');
     } else if (lv < 0 && lsl < 0) {
       main = 'sl';
-      text = `Το ${slTxt} είναι μικρότερο, και η ${srTxt} δεν το καλύπτει.`;
-      why = 'μικρότερο μήκος κύκλου';
+      text = _l`Το ${slTxt} είναι μικρότερο, και η ${srTxt} δεν το καλύπτει.`;
+      why = _t('μικρότερο μήκος κύκλου');
     } else if (lv < 0) {
       main = 'sr';
-      text = `Η ${srTxt} είναι χαμηλότερη, και το ${slTxt} δεν την καλύπτει.`;
-      why = 'χαμηλότερη συχνότητα';
+      text = _l`Η ${srTxt} είναι χαμηλότερη, και το ${slTxt} δεν την καλύπτει.`;
+      why = _t('χαμηλότερη συχνότητα');
     } else {
       main = lsl >= lsr ? 'sl' : 'sr';
-      text = `Η ταχύτητα δεν είναι χαμηλότερη: ${slTxt}, ${srTxt}.`;
-      why = 'ίδια ή μεγαλύτερη ταχύτητα';
+      text = _l`Η ταχύτητα δεν είναι χαμηλότερη: ${slTxt}, ${srTxt}.`;
+      why = _t('ίδια ή μεγαλύτερη ταχύτητα');
     }
     return { text, main, why };
   }
@@ -564,7 +606,7 @@ var SwimV2 = (function () {
     const recs = [];
     const real = r => r.turns.filter(t => t.kind !== 'exchange');
     const tA = real(a);
-    const who = relay ? 'ρεκόρ ομάδας' : 'ΑΡ';
+    const who = relay ? _t('ρεκόρ ομάδας') : _t('ΑΡ');
 
     // 1. Turns: against the reference (or the PB) on the turns both have.
     const tc = against(x, r => real(r).some(t => ok(t.inOut)));
@@ -574,41 +616,41 @@ var SwimV2 = (function () {
       const gap = both.reduce((s0, p) => s0 + p.t.inOut - p.c.inOut, 0);
       if (both.length && gap > 0.08) {
         const tAb = both.map(p => p.t), tCb = both.map(p => p.c);
-        const head0 = `−5/+15 κατά μ.ο. <b>${F(avg(tAb, 'inOut'))} s</b> (${tc.name} ${F(avg(tCb, 'inOut'))}` + (tc.ref && ok(avg(real(b), 'inOut')) ? `, ${who} ${F(avg(real(b), 'inOut'))})` : ')');
+        const head0 = _l`−5/+15 κατά μ.ο. <b>${F(avg(tAb, 'inOut'))} s</b> (${tc.name} ${F(avg(tCb, 'inOut'))}` + (tc.ref && ok(avg(real(b), 'inOut')) ? `, ${who} ${F(avg(real(b), 'inOut'))})` : ')');
         const pct = 100 * gap / tAb.reduce((s0, t) => s0 + t.inOut, 0);
-        const many = both.length > 1 ? `${F(gap / both.length)} s σε κάθε στροφή κατά μ.ο.` : '';
+        const many = both.length > 1 ? _l`${F(gap / both.length)} s σε κάθε στροφή κατά μ.ο.` : '';
         if (im) {
           const worst = both.map(p => ({ t: p.t, c: p.c, d: p.t.inOut - p.c.inOut })).sort((p, q) => q.d - p.d)[0];
-          const name = t => t.styleIn === t.styleOut ? `στροφή ${IN_STYLE[t.styleIn]}` : `${STYLE_NAME[t.styleIn].toLowerCase()} → ${STYLE_NAME[t.styleOut].toLowerCase()}`;
+          const name = t => t.styleIn === t.styleOut ? _l`στροφή ${IN_STYLE[t.styleIn]}` : `${STYLE_NAME[t.styleIn].toLowerCase()} → ${STYLE_NAME[t.styleOut].toLowerCase()}`;
           const changes = tA.filter(t => t.kind === 'change').length;
-          const facts = [head0, `η μεγαλύτερη διαφορά στα ${worst.t.wall}${u} (${name(worst.t)}): <b>${S(worst.d)} s</b> από ${theC(tc)}`];
-          if (ok(worst.t.turnTime) || ok(worst.t.bd)) facts.push(`εκεί: στροφή ${vs(worst.t.turnTime, 'σύγκρ.', worst.c.turnTime)} s · έξοδος στα ${vs(worst.t.bd, 'σύγκρ.', worst.c.bd, 1)}${u}`);
+          const facts = [head0, _l`η μεγαλύτερη διαφορά στα ${worst.t.wall}${u} (${name(worst.t)}): <b>${S(worst.d)} s</b> από ${theC(tc)}`];
+          if (ok(worst.t.turnTime) || ok(worst.t.bd)) facts.push(_l`εκεί: στροφή ${vs(worst.t.turnTime, _t('σύγκρ.'), worst.c.turnTime)} s · έξοδος στα ${vs(worst.t.bd, _t('σύγκρ.'), worst.c.bd, 1)}${u}`);
           const spin = ok(worst.t.turnTime) && ok(worst.c.turnTime) ? worst.t.turnTime - worst.c.turnTime : NaN;
-          const meaning = (many ? many + ' ' : '') + `Η μεγαλύτερη διαφορά είναι στα ${worst.t.wall}${u} (${name(worst.t)}): ` +
-            (spin > 0.08 ? `εκεί η στροφή από την επαφή ως την ώθηση κρατά ${F(spin)} s περισσότερο.` : 'εκεί ο χρόνος χάνεται κυρίως μετά την ώθηση, στην υποβρύχια φάση και ως τα +15.');
-          recs.push({ key: 'turn', title: changes === tA.length ? 'Αλλαγές στυλ' : changes ? 'Στροφές και αλλαγές στυλ' : `Στροφές (${tA.length})`, facts, meaning,
-            why: spin > 0.08 ? `πιο αργή περιστροφή στα ${worst.t.wall}${u}` : `μετά την ώθηση, κυρίως στα ${worst.t.wall}${u}`, lost: gap, pct });
+          const meaning = (many ? many + ' ' : '') + _l`Η μεγαλύτερη διαφορά είναι στα ${worst.t.wall}${u} (${name(worst.t)}): ` +
+            (spin > 0.08 ? _l`εκεί η στροφή από την επαφή ως την ώθηση κρατά ${F(spin)} s περισσότερο.` : _t('εκεί ο χρόνος χάνεται κυρίως μετά την ώθηση, στην υποβρύχια φάση και ως τα +15.'));
+          recs.push({ key: 'turn', title: changes === tA.length ? _t('Αλλαγές στυλ') : changes ? _t('Στροφές και αλλαγές στυλ') : _l`Στροφές (${tA.length})`, facts, meaning,
+            why: spin > 0.08 ? _l`πιο αργή περιστροφή στα ${worst.t.wall}${u}` : _l`μετά την ώθηση, κυρίως στα ${worst.t.wall}${u}`, lost: gap, pct });
         } else {
           const outGap = avg(tAb, 'out15') - avg(tCb, 'out15'), inGap = avg(tAb, 'in5') - avg(tCb, 'in5');
           const bdA = avg(tA, 'bd'), bdC = avg(tCb, 'bd'), kA = avg(tA, 'kicks'), kC = avg(tCb, 'kicks');
           const trend = tA.length >= 3 ? avg(tA.slice(-2), 'inOut') - avg(tA.slice(0, 2), 'inOut') : NaN;
           const facts = [head0];
-          if (ok(bdA)) facts.push(`έξοδος στα <b>${F(bdA, 1)}${u}</b>${ok(kA) ? ` με ${F(kA, 1)} δελφινισμούς` : ''}` + (ok(bdC) ? ` (${tc.name} ${F(bdC, 1)}${u}${ok(kC) ? ', ' + F(kC, 1) : ''})` : ''));
-          if (ok(inGap) && ok(outGap)) facts.push(`−5 → τοίχος ${vs(avg(tAb, 'in5'), tc.name, avg(tCb, 'in5'))} s · τοίχος → +15 ${vs(avg(tAb, 'out15'), tc.name, avg(tCb, 'out15'))} s`);
-          if (trend > 0.2) facts.push(`οι στροφές του τέλους είναι <b>${F(trend)} s</b> πιο αργές από τις πρώτες`);
+          if (ok(bdA)) facts.push(_l`έξοδος στα <b>${F(bdA, 1)}${u}</b>${ok(kA) ? _l` με ${F(kA, 1)} δελφινισμούς` : ''}` + (ok(bdC) ? ` (${tc.name} ${F(bdC, 1)}${u}${ok(kC) ? ', ' + F(kC, 1) : ''})` : ''));
+          if (ok(inGap) && ok(outGap)) facts.push(_l`−5 → τοίχος ${vs(avg(tAb, 'in5'), tc.name, avg(tCb, 'in5'))} s · τοίχος → +15 ${vs(avg(tAb, 'out15'), tc.name, avg(tCb, 'out15'))} s`);
+          if (trend > 0.2) facts.push(_l`οι στροφές του τέλους είναι <b>${F(trend)} s</b> πιο αργές από τις πρώτες`);
           let meaning = many;
           const after0 = !(inGap > outGap);
           if (ok(inGap) && ok(outGap)) meaning += (after0
-            ? ` Η διαφορά είναι κυρίως μετά τον τοίχο (τοίχος → +15 ${S(outGap)} s, −5 → τοίχος ${S(inGap)} s κατά μ.ο.): η ώθηση, η υποβρύχια φάση και η κολύμβηση ως τα +15.`
-            : ` Η διαφορά είναι κυρίως πριν από τον τοίχο (−5 → τοίχος ${S(inGap)} s, τοίχος → +15 ${S(outGap)} s κατά μ.ο.): η προσέγγιση και η επαφή.`);
+            ? _l` Η διαφορά είναι κυρίως μετά τον τοίχο (τοίχος → +15 ${S(outGap)} s, −5 → τοίχος ${S(inGap)} s κατά μ.ο.): η ώθηση, η υποβρύχια φάση και η κολύμβηση ως τα +15.`
+            : _l` Η διαφορά είναι κυρίως πριν από τον τοίχο (−5 → τοίχος ${S(inGap)} s, τοίχος → +15 ${S(outGap)} s κατά μ.ο.): η προσέγγιση και η επαφή.`);
           const shorter = ok(bdA) && ok(bdC) ? bdC - bdA : NaN;
-          if (Math.abs(shorter) >= 0.3) meaning += ` Η έξοδος γίνεται ${F(Math.abs(shorter), 1)}${u} ${shorter > 0 ? 'νωρίτερα' : 'αργότερα'} από ${theC(tc)}` +
-            (ok(kA) && ok(kC) && Math.abs(kA - kC) >= 0.5 ? `, με ${F(kA, 1)} δελφινισμούς (${F(kC, 1)}).` : '.');
-          if (trend > 0.2) meaning += ` Οι στροφές του τέλους είναι ${F(trend)} s πιο αργές από τις πρώτες.`;
-          if (!meaning) meaning = `Η σύγκριση έχει μόνο τον χρόνο −5/+15: ${P(-pct)} ταχύτητα.`;
+          if (Math.abs(shorter) >= 0.3) meaning += _l` Η έξοδος γίνεται ${F(Math.abs(shorter), 1)}${u} ${shorter > 0 ? _t('νωρίτερα') : _t('αργότερα')} από ${theC(tc)}` +
+            (ok(kA) && ok(kC) && Math.abs(kA - kC) >= 0.5 ? _l`, με ${F(kA, 1)} δελφινισμούς (${F(kC, 1)}).` : '.');
+          if (trend > 0.2) meaning += _l` Οι στροφές του τέλους είναι ${F(trend)} s πιο αργές από τις πρώτες.`;
+          if (!meaning) meaning = _l`Η σύγκριση έχει μόνο τον χρόνο −5/+15: ${P(-pct)} ταχύτητα.`;
           meaning = meaning.trim();
-          const why = after0 ? 'μετά τον τοίχο' + (shorter >= 0.3 ? ', με πιο κοντινή έξοδο' : '') : 'στην προσέγγιση του τοίχου';
-          recs.push({ key: 'turn', title: tA.length > 1 ? `Στροφές (${tA.length})` : 'Στροφή', facts, meaning, why, lost: gap, pct });
+          const why = after0 ? _t('μετά τον τοίχο') + (shorter >= 0.3 ? _t(', με πιο κοντινή έξοδο') : '') : _t('στην προσέγγιση του τοίχου');
+          recs.push({ key: 'turn', title: tA.length > 1 ? _l`Στροφές (${tA.length})` : _t('Στροφή'), facts, meaning, why, lost: gap, pct });
         }
         recs[recs.length - 1].zones = both.map(p => ({ from: p.t.wall - 5, to: p.t.wall + 15, w: Math.max(0, p.t.inOut - p.c.inOut) }));
       }
@@ -621,33 +663,33 @@ var SwimV2 = (function () {
     if (sGap > 0.05) {
       const c0 = sc.m.start;
       const blockLoss = s0.block - c0.block, entryLoss = c0.entryDist - s0.entryDist, bdLoss = c0.bd - s0.bd;
-      const facts = [`15${u} σε <b>${F(s0.t15)} s</b> (${sc.name} ${F(c0.t15)}` + (sc.ref && ok(b.start.t15) ? `, ${who} ${F(b.start.t15)})` : ')')];
-      if (ok(s0.block) || ok(s0.entryDist)) facts.push(`${s0.style === 'bk' ? 'ώθηση από τον τοίχο' : 'βατήρας'} ${vs(s0.block, sc.name, c0.block)} s` + (ok(s0.entryDist) ? ` · είσοδος στα ${vs(s0.entryDist, sc.name, c0.entryDist)}${u}` : ''));
-      if (ok(s0.bd)) facts.push(`έξοδος στα <b>${F(s0.bd, 1)}${u}</b>${ok(s0.kicks) ? `, ${s0.kicks} δελφινισμοί` : ''}` + (ok(c0.bd) ? ` (${sc.name} ${F(c0.bd, 1)}${u}${ok(c0.kicks) ? ', ' + c0.kicks : ''})` : ''));
+      const facts = [_l`15${u} σε <b>${F(s0.t15)} s</b> (${sc.name} ${F(c0.t15)}` + (sc.ref && ok(b.start.t15) ? `, ${who} ${F(b.start.t15)})` : ')')];
+      if (ok(s0.block) || ok(s0.entryDist)) facts.push(`${s0.style === 'bk' ? _t('ώθηση από τον τοίχο') : _t('βατήρας')} ${vs(s0.block, sc.name, c0.block)} s` + (ok(s0.entryDist) ? _l` · είσοδος στα ${vs(s0.entryDist, sc.name, c0.entryDist)}${u}` : ''));
+      if (ok(s0.bd)) facts.push(_l`έξοδος στα <b>${F(s0.bd, 1)}${u}</b>${ok(s0.kicks) ? _l`, ${s0.kicks} δελφινισμοί` : ''}` + (ok(c0.bd) ? ` (${sc.name} ${F(c0.bd, 1)}${u}${ok(c0.kicks) ? ', ' + c0.kicks : ''})` : ''));
       // What the comparison shows: which part of the start holds the difference (the same order as the facts).
-      const on = s0.style === 'bk' ? 'στην ώθηση από τον τοίχο' : 'στον βατήρα';
+      const on = s0.style === 'bk' ? _t('στην ώθηση από τον τοίχο') : _t('στον βατήρα');
       let meaning, why;
-      const known = [[ok(blockLoss), s0.style === 'bk' ? 'η ώθηση' : 'ο βατήρας'], [ok(entryLoss), 'η είσοδος'], [ok(bdLoss), 'η έξοδος']].filter(q => q[0]).map(q => q[1]);
+      const known = [[ok(blockLoss), s0.style === 'bk' ? _t('η ώθηση') : _t('ο βατήρας')], [ok(entryLoss), _t('η είσοδος')], [ok(bdLoss), _t('η έξοδος')]].filter(q => q[0]).map(q => q[1]);
       if (bdLoss >= 0.8) {
-        meaning = `Η μεγαλύτερη διαφορά είναι στην υποβρύχια φάση: βγαίνει από το νερό ${F(bdLoss, 1)}${u} νωρίτερα (${F(s0.bd, 1)} έναντι ${F(c0.bd, 1)}${u})` +
-          (ok(s0.kicks) && ok(c0.kicks) && s0.kicks !== c0.kicks ? `, με ${s0.kicks} δελφινισμούς (${c0.kicks}).` : '.');
-        why = `έξοδος ${F(bdLoss, 1)}${u} νωρίτερα`;
+        meaning = _l`Η μεγαλύτερη διαφορά είναι στην υποβρύχια φάση: βγαίνει από το νερό ${F(bdLoss, 1)}${u} νωρίτερα (${F(s0.bd, 1)} έναντι ${F(c0.bd, 1)}${u})` +
+          (ok(s0.kicks) && ok(c0.kicks) && s0.kicks !== c0.kicks ? _l`, με ${s0.kicks} δελφινισμούς (${c0.kicks}).` : '.');
+        why = _l`έξοδος ${F(bdLoss, 1)}${u} νωρίτερα`;
       } else if (blockLoss >= 0.03) {
-        meaning = `Η διαφορά ξεκινά ${on}: ${F(s0.block)} s έναντι ${F(c0.block)} s.`;
-        why = s0.style === 'bk' ? 'πιο αργή ώθηση από τον τοίχο' : 'περισσότερος χρόνος στον βατήρα';
+        meaning = _l`Η διαφορά ξεκινά ${on}: ${F(s0.block)} s έναντι ${F(c0.block)} s.`;
+        why = s0.style === 'bk' ? _t('πιο αργή ώθηση από τον τοίχο') : _t('περισσότερος χρόνος στον βατήρα');
       } else if (entryLoss >= 0.15) {
-        meaning = `Μπαίνει στο νερό ${F(entryLoss)}${u} πιο κοντά (${F(s0.entryDist)} έναντι ${F(c0.entryDist)}${u}).`;
-        why = 'πιο κοντινή είσοδος στο νερό';
+        meaning = _l`Μπαίνει στο νερό ${F(entryLoss)}${u} πιο κοντά (${F(s0.entryDist)} έναντι ${F(c0.entryDist)}${u}).`;
+        why = _t('πιο κοντινή είσοδος στο νερό');
       } else if (known.length) {
-        const list = known.length > 1 ? known.slice(0, -1).join(', ') + ' και ' + known[known.length - 1] : known[0];
-        meaning = end(`${list.charAt(0).toUpperCase() + list.slice(1)} είναι κοντά ${nearC(sc)}: η διαφορά μαζεύεται στη διαδρομή ως τα 15${u}` +
-          (ok(s0.bo15Vel) && ok(c0.bo15Vel) ? ` (έξοδος → 15: ${F(s0.bo15Vel)} έναντι ${F(c0.bo15Vel)} m/s)` : ''));
-        why = 'στη διαδρομή ως τα 15' + u;
+        const list = known.length > 1 ? known.slice(0, -1).join(', ') + _t(' και ') + known[known.length - 1] : known[0];
+        meaning = end(_l`${list.charAt(0).toUpperCase() + list.slice(1)} είναι κοντά ${nearC(sc)}: η διαφορά μαζεύεται στη διαδρομή ως τα 15${u}` +
+          (ok(s0.bo15Vel) && ok(c0.bo15Vel) ? _l` (έξοδος → 15: ${F(s0.bo15Vel)} έναντι ${F(c0.bo15Vel)} m/s)` : ''));
+        why = _t('στη διαδρομή ως τα 15') + u;
       } else {
-        meaning = end(`${TheC(sc)} έχει μόνο τον χρόνο στα 15${u}: δεν φαίνεται σε ποιο κομμάτι της εκκίνησης είναι η διαφορά (${P(-100 * sGap / s0.t15)} ταχύτητα ως τα 15${u})`);
-        why = 'ως τα 15' + u;
+        meaning = end(_l`${TheC(sc)} έχει μόνο τον χρόνο στα 15${u}: δεν φαίνεται σε ποιο κομμάτι της εκκίνησης είναι η διαφορά (${P(-100 * sGap / s0.t15)} ταχύτητα ως τα 15${u})`);
+        why = _t('ως τα 15') + u;
       }
-      recs.push({ key: 'start', title: 'Εκκίνηση', facts, meaning, why, lost: sGap, pct: 100 * sGap / s0.t15 });
+      recs.push({ key: 'start', title: _t('Εκκίνηση'), facts, meaning, why, lost: sGap, pct: 100 * sGap / s0.t15 });
     }
 
     // 3. Swimming and ΔΑΚ: the time of the clean swimming against the reference (or the PB).
@@ -656,15 +698,15 @@ var SwimV2 = (function () {
     if (swGap > 0.1) {
       const c0 = wc.m;
       const facts = [];
-      if (ok(a.avg.dak)) facts.push(`ΔΑΚ κατά μ.ο. <b>${F(a.avg.dak)}</b>` + [[who, b.avg.dak], ['αναφορά', x.ref.avg.dak]].filter(p => ok(p[1])).map(p => `${p[0]} ${F(p[1])}`).join(', ').replace(/^(.+)$/, ' ($1)'));
-      facts.push(`ταχύτητα κολύμβησης <b>${F(ok(a.avg.vClean) ? a.avg.vClean : NaN)} m/s</b>` + (ok(c0.avg.vClean) ? ` (${wc.name} ${F(c0.avg.vClean)})` : ''));
-      if (ok(a.avg.sl)) facts.push(`μήκος κύκλου ${vs(a.avg.sl, wc.name, c0.avg.sl)} μ. · συχνότητα ${vs(a.avg.sr, wc.name, c0.avg.sr, 1)} · tempo ${F(a.avg.tempo)} s/κύκλο`);
-      facts.push(`κολύμβηση (χωρίς εκκίνηση, στροφές, τερματισμό) <b>${S(swGap)} s</b> από ${wc.ref ? 'την αναφορά' : 'το ' + who}`);
+      if (ok(a.avg.dak)) facts.push(_l`ΔΑΚ κατά μ.ο. <b>${F(a.avg.dak)}</b>` + [[who, b.avg.dak], [_t('αναφορά'), x.ref.avg.dak]].filter(p => ok(p[1])).map(p => `${p[0]} ${F(p[1])}`).join(', ').replace(/^(.+)$/, ' ($1)'));
+      facts.push(_l`ταχύτητα κολύμβησης <b>${F(ok(a.avg.vClean) ? a.avg.vClean : NaN)} m/s</b>` + (ok(c0.avg.vClean) ? ` (${wc.name} ${F(c0.avg.vClean)})` : ''));
+      if (ok(a.avg.sl)) facts.push(_l`μήκος κύκλου ${vs(a.avg.sl, wc.name, c0.avg.sl)} μ. · συχνότητα ${vs(a.avg.sr, wc.name, c0.avg.sr, 1)} · tempo ${F(a.avg.tempo)} s/κύκλο`);
+      facts.push(_l`κολύμβηση (χωρίς εκκίνηση, στροφές, τερματισμό) <b>${S(swGap)} s</b> από ${wc.ref ? _t('την αναφορά') : _t('το ') + who}`);
       const parts = swimParts(a.avg, c0.avg, wc.name);
-      let meaning = parts ? parts.text : (ok(a.avg.vClean) && ok(c0.avg.vClean) ? `Η ταχύτητα της κολύμβησης είναι ${VP(a.avg.vClean, c0.avg.vClean)} από ${ofC(wc)}.` :
-        `Η καθαρή κολύμβηση είναι ${F(swGap)} s πιο αργή.`);
-      if (ok(a.avg.dak) && ok(c0.avg.dak)) meaning += ` Ο ΔΑΚ είναι ${F(a.avg.dak)} (${wc.name} ${F(c0.avg.dak)}): ${a.avg.dak > c0.avg.dak + 0.03 ? 'περισσότερες χεριές και δευτερόλεπτα για την ίδια απόσταση' : 'ίδια περίπου αποδοτικότητα'}.`;
-      recs.push({ key: 'swim', title: 'Κολύμβηση και ΔΑΚ', facts, meaning, why: parts ? parts.why : 'πιο αργή κολύμβηση', lost: swGap, pct: 100 * swGap / a.composition.swim });
+      let meaning = parts ? parts.text : (ok(a.avg.vClean) && ok(c0.avg.vClean) ? _l`Η ταχύτητα της κολύμβησης είναι ${VP(a.avg.vClean, c0.avg.vClean)} από ${ofC(wc)}.` :
+        _l`Η καθαρή κολύμβηση είναι ${F(swGap)} s πιο αργή.`);
+      if (ok(a.avg.dak) && ok(c0.avg.dak)) meaning += _l` Ο ΔΑΚ είναι ${F(a.avg.dak)} (${wc.name} ${F(c0.avg.dak)}): ${a.avg.dak > c0.avg.dak + 0.03 ? _t('περισσότερες χεριές και δευτερόλεπτα για την ίδια απόσταση') : _t('ίδια περίπου αποδοτικότητα')}.`;
+      recs.push({ key: 'swim', title: _t('Κολύμβηση και ΔΑΚ'), facts, meaning, why: parts ? parts.why : _t('πιο αργή κολύμβηση'), lost: swGap, pct: 100 * swGap / a.composition.swim });
     }
 
     // 4. ΔΑΚ through the race (the second half against the first): from the race alone, beside the reference's when it has it.
@@ -678,17 +720,17 @@ var SwimV2 = (function () {
         const fT = avg(first, 'dakTime');
         const save = second.reduce((acc, bk) => acc + (ok(bk.dakTime) && ok(fT) && bk.dakTime > 0 ? Math.max(0, bk.dakTime - fT) * (bk.winTime / bk.dakTime) : 0), 0);
         const top = bl.reduce((p, q) => q.dak > p.dak ? q : p);
-        const facts = [`ΔΑΚ 1ου μισού <b>${F(avg(first, 'dak'))}</b> → 2ου μισού <b>${F(avg(second, 'dak'))}</b> (${S(rise)})`];
-        if (ok(rS) && ok(rT)) facts.push(`από τις χεριές ${S(rS)} και από τον χρόνο ${S(rT)} ανά 10 μ.`);
-        facts.push(`ο υψηλότερος ΔΑΚ στο 50άρι ${top.from}–${top.to}${u} (${F(top.dak)})`);
-        let meaning = 'Η ίδια απόσταση κοστίζει περισσότερο στο 2ο μισό' + (!(ok(rS) && ok(rT)) ? '.' : rS > rT
-          ? `, κυρίως σε χεριές (${S(rS)} ανά 10 μ.): ο κύκλος μικραίνει.` : `, κυρίως σε χρόνο (${S(rT)} s ανά 10 μ.): η ταχύτητα πέφτει περισσότερο από όσο αλλάζουν οι χεριές.`);
+        const facts = [_l`ΔΑΚ 1ου μισού <b>${F(avg(first, 'dak'))}</b> → 2ου μισού <b>${F(avg(second, 'dak'))}</b> (${S(rise)})`];
+        if (ok(rS) && ok(rT)) facts.push(_l`από τις χεριές ${S(rS)} και από τον χρόνο ${S(rT)} ανά 10 μ.`);
+        facts.push(_l`ο υψηλότερος ΔΑΚ στο 50άρι ${top.from}–${top.to}${u} (${F(top.dak)})`);
+        let meaning = _t('Η ίδια απόσταση κοστίζει περισσότερο στο 2ο μισό') + (!(ok(rS) && ok(rT)) ? '.' : rS > rT
+          ? _l`, κυρίως σε χεριές (${S(rS)} ανά 10 μ.): ο κύκλος μικραίνει.` : _l`, κυρίως σε χρόνο (${S(rT)} s ανά 10 μ.): η ταχύτητα πέφτει περισσότερο από όσο αλλάζουν οι χεριές.`);
         const rb = x.ref.blocks;
         if (rb && rb.length === bl.length && rb.every(bk => ok(bk.dak))) {
           const riseC = avg(rb.slice(h), 'dak') - avg(rb.slice(0, h), 'dak');
-          meaning += ` Στην αναφορά ο ΔΑΚ αλλάζει ${S(riseC)}.`;
+          meaning += _l` Στην αναφορά ο ΔΑΚ αλλάζει ${S(riseC)}.`;
         }
-        recs.push({ key: 'dak', title: 'ΔΑΚ στο 2ο μισό', facts, meaning, why: `ΔΑΚ ${S(rise)} στο 2ο μισό` + (ok(rS) && ok(rT) ? (rS > rT ? ' (χεριές)' : ' (χρόνος)') : ''),
+        recs.push({ key: 'dak', title: _t('ΔΑΚ στο 2ο μισό'), facts, meaning, why: _l`ΔΑΚ ${S(rise)} στο 2ο μισό` + (ok(rS) && ok(rT) ? (rS > rT ? _t(' (χεριές)') : _t(' (χρόνος)')) : ''),
           lost: save > 0.05 ? save : null, pct: null });
       }
     }
@@ -697,32 +739,32 @@ var SwimV2 = (function () {
     let splits = null, pace = null;
     const allTimes = r => r.blocks.length === bl.length && r.blocks.every(bk => ok(bk.time));
     if (bl.length >= 4 && !im && allTimes(a)) {
-      const pc = allTimes(x.ref) ? { m: x.ref, name: 'αναφορά', ref: true } : allTimes(b) ? { m: b, name: who, ref: false } : null;
+      const pc = allTimes(x.ref) ? { m: x.ref, name: _t('αναφορά'), ref: true } : allTimes(b) ? { m: b, name: who, ref: false } : null;
       const mean = r => avg(r.blocks.slice(1), 'time');
       const half = r => { const n = Math.floor(r.blocks.length / 2); return sum(r.blocks.slice(n), 'time') - sum(r.blocks.slice(0, n), 'time'); };
-      const facts = [`1ο 50άρι <b>${T(bl[0].time)}</b>, μ.ο. των υπολοίπων ${T(mean(a))}` + (pc ? ` (${pc.name} ${T(pc.m.blocks[0].time)} / ${T(mean(pc.m))})` : ''),
-        `2ο μισό ${S(half(a))} s από το 1ο` + (pc ? ` (${pc.name} ${S(half(pc.m))})` : '')];
+      const facts = [_l`1ο 50άρι <b>${T(bl[0].time)}</b>, μ.ο. των υπολοίπων ${T(mean(a))}` + (pc ? ` (${pc.name} ${T(pc.m.blocks[0].time)} / ${T(mean(pc.m))})` : ''),
+        _l`2ο μισό ${S(half(a))} s από το 1ο` + (pc ? ` (${pc.name} ${S(half(pc.m))})` : '')];
       let meaning = null, why = null;
       const dev0 = bl[0].time - mean(a);
       if (pc) {
         const dev0c = pc.m.blocks[0].time - mean(pc.m), fade = half(a) - half(pc.m);
         const lastGap = avg(bl.slice(-2), 'time') - avg(pc.m.blocks.slice(-2), 'time'), midGap = avg(bl.slice(1, -2), 'time') - avg(pc.m.blocks.slice(1, -2), 'time');
         if (dev0 - dev0c < -0.4) {
-          meaning = `Το 1ο 50άρι είναι ${F(-dev0)} s πιο γρήγορο από τον μέσο όρο των υπολοίπων, ενώ ${pc.ref ? 'στην αναφορά' : 'στο ' + pc.name} ${F(-dev0c)} s: ο αθλητής ξεκινά αναλογικά πιο γρήγορα.` +
-            (fade > 0.3 ? ` Το 2ο μισό είναι ${S(half(a))} s από το 1ο (${pc.name} ${S(half(pc.m))}).` : '');
-          why = 'αναλογικά πιο γρήγορο 1ο 50άρι';
+          meaning = _l`Το 1ο 50άρι είναι ${F(-dev0)} s πιο γρήγορο από τον μέσο όρο των υπολοίπων, ενώ ${pc.ref ? _t('στην αναφορά') : _t('στο ') + pc.name} ${F(-dev0c)} s: ο αθλητής ξεκινά αναλογικά πιο γρήγορα.` +
+            (fade > 0.3 ? _l` Το 2ο μισό είναι ${S(half(a))} s από το 1ο (${pc.name} ${S(half(pc.m))}).` : '');
+          why = _t('αναλογικά πιο γρήγορο 1ο 50άρι');
         } else if (fade > 0.6) {
-          meaning = `Το 2ο μισό είναι ${S(half(a))} s από το 1ο, ${pc.ref ? 'στην αναφορά' : 'στο ' + pc.name} ${S(half(pc.m))}: στο 2ο μισό ο αθλητής χάνει ${F(fade)} s περισσότερα.`;
-          why = `${F(fade)} s περισσότερα στο 2ο μισό`;
+          meaning = _l`Το 2ο μισό είναι ${S(half(a))} s από το 1ο, ${pc.ref ? _t('στην αναφορά') : _t('στο ') + pc.name} ${S(half(pc.m))}: στο 2ο μισό ο αθλητής χάνει ${F(fade)} s περισσότερα.`;
+          why = _l`${F(fade)} s περισσότερα στο 2ο μισό`;
         } else if (bl.length >= 6 && lastGap > midGap + 0.2) {
-          meaning = `Τα δύο τελευταία 50άρια είναι ${F(lastGap)} s πιο αργά από ${theC(pc)} κατά μ.ο., τα μεσαία ${F(midGap)} s: η διαφορά μεγαλώνει στο τέλος.`;
-          why = 'η διαφορά μεγαλώνει στο τελευταίο 100άρι';
+          meaning = _l`Τα δύο τελευταία 50άρια είναι ${F(lastGap)} s πιο αργά από ${theC(pc)} κατά μ.ο., τα μεσαία ${F(midGap)} s: η διαφορά μεγαλώνει στο τέλος.`;
+          why = _t('η διαφορά μεγαλώνει στο τελευταίο 100άρι');
         }
       } else if (half(a) / a.final > 0.05) {
-        meaning = `Το 2ο μισό είναι ${S(half(a))} s πιο αργό από το 1ο (${P(100 * half(a) / a.final).replace(/^\+/, '')} του χρόνου).`;
-        why = 'πιο αργό 2ο μισό';
+        meaning = _l`Το 2ο μισό είναι ${S(half(a))} s πιο αργό από το 1ο (${P(100 * half(a) / a.final).replace(/^\+/, '')} του χρόνου).`;
+        why = _t('πιο αργό 2ο μισό');
       }
-      if (meaning) recs.push({ key: 'pace', title: 'Ρυθμός αγώνα', facts, meaning, why, lost: null, pct: null });
+      if (meaning) recs.push({ key: 'pace', title: _t('Ρυθμός αγώνα'), facts, meaning, why, lost: null, pct: null });
       pace = pc;
     }
 
@@ -732,13 +774,13 @@ var SwimV2 = (function () {
     if (fGap > 0.05) {
       const c0 = fc.m.finish;
       const gapLoss = a.finish.lastGap - c0.lastGap;
-      const facts = [`τελευταία 5${u} σε <b>${F(a.finish.last5)} s</b> (${fc.name} ${F(c0.last5)}` + (fc.ref && ok(b.finish.last5) ? `, ${who} ${F(b.finish.last5)})` : ')')];
-      if (ok(a.finish.lastGap)) facts.push(`τελευταία χεριά → επαφή ${vs(a.finish.lastGap, fc.name, c0.lastGap)} s`);
+      const facts = [_l`τελευταία 5${u} σε <b>${F(a.finish.last5)} s</b> (${fc.name} ${F(c0.last5)}` + (fc.ref && ok(b.finish.last5) ? `, ${who} ${F(b.finish.last5)})` : ')')];
+      if (ok(a.finish.lastGap)) facts.push(_l`τελευταία χεριά → επαφή ${vs(a.finish.lastGap, fc.name, c0.lastGap)} s`);
       const meaning = ok(a.finish.lastGap) && ok(c0.lastGap) ? (gapLoss > 0.04
-        ? `Από την τελευταία χεριά ως την επαφή περνούν ${F(a.finish.lastGap)} s (${fc.name} ${F(c0.lastGap)}): η διαφορά είναι κυρίως εκεί, στο κομμάτι χωρίς χεριά ως τον τοίχο.`
-        : `Από την τελευταία χεριά ως την επαφή ${F(a.finish.lastGap)} s, όσο περίπου ${ofC(fc)} (${F(c0.lastGap)}): η διαφορά είναι στην ταχύτητα των τελευταίων μέτρων.`)
-        : end(`${TheC(fc)} δεν έχει τον χρόνο της τελευταίας χεριάς: φαίνεται μόνο η ταχύτητα των τελευταίων 5${u}, ${P(-100 * fGap / a.finish.last5)}`);
-      recs.push({ key: 'finish', title: 'Τερματισμός', facts, meaning, why: gapLoss > 0.04 ? 'τελευταία χεριά → επαφή' : ok(gapLoss) ? 'πιο αργά τελευταία μέτρα' : 'τελευταία 5' + u,
+        ? _l`Από την τελευταία χεριά ως την επαφή περνούν ${F(a.finish.lastGap)} s (${fc.name} ${F(c0.lastGap)}): η διαφορά είναι κυρίως εκεί, στο κομμάτι χωρίς χεριά ως τον τοίχο.`
+        : _l`Από την τελευταία χεριά ως την επαφή ${F(a.finish.lastGap)} s, όσο περίπου ${ofC(fc)} (${F(c0.lastGap)}): η διαφορά είναι στην ταχύτητα των τελευταίων μέτρων.`)
+        : end(_l`${TheC(fc)} δεν έχει τον χρόνο της τελευταίας χεριάς: φαίνεται μόνο η ταχύτητα των τελευταίων 5${u}, ${P(-100 * fGap / a.finish.last5)}`);
+      recs.push({ key: 'finish', title: _t('Τερματισμός'), facts, meaning, why: gapLoss > 0.04 ? _t('τελευταία χεριά → επαφή') : ok(gapLoss) ? _t('πιο αργά τελευταία μέτρα') : _t('τελευταία 5') + u,
         lost: fGap, pct: 100 * fGap / a.finish.last5 });
     }
 
@@ -749,18 +791,18 @@ var SwimV2 = (function () {
       const drop = late.length ? avg(early, 'sr') - avg(late, 'sr') : 0;
       if (drop >= 1.8) {
         const slE = avg(early, 'sl'), slL = avg(late, 'sl'), vE = avg(early, 'vel'), vL = avg(late, 'vel');
-        let meaning = `Η συχνότητα πέφτει ${VP(avg(late, 'sr'), avg(early, 'sr'))} από την αρχή ως το τέλος.`;
-        if (ok(slE) && ok(slL)) meaning += ` Το μήκος κύκλου ${slL >= slE - 0.02 ? 'μένει ίδιο ή μεγαλώνει' : 'μικραίνει κι αυτό'} (${F(slE)} → ${F(slL)} μ.)` +
-          (ok(vE) && ok(vL) ? ` και η ταχύτητα πηγαίνει από ${F(vE)} σε ${F(vL)} m/s` : '') + (slL >= slE - 0.02 ? ': η πτώση της ταχύτητας έρχεται από τη συχνότητα.' : '.');
+        let meaning = _l`Η συχνότητα πέφτει ${VP(avg(late, 'sr'), avg(early, 'sr'))} από την αρχή ως το τέλος.`;
+        if (ok(slE) && ok(slL)) meaning += _l` Το μήκος κύκλου ${slL >= slE - 0.02 ? _t('μένει ίδιο ή μεγαλώνει') : _t('μικραίνει κι αυτό')} (${F(slE)} → ${F(slL)} μ.)` +
+          (ok(vE) && ok(vL) ? _l` και η ταχύτητα πηγαίνει από ${F(vE)} σε ${F(vL)} m/s` : '') + (slL >= slE - 0.02 ? _t(': η πτώση της ταχύτητας έρχεται από τη συχνότητα.') : '.');
         const cr = x.ref.rows.filter(r => ok(r.sr));
         if (cr.length === n) {
           const cE = avg(cr.slice(0, Math.max(1, Math.floor(n / 3))), 'sr'), cL = avg(cr.slice(Math.floor(2 * n / 3), D >= 400 ? n - 2 : n), 'sr');
-          if (ok(cE) && ok(cL)) meaning += ` Στην αναφορά: ${F(cE, 1)} → ${F(cL, 1)}.`;
+          if (ok(cE) && ok(cL)) meaning += _l` Στην αναφορά: ${F(cE, 1)} → ${F(cL, 1)}.`;
         }
-        recs.push({ key: 'rate', title: 'Συχνότητα στο τέλος', facts: [
-          `συχνότητα στην αρχή <b>${F(avg(early, 'sr'), 1)}</b> → στο τέλος <b>${F(avg(late, 'sr'), 1)}</b> κύκλοι/λεπτό (${S(-drop, 1)})`,
-          `tempo ${F(60 / avg(early, 'sr'))} → ${F(60 / avg(late, 'sr'))} s/κύκλο`],
-          meaning, why: `συχνότητα ${S(-drop, 1)} στο τέλος`, lost: null, pct: null });
+        recs.push({ key: 'rate', title: _t('Συχνότητα στο τέλος'), facts: [
+          _l`συχνότητα στην αρχή <b>${F(avg(early, 'sr'), 1)}</b> → στο τέλος <b>${F(avg(late, 'sr'), 1)}</b> κύκλοι/λεπτό (${S(-drop, 1)})`,
+          _l`tempo ${F(60 / avg(early, 'sr'))} → ${F(60 / avg(late, 'sr'))} s/κύκλο`],
+          meaning, why: _l`συχνότητα ${S(-drop, 1)} στο τέλος`, lost: null, pct: null });
       }
     }
 
@@ -768,12 +810,12 @@ var SwimV2 = (function () {
     if (relay && a.legs) {
       a.legs.slice(1).forEach((l, j) => {
         if (!(l.ex > 0.24)) return;
-        const facts = [`επαφή → πόδια φεύγουν <b>${F(l.ex)} s</b>` + [[who, b.legs && b.legs[j + 1] ? b.legs[j + 1].ex : NaN], ['αναφορά', x.ref.legs && x.ref.legs[j + 1] ? x.ref.legs[j + 1].ex : NaN]]
+        const facts = [_l`επαφή → πόδια φεύγουν <b>${F(l.ex)} s</b>` + [[who, b.legs && b.legs[j + 1] ? b.legs[j + 1].ex : NaN], [_t('αναφορά'), x.ref.legs && x.ref.legs[j + 1] ? x.ref.legs[j + 1].ex : NaN]]
           .filter(p => ok(p[1])).map(p => `${p[0]} ${F(p[1])}`).join(', ').replace(/^(.+)$/, ' ($1)')];
-        if (ok(l.out15)) facts.push(`15${u} από την επαφή σε ${F(l.out15)} s`);
-        recs.push({ key: 'ex' + (j + 2), title: `Αλλαγή ${j + 1} → ${j + 2}`, facts, zones: [{ from: l.from - 5, to: l.from + 15, w: 1 }],
-          meaning: `Από την επαφή του ${j + 1}ου ως το ξεκίνημα του ${j + 2}ου περνούν ${F(l.ex)} s. Στις γρήγορες αλλαγές είναι 0.10–0.20 s: εδώ περίπου ${F(l.ex - 0.18)} s παραπάνω.`,
-          why: `αλλαγή ${F(l.ex)} s`, lost: l.ex - 0.18, pct: null });
+        if (ok(l.out15)) facts.push(_l`15${u} από την επαφή σε ${F(l.out15)} s`);
+        recs.push({ key: 'ex' + (j + 2), title: _l`Αλλαγή ${j + 1} → ${j + 2}`, facts, zones: [{ from: l.from - 5, to: l.from + 15, w: 1 }],
+          meaning: _l`Από την επαφή του ${j + 1}ου ως το ξεκίνημα του ${j + 2}ου περνούν ${F(l.ex)} s. Στις γρήγορες αλλαγές είναι 0.10–0.20 s: εδώ περίπου ${F(l.ex - 0.18)} s παραπάνω.`,
+          why: _l`αλλαγή ${F(l.ex)} s`, lost: l.ex - 0.18, pct: null });
       });
     }
 
@@ -807,13 +849,13 @@ var SwimV2 = (function () {
     const lvl = (key, title, c, mine, theirs) => {
       if (c && ok(mine) && ok(theirs) && mine > 0) levels.push({ key, title, pct: 100 * (mine - theirs) / mine, lost: mine - theirs, name: c.name, ref: !!c.ref });
     };
-    if (sc) lvl('start', 'Εκκίνηση', sc, s0.t15, sc.m.start.t15);
-    if (wc) lvl('swim', 'Κολύμβηση', wc, a.composition.swim, wc.m.composition.swim);
+    if (sc) lvl('start', _t('Εκκίνηση'), sc, s0.t15, sc.m.start.t15);
+    if (wc) lvl('swim', _t('Κολύμβηση'), wc, a.composition.swim, wc.m.composition.swim);
     if (tc && tA.length) {
       const pairs = tA.map((t, i) => ({ t, c: real(tc.m)[i] })).filter(q => q.c && ok(q.t.inOut) && ok(q.c.inOut));
-      if (pairs.length) lvl('turn', 'Στροφές', tc, pairs.reduce((s1, q) => s1 + q.t.inOut, 0), pairs.reduce((s1, q) => s1 + q.c.inOut, 0));
+      if (pairs.length) lvl('turn', _t('Στροφές'), tc, pairs.reduce((s1, q) => s1 + q.t.inOut, 0), pairs.reduce((s1, q) => s1 + q.c.inOut, 0));
     }
-    if (fc) lvl('finish', 'Τερματισμός', fc, a.finish.last5, fc.m.finish.last5);
+    if (fc) lvl('finish', _t('Τερματισμός'), fc, a.finish.last5, fc.m.finish.last5);
 
     const zones = [];
     recs.filter(r => r.lost !== null && r.lost > 0 && r.key !== 'dak').forEach(r => {
@@ -824,47 +866,47 @@ var SwimV2 = (function () {
   }
 
   /** (2.24.0) A % with its sign and a decimal comma: «−7,4%», «+2,1%». */
-  const P = v => (v > 0.05 ? '+' : v < -0.05 ? '−' : '') + Math.abs(v).toFixed(1).replace('.', ',') + '%';
+  const P = v => (v > 0.05 ? '+' : v < -0.05 ? '−' : '') + Math.abs(v).toFixed(1).replace('.', inEnglish() ? '.' : ',') + '%';
 
   /** (2.24.0) Where the time of a phase is lost (the third message). */
-  const IN_PHASE = { start: 'στην εκκίνηση', swim: 'στην κολύμβηση', turn: 'στις στροφές', finish: 'στον τερματισμό' };
+  const IN_PHASE = tr({ start: 'στην εκκίνηση', swim: 'στην κολύμβηση', turn: 'στις στροφές', finish: 'στον τερματισμό' });
 
   /** The three messages of the first page. */
   function messages(x, R) {
     const ev = x.ev, a = x.race, b = x.pb, c = x.ref;
-    const pbWho = ev.relay ? 'τον καλύτερο χρόνο της ομάδας' : 'το ατομικό ρεκόρ';
+    const pbWho = ev.relay ? _t('τον καλύτερο χρόνο της ομάδας') : _t('το ατομικό ρεκόρ');
     const out = [];
     const d = a.final - b.final, dr = a.final - c.final;
-    const refPart = ok(dr) ? `${S(dr)} s από την αναφορά (${T(c.final)})` : '';
-    if (ok(d)) out.push(d < -0.005 ? `<b>${ev.relay ? 'Νέος καλύτερος χρόνος ομάδας' : 'Νέο ατομικό ρεκόρ'}: ${T(a.final)}</b>, ${S(d)} s από ${pbWho}${refPart ? '· ' + refPart : ''}.`
-      : `<b>${T(a.final)}</b>: ${S(d)} s από ${pbWho} (${T(b.final)})${refPart ? '· ' + refPart : ''}.`);
+    const refPart = ok(dr) ? _l`${S(dr)} s από την αναφορά (${T(c.final)})` : '';
+    if (ok(d)) out.push(d < -0.005 ? _l`<b>${ev.relay ? _t('Νέος καλύτερος χρόνος ομάδας') : _t('Νέο ατομικό ρεκόρ')}: ${T(a.final)}</b>, ${S(d)} s από ${pbWho}${refPart ? _t('· ') + refPart : ''}.`
+      : _l`<b>${T(a.final)}</b>: ${S(d)} s από ${pbWho} (${T(b.final)})${refPart ? _t('· ') + refPart : ''}.`);
     else if (refPart) out.push(`<b>${T(a.final)}</b>: ${refPart}.`);
-    else out.push(`<b>${T(a.final)}</b>, μέση ταχύτητα ${F(ev.distance * a.k / a.final)} m/s.`);
+    else out.push(_l`<b>${T(a.final)}</b>, μέση ταχύτητα ${F(ev.distance * a.k / a.final)} m/s.`);
     const bl = a.blocks;
     if (ok(a.avg.dak)) {
       const dPbDak = a.avg.dak - b.avg.dak, dRefDak = a.avg.dak - c.avg.dak;
       const parts = [];
-      if (ok(dPbDak)) parts.push(`${dPbDak < -0.03 ? 'καλύτερος από' : dPbDak > 0.03 ? 'χειρότερος από' : 'ίδιος με'} ${ev.relay ? 'τον καλύτερο αγώνα της ομάδας' : 'το ΑΡ'} (${F(b.avg.dak)})`);
-      if (ok(dRefDak)) parts.push(dRefDak < -0.03 ? `καλύτερος και από την αναφορά (${F(c.avg.dak)})` : dRefDak > 0.03 ? `${S(dRefDak)} από την αναφορά (${F(c.avg.dak)})` : `ίδιος με την αναφορά (${F(c.avg.dak)})`);
-      let dakMsg = `<b>ΔΑΚ ${F(a.avg.dak)}</b>` + (parts.length ? ': ' + parts.join(', ') + '.' : '.');
+      if (ok(dPbDak)) parts.push(`${dPbDak < -0.03 ? _t('καλύτερος από') : dPbDak > 0.03 ? _t('χειρότερος από') : _t('ίδιος με')} ${ev.relay ? _t('τον καλύτερο αγώνα της ομάδας') : _t('το ΑΡ')} (${F(b.avg.dak)})`);
+      if (ok(dRefDak)) parts.push(dRefDak < -0.03 ? _l`καλύτερος και από την αναφορά (${F(c.avg.dak)})` : dRefDak > 0.03 ? _l`${S(dRefDak)} από την αναφορά (${F(c.avg.dak)})` : _l`ίδιος με την αναφορά (${F(c.avg.dak)})`);
+      let dakMsg = _l`<b>ΔΑΚ ${F(a.avg.dak)}</b>` + (parts.length ? ': ' + parts.join(', ') + '.' : '.');
       if (bl.length >= 4 && ev.style !== 'im' && bl.every(bk => ok(bk.dak))) {
         const h = Math.floor(bl.length / 2);
         const rise = avg(bl.slice(h), 'dak') - avg(bl.slice(0, h), 'dak');
-        dakMsg += rise >= 0.3 ? ` Ανεβαίνει ${S(rise)} στο 2ο μισό.` : ' Σταθερός σε όλο τον αγώνα.';
+        dakMsg += rise >= 0.3 ? _l` Ανεβαίνει ${S(rise)} στο 2ο μισό.` : _t(' Σταθερός σε όλο τον αγώνα.');
       }
       out.push(dakMsg);
     } else {
-      out.push('Ο ΔΑΚ θέλει τις χεριές του αγώνα (στα 15 → τοίχος κάθε μήκους): δεν μετρήθηκαν όλες.');
+      out.push(_t('Ο ΔΑΚ θέλει τις χεριές του αγώνα (στα 15 → τοίχος κάθε μήκους): δεν μετρήθηκαν όλες.'));
     }
     // (2.24.0) The weakest phase against the reference (or the PB), and where the most time is lost when it is another phase: one line
     // (the first page has no room for more), the order of all the phases on page 2.
     const behind = (R.levels || []).filter(l => l.pct > 0.05);
     const weak = behind.slice().sort((p0, q0) => q0.pct - p0.pct)[0], most = behind.slice().sort((p0, q0) => q0.lost - p0.lost)[0];
-    if (weak) out.push(`<b>Η πιο αδύνατη φάση: ${low(weak.title)}, ${P(-weak.pct)}</b> ${weak.ref ? 'από την αναφορά' : 'από το ' + weak.name}` +
-      (most === weak ? `· χάνει ${F(weak.lost)}&nbsp;s.` : `· ${IN_PHASE[most.key]} χάνει τα περισσότερα (${F(most.lost)}&nbsp;s).`));
+    if (weak) out.push(_l`<b>Η πιο αδύνατη φάση: ${low(weak.title)}, ${P(-weak.pct)}</b> ${weak.ref ? _t('από την αναφορά') : _t('από το ') + weak.name}` +
+      (most === weak ? _l`· χάνει ${F(weak.lost)}&nbsp;s.` : _l`· ${IN_PHASE[most.key]} χάνει τα περισσότερα (${F(most.lost)}&nbsp;s).`));
     else if (R.recs.length) out.push(`<b>${R.recs[0].title}</b>: ${R.recs[0].why}.`);
-    else if (ok(c.final) || ok(b.final)) out.push('Σε όλες τις φάσεις ο αγώνας είναι κοντά στις συγκρίσεις του.');
-    else out.push('Χωρίς ΑΡ και αναφορά τα ευρήματα βγαίνουν μόνο από τον ίδιο τον αγώνα (ΔΑΚ, ρυθμός, συχνότητα).');
+    else if (ok(c.final) || ok(b.final)) out.push(_t('Σε όλες τις φάσεις ο αγώνας είναι κοντά στις συγκρίσεις του.'));
+    else out.push(_t('Χωρίς ΑΡ και αναφορά τα ευρήματα βγαίνουν μόνο από τον ίδιο τον αγώνα (ΔΑΚ, ρυθμός, συχνότητα).'));
     return out;
   }
 
@@ -890,16 +932,16 @@ var SwimV2 = (function () {
    * personal best and the reference are, and which of them there is (I.has: a missing one is compared with nothing).
    */
   function info(x) {
-    const ev = x.ev, yd = ev.unit === 'yd', u = yd ? ' yd' : ' μ.', uu = yd ? ' yd' : 'μ.';
+    const ev = x.ev, yd = ev.unit === 'yd', u = yd ? ' yd' : _t(' μ.'), uu = yd ? ' yd' : _t('μ.');
     const d = x.details || {};
     const legLen = ev.distance / 4;
-    const style = ev.style === 'im' ? (ev.relay ? 'Μικτή' : 'Μικτή Ατομική') : STYLE_NAME[ev.style];
+    const style = ev.style === 'im' ? (ev.relay ? _t('Μικτή') : _t('Μικτή Ατομική')) : STYLE_NAME[ev.style];
     const title = ev.relay ? `4×${legLen}${uu} ${style}` : `${ev.distance}${uu} ${style}`;
     const has = { pb: ok(x.pb.final), ref: ok(x.ref.final) };
     return { ev, yd, u, uu, title, relay: ev.relay, im: ev.style === 'im', D: ev.distance, P: ev.pool,
-      who: d.who || (ev.relay ? 'Ομάδα' : 'Αθλητής'), kind: d.kind || (ev.relay ? 'Ομαδικό' : ''),
-      pbName: ev.relay ? 'Ρεκόρ ομάδας' : 'Ατομικό ρεκόρ', pbShort: ev.relay ? 'Ρεκ. ομάδας' : 'ΑΡ', refName: 'Αναφορά', pool: ev.poolName,
-      pbLabel: d.pbLabel || '', refLabel: d.refLabel || '', competition: d.competition || '', meta: d.meta || [], round: d.round || '',
+      who: d.who || (ev.relay ? _t('Ομάδα') : _t('Αθλητής')), kind: dataT(d.kind) || (ev.relay ? _t('Ομαδικό') : ''),
+      pbName: ev.relay ? _t('Ρεκόρ ομάδας') : _t('Ατομικό ρεκόρ'), pbShort: ev.relay ? _t('Ρεκ. ομάδας') : _t('ΑΡ'), refName: _t('Αναφορά'), pool: ev.poolName,
+      pbLabel: d.pbLabel || '', refLabel: d.refLabel || '', competition: d.competition || '', meta: (d.meta || []).map(dataT), round: dataT(d.round || ''),
       swimmers: d.swimmers || ['', '', '', ''], has };
   }
 
@@ -908,9 +950,9 @@ var SwimV2 = (function () {
     const a = x.race, b = x.pb, c = x.ref;
     const subs = [];
     if (I.has.pb) subs.push(`<span>${esc(I.pbShort)} ${T(b.final)} ${chip(a.final - b.final, 'lower')}</span>`);
-    if (I.has.ref) subs.push(`<span>Αναφ. ${T(c.final)} ${chip(a.final - c.final, 'lower')}</span>`);
-    if (!subs.length && ok(a.final)) subs.push(`<span>μέση ταχύτητα ${F(I.D * a.k / a.final)} m/s</span>`);
-    return `<div class="band${pod ? ' withpod' : ''}"${pod ? ` style="--zc: ${pod.color}"` : ''}>
+    if (I.has.ref) subs.push(_l`<span>Αναφ. ${T(c.final)} ${chip(a.final - c.final, 'lower')}</span>`);
+    if (!subs.length && ok(a.final)) subs.push(_l`<span>μέση ταχύτητα ${F(I.D * a.k / a.final)} m/s</span>`);
+    return _l`<div class="band${pod ? ' withpod' : ''}"${pod ? ` style="--zc: ${pod.color}"` : ''}>
       <div class="band-top"><span class="kicker">ΑΝΑΛΥΣΗ ΑΓΩΝΑ · RACE ANALYSIS</span>${I.round ? `<span class="proto">${esc(upper(I.round))}</span>` : ''}</div>
       <div class="band-main">
         <div class="who">
@@ -929,44 +971,44 @@ var SwimV2 = (function () {
   function head(I, title) {
     return `<div class="ph"><div class="ph-l"><span class="ph-ev">${esc(I.title)}</span><span class="ph-sep">·</span>${esc(I.who)}<span class="ph-sep">·</span>${esc(I.pool)}</div><div class="ph-r">${esc(title)}</div></div>`;
   }
-  let footText = 'Kinovea Swim · Ανάλυση αγώνα';
-  const foot = (n, N) => `<div class="pf"><span>${esc(footText)}</span><span>Σελίδα ${n} από ${N}</span></div>`;
+  let footText = _t('Kinovea Swim · Ανάλυση αγώνα');
+  const foot = (n, N) => _l`<div class="pf"><span>${esc(footText)}</span><span>Σελίδα ${n} από ${N}</span></div>`;
   const section = (t, s) => `<div class="sec"><div class="sec-t">${esc(t)}</div>${s ? `<div class="sec-s">${s}</div>` : ''}</div>`;
   // (2.27.1) The check of the breakout (Kinovea 2.41.1, the analyst's rule 1 as a check): the speed from the breakout to the 15 (+15)
   // below the swimming after it, as measured, with a ⚠ and this line.
-  const slowNote = what => `<div class="warn">⚠ ${esc(what)}: πιο αργά από την κολύμβηση μετά (χάνει ταχύτητα στην έξοδο ή η απόσταση εξόδου μετρήθηκε πιο μακριά).</div>`;
+  const slowNote = what => _l`<div class="warn">⚠ ${esc(what)}: πιο αργά από την κολύμβηση μετά (χάνει ταχύτητα στην έξοδο ή η απόσταση εξόδου μετρήθηκε πιο μακριά).</div>`;
   const page = (I, title, body, n, N, first) => `<div class="page${first ? ' p1' : ''}">${first ? '' : head(I, title)}${body}${foot(n, N)}</div>`;
   /** Capitals without the accents (as Greek is written in capitals). */
   const upper = s => String(s || '').toUpperCase().replace(/[ΆΈΉΊΌΎΏ]/g, ch0 => ({ 'Ά': 'Α', 'Έ': 'Ε', 'Ή': 'Η', 'Ί': 'Ι', 'Ό': 'Ο', 'Ύ': 'Υ', 'Ώ': 'Ω' })[ch0]);
 
   function tile(label, value, unit, dPb, dRef, better, n, extra, I) {
-    const deltas = dPb === null && dRef === null ? '' : `<div class="t-d"><span>${esc(I ? I.pbShort : 'ΑΡ')} ${chip(dPb, better, n) || '–'}</span><span>Αναφ. ${chip(dRef, better, n) || '–'}</span></div>`;
+    const deltas = dPb === null && dRef === null ? '' : _l`<div class="t-d"><span>${esc(I ? I.pbShort : _t('ΑΡ'))} ${chip(dPb, better, n) || '–'}</span><span>Αναφ. ${chip(dRef, better, n) || '–'}</span></div>`;
     return `<div class="tile"><div class="t-lab">${esc(label)}</div><div class="t-val">${value}<span class="t-u">${esc(unit || '')}</span></div>${deltas}${extra ? `<div class="t-x">${extra}</div>` : ''}</div>`;
   }
-  const legend3 = I => `<div class="lgrow c">${[['Αυτός ο αγώνας', C.race, ''], [I.pbName, C.pb, 'dash'], [I.refName, C.ref, 'dot']].map(([t, col, d]) => `<span class="lgi"><b class="ln ${d}" style="border-color:${col}"></b>${esc(t)}</span>`).join('')}</div>`;
-  const three = (x, I, f, from) => [{ name: 'Αυτός ο αγώνας', color: C.race, values: from(x.race).map(f) },
+  const legend3 = I => `<div class="lgrow c">${[[_t('Αυτός ο αγώνας'), C.race, ''], [I.pbName, C.pb, 'dash'], [I.refName, C.ref, 'dot']].map(([t, col, d]) => `<span class="lgi"><b class="ln ${d}" style="border-color:${col}"></b>${esc(t)}</span>`).join('')}</div>`;
+  const three = (x, I, f, from) => [{ name: _t('Αυτός ο αγώνας'), color: C.race, values: from(x.race).map(f) },
     { name: I.pbName, color: C.pb, dash: 'dash', marker: 'square', values: from(x.pb).map(f) },
     { name: I.refName, color: C.ref, dash: 'dot', marker: 'diamond', values: from(x.ref).map(f) }];
   const realTurns = r => r.turns.filter(t => t.kind !== 'exchange');
   /** The time of a race at a distance (0 at the start), NaN when it has none there. */
   const tOf = (r, d) => d === 0 ? 0 : (r.byD[d] ? r.byD[d].t : NaN);
-  const legLines = (x, cats) => x.ev.relay ? [1, 2, 3].map(k => ({ at: Math.round(cats.length * k / 4), label: 'Σκέλος ' + (k + 1) })) : [];
+  const legLines = (x, cats) => x.ev.relay ? [1, 2, 3].map(k => ({ at: Math.round(cats.length * k / 4), label: _t('Σκέλος ') + (k + 1) })) : [];
 
   // ---- page 1: overview
   function scorecard(x, I) {
     const a = x.race, b = x.pb, c = x.ref, tA = realTurns(a);
     const rows = [
-      ['ΔΑΚ (μ.ο. 50άρι)', a.avg.dak, b.avg.dak, c.avg.dak, 'lower', v => F(v), '', true],
-      ['Εκκίνηση 15' + I.u, a.start.t15, b.start.t15, c.start.t15, 'lower', v => F(v), ' s'],
-      tA.length ? ['Στροφή −5/+15 (μ.ο.)', avg(tA, 'inOut'), avg(realTurns(b), 'inOut'), avg(realTurns(c), 'inOut'), 'lower', v => F(v), ' s'] : null,
-      I.relay && a.legs ? ['Αλλαγές (μ.ο.)', avg(a.legs.slice(1), 'ex'), b.legs ? avg(b.legs.slice(1), 'ex') : NaN, c.legs ? avg(c.legs.slice(1), 'ex') : NaN, 'lower', v => F(v), ' s'] : null,
-      ['Ταχύτητα κολύμβησης', a.avg.vClean, b.avg.vClean, c.avg.vClean, 'higher', v => F(v), ' m/s'],
-      ['Μήκος κύκλου', a.avg.sl, b.avg.sl, c.avg.sl, 'higher', v => F(v), ' μ.'],
-      ['Συχνότητα · tempo', a.avg.sr, b.avg.sr, c.avg.sr, 'none', v => F(v, 1), ' κύκλ./λ.', false, ok(a.avg.tempo) ? `tempo ${F(a.avg.tempo)} s` : ''],
-      ['Τερματισμός 5' + I.u, a.finish.last5, b.finish.last5, c.finish.last5, 'lower', v => F(v), ' s']
+      [_t('ΔΑΚ (μ.ο. 50άρι)'), a.avg.dak, b.avg.dak, c.avg.dak, 'lower', v => F(v), '', true],
+      [_t('Εκκίνηση 15') + I.u, a.start.t15, b.start.t15, c.start.t15, 'lower', v => F(v), ' s'],
+      tA.length ? [_t('Στροφή −5/+15 (μ.ο.)'), avg(tA, 'inOut'), avg(realTurns(b), 'inOut'), avg(realTurns(c), 'inOut'), 'lower', v => F(v), ' s'] : null,
+      I.relay && a.legs ? [_t('Αλλαγές (μ.ο.)'), avg(a.legs.slice(1), 'ex'), b.legs ? avg(b.legs.slice(1), 'ex') : NaN, c.legs ? avg(c.legs.slice(1), 'ex') : NaN, 'lower', v => F(v), ' s'] : null,
+      [_t('Ταχύτητα κολύμβησης'), a.avg.vClean, b.avg.vClean, c.avg.vClean, 'higher', v => F(v), ' m/s'],
+      [_t('Μήκος κύκλου'), a.avg.sl, b.avg.sl, c.avg.sl, 'higher', v => F(v), _t(' μ.')],
+      [_t('Συχνότητα · tempo'), a.avg.sr, b.avg.sr, c.avg.sr, 'none', v => F(v, 1), _t(' κύκλ./λ.'), false, ok(a.avg.tempo) ? `tempo ${F(a.avg.tempo)} s` : ''],
+      [_t('Τερματισμός 5') + I.u, a.finish.last5, b.finish.last5, c.finish.last5, 'lower', v => F(v), ' s']
     ].filter(r => r && ok(r[1]));
-    if (!rows.length) return '<div class="nt0">Δεν υπάρχουν ακόμη δείκτες: λείπουν οι χρόνοι των σημείων ελέγχου.</div>';
-    return `<table class="sc"><thead><tr><th>Δείκτης</th><th>Αγώνας</th><th class="bh">← χειρότερα · καλύτερα →</th><th>${esc(I.pbShort)}</th><th>Αναφ.</th></tr></thead><tbody>
+    if (!rows.length) return _t('<div class="nt0">Δεν υπάρχουν ακόμη δείκτες: λείπουν οι χρόνοι των σημείων ελέγχου.</div>');
+    return _l`<table class="sc"><thead><tr><th>Δείκτης</th><th>Αγώνας</th><th class="bh">← χειρότερα · καλύτερα →</th><th>${esc(I.pbShort)}</th><th>Αναφ.</th></tr></thead><tbody>
       ${rows.map(([lab, va, vb, vc, better, f, unit, main, sub]) => `<tr${main ? ' class="main"' : ''}><td class="l">${esc(lab)}${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</td><td class="v"><b>${f(va)}</b><span class="u">${esc(unit)}</span></td>
         <td class="b">${ch.bullet({ w: 270, a: va, pb: vb, ref: vc, better: better === 'none' ? 'higher' : better })}</td><td>${chip(va - vb, better, f(1) === '1.0' ? 1 : 2) || '–'}</td><td>${chip(va - vc, better, f(1) === '1.0' ? 1 : 2) || '–'}</td></tr>`).join('')}
     </tbody></table>`;
@@ -1059,7 +1101,7 @@ var SwimV2 = (function () {
 
   // (2.31.0) The ΔΑΚ on page 1 as on the video (Kinovea 2.44.0, the mockup «Στο PDF»): the ring of the dial in a dark box that hangs
   // from the band, in the middle of the three cards.
-  const DAK_ZONE = ['ELITE', 'ΥΨΗΛΟ', 'ΜΕΤΡΙΟ', 'ΧΑΜΗΛΟ'], DAK_COLOR = ['#A86BFF', '#22C77A', '#FFC24B', '#FF4D42'], DAK_NONE = '#38E1FF';
+  const DAK_ZONE = tr(['ELITE', 'ΥΨΗΛΟ', 'ΜΕΤΡΙΟ', 'ΧΑΜΗΛΟ']), DAK_COLOR = ['#A86BFF', '#22C77A', '#FFC24B', '#FF4D42'], DAK_NONE = '#38E1FF';
   /** The two decimals of a ΔΑΚ as they are shown (as swimDak2_ and the dial of Kinovea). */
   const dak2 = v => Math.round(v * 100 + 1e-9) / 100;
   /** The zones of the race in their order (null: none), and the zone of a value: 0 ELITE … 3 ΧΑΜΗΛΟ, -1 without zones. */
@@ -1178,13 +1220,13 @@ var SwimV2 = (function () {
       `<path d="${body}" fill="${C.ink}"/><g clip-path="url(#podc)"><rect x="0" y="0" width="282" height="164" fill="url(#podh)"/></g>` +
       `<path d="${pipe}" fill="none" stroke="url(#podp)" stroke-width="8" stroke-opacity="0.16" stroke-linejoin="round"/>` +
       `<path d="${pipe}" fill="none" stroke="url(#podp)" stroke-width="4" stroke-linejoin="round"/>${pod.d.svg}</svg>`;
-    const zone = pod.zone >= 0 ? `<div class="pod-z" style="color: ${zc}; background: ${zc}29">${DAK_ZONE[pod.zone]}</div>` : '<div class="pod-z none">ΧΩΡΙΣ ΖΩΝΕΣ</div>';
+    const zone = pod.zone >= 0 ? `<div class="pod-z" style="color: ${zc}; background: ${zc}29">${DAK_ZONE[pod.zone]}</div>` : _t('<div class="pod-z none">ΧΩΡΙΣ ΖΩΝΕΣ</div>');
     const n = a.blocks.filter(bk => ok(bk.dak)).length;
-    const caption = n > 1 ? `ΜΕΣΟΣ ΟΡΟΣ · ${n} × 50` : 'ΟΛΟ ΤΟ 50';
-    const legs = [[I.pbShort, b.avg.dak, '#FFFFFF'], ['Αναφ.', c.avg.dak, '#38E1FF']].filter(p => ok(p[1]))
+    const caption = n > 1 ? _l`ΜΕΣΟΣ ΟΡΟΣ · ${n} × 50` : _t('ΟΛΟ ΤΟ 50');
+    const legs = [[I.pbShort, b.avg.dak, '#FFFFFF'], [_t('Αναφ.'), c.avg.dak, '#38E1FF']].filter(p => ok(p[1]))
       .map(p => `<span class="pod-k"><i style="background: ${p[2]}"></i>${esc(p[0])} ${F(p[1])} ${chip(dak - p[1], 'lower')}</span>`).join('');
-    return `<div class="pod">${svg}<div class="pod-r"><div class="pod-t">ΔΑΚ</div><div class="pod-v">${F(dak)}</div>${zone}</div>` +
-      `<div class="pod-c">${caption}</div><div class="pod-l">${legs || 'χωρίς ΑΡ και αναφορά για σύγκριση'}</div></div>`;
+    return _l`<div class="pod">${svg}<div class="pod-r"><div class="pod-t">ΔΑΚ</div><div class="pod-v">${F(dak)}</div>${zone}</div>` +
+      `<div class="pod-c">${caption}</div><div class="pod-l">${legs || _t('χωρίς ΑΡ και αναφορά για σύγκριση')}</div></div>`;
   }
 
   /**
@@ -1220,9 +1262,9 @@ var SwimV2 = (function () {
       `<path d="${pipe}" fill="none" stroke="url(#pdsp)" stroke-width="4" stroke-linejoin="round"/>${seps}${pods.map(p => p.d.svg).join('')}</svg>`;
     const im = x.ev.style === 'im';
     const cells = pods.map(p => {
-      const zone = p.d.zone >= 0 ? `<div class="pod-z" style="color: ${p.d.color}; background: ${p.d.color}29">${DAK_ZONE[p.d.zone]}</div>` : '<div class="pod-z none">ΧΩΡΙΣ ΖΩΝΕΣ</div>';
+      const zone = p.d.zone >= 0 ? `<div class="pod-z" style="color: ${p.d.color}; background: ${p.d.color}29">${DAK_ZONE[p.d.zone]}</div>` : _t('<div class="pod-z none">ΧΩΡΙΣ ΖΩΝΕΣ</div>');
       const n = x.race.blocks.filter(bk => bk.leg === p.i && ok(bk.dak)).length;
-      return `<div class="pds-c" style="left: ${(PODS_W * p.i).toFixed(1)}px"><div class="pds-r"><div class="pod-t">ΔΑΚ</div><div class="pod-v pds-v">${F(p.l.dak)}</div>${zone}</div>
+      return _l`<div class="pds-c" style="left: ${(PODS_W * p.i).toFixed(1)}px"><div class="pds-r"><div class="pod-t">ΔΑΚ</div><div class="pod-v pds-v">${F(p.l.dak)}</div>${zone}</div>
         <div class="pds-t">${legDot(p.i)}ΣΚΕΛΟΣ ${p.i + 1}${im ? ' · ' + upper(STYLE_NAME[p.l.style]) : ''}${n > 1 ? ` · ${n} × 50` : ''}</div>
         <div class="pds-n">${esc(legName(x, I, p.i)) || '&nbsp;'}</div></div>`;
     }).join('');
@@ -1236,22 +1278,22 @@ var SwimV2 = (function () {
   function heroCards(x, I, R, pod, pods) {
     const a = x.race, b = x.pb, c = x.ref;
     const dak = a.avg.dak;
-    const cmp = [[I.pbShort, b.avg.dak], ['Αναφ.', c.avg.dak]].filter(p => ok(p[1])).map(p => `${esc(p[0])} ${F(p[1])} ${chip(dak - p[1], 'lower')}`).join(' · ');
+    const cmp = [[I.pbShort, b.avg.dak], [_t('Αναφ.'), c.avg.dak]].filter(p => ok(p[1])).map(p => `${esc(p[0])} ${F(p[1])} ${chip(dak - p[1], 'lower')}`).join(' · ');
     const dakCard = ok(dak)
-      ? `<div class="hc dak"><div class="hc-lab">ΔΑΚ · ο βασικός δείκτης</div><div class="hc-val">${F(dak)}</div>
-        <div class="hc-sub">${cmp || 'χωρίς ΑΡ και αναφορά για σύγκριση'}</div>
+      ? _l`<div class="hc dak"><div class="hc-lab">ΔΑΚ · ο βασικός δείκτης</div><div class="hc-val">${F(dak)}</div>
+        <div class="hc-sub">${cmp || _t('χωρίς ΑΡ και αναφορά για σύγκριση')}</div>
         <div class="hc-x">χεριές + δευτερόλεπτα ανά 10 μ. · όσο μικρότερος τόσο καλύτερα</div></div>`
-      : `<div class="hc dak"><div class="hc-lab">ΔΑΚ · ο βασικός δείκτης</div><div class="hc-val">–</div>
+      : _l`<div class="hc dak"><div class="hc-lab">ΔΑΚ · ο βασικός δείκτης</div><div class="hc-val">–</div>
         <div class="hc-sub">θέλει τις χεριές από τα 15 ως τον τοίχο κάθε μήκους</div><div class="hc-x">χεριές + δευτερόλεπτα ανά 10 μ.</div></div>`;
     let second;
     if (I.has.pb) {
-      second = `<div class="hc"><div class="hc-lab">${a.final < b.final ? (I.relay ? 'Νέο ρεκόρ ομάδας' : 'Νέο ατομικό ρεκόρ') : 'Από το ' + I.pbShort}</div><div class="hc-val">${S(a.final - b.final)}<span class="hc-u"> s</span></div>
-        <div class="hc-sub">${T(b.final)} → ${T(a.final)}</div><div class="hc-x">${I.has.ref ? `από την αναφορά ${S(a.final - c.final)} s (${T(c.final)})` : esc(I.pbLabel)}</div></div>`;
+      second = `<div class="hc"><div class="hc-lab">${a.final < b.final ? (I.relay ? _t('Νέο ρεκόρ ομάδας') : _t('Νέο ατομικό ρεκόρ')) : _t('Από το ') + I.pbShort}</div><div class="hc-val">${S(a.final - b.final)}<span class="hc-u"> s</span></div>
+        <div class="hc-sub">${T(b.final)} → ${T(a.final)}</div><div class="hc-x">${I.has.ref ? _l`από την αναφορά ${S(a.final - c.final)} s (${T(c.final)})` : esc(I.pbLabel)}</div></div>`;
     } else if (I.has.ref) {
-      second = `<div class="hc"><div class="hc-lab">Από την αναφορά</div><div class="hc-val">${S(a.final - c.final)}<span class="hc-u"> s</span></div>
+      second = _l`<div class="hc"><div class="hc-lab">Από την αναφορά</div><div class="hc-val">${S(a.final - c.final)}<span class="hc-u"> s</span></div>
         <div class="hc-sub">${T(c.final)} → ${T(a.final)}</div><div class="hc-x">${esc(I.refLabel)}</div></div>`;
     } else {
-      second = `<div class="hc"><div class="hc-lab">Μέση ταχύτητα</div><div class="hc-val">${F(I.D * a.k / a.final)}<span class="hc-u"> m/s</span></div>
+      second = _l`<div class="hc"><div class="hc-lab">Μέση ταχύτητα</div><div class="hc-val">${F(I.D * a.k / a.final)}<span class="hc-u"> m/s</span></div>
         <div class="hc-sub">${T(a.final)} στα ${I.D}${I.u}</div><div class="hc-x">χωρίς ΑΡ και αναφορά στην ανάλυση</div></div>`;
     }
     let third;
@@ -1259,11 +1301,11 @@ var SwimV2 = (function () {
     const weak = lv.filter(l => l.pct > 0.05).sort((p0, q0) => q0.pct - p0.pct)[0];
     if (weak) {
       const len = weak.title.length + P(-weak.pct).length;
-      third = `<div class="hc aim"><div class="hc-lab">Η πιο αδύνατη φάση</div><div class="hc-val hc-word${len > 18 ? ' xl' : len > 14 ? ' l' : ''}">${esc(weak.title)} <span class="hc-pct">${P(-weak.pct)}</span></div>
+      third = _l`<div class="hc aim"><div class="hc-lab">Η πιο αδύνατη φάση</div><div class="hc-val hc-word${len > 18 ? ' xl' : len > 14 ? ' l' : ''}">${esc(weak.title)} <span class="hc-pct">${P(-weak.pct)}</span></div>
         <div class="hc-sub">${lv.filter(l => l !== weak).map((l, i, all) => `<span class="nw">${esc(low(l.title))} <b>${P(-l.pct)}</b>${i < all.length - 1 ? ' ·' : ''}</span>`).join(' ')}</div>
-        <div class="hc-x">ταχύτητα ${lv.every(l => l.ref) ? 'απέναντι στην αναφορά' : 'απέναντι στη σύγκριση'} · σελίδα 2</div></div>`;
+        <div class="hc-x">ταχύτητα ${lv.every(l => l.ref) ? _t('απέναντι στην αναφορά') : _t('απέναντι στη σύγκριση')} · σελίδα 2</div></div>`;
     } else {
-      third = `<div class="hc aim"><div class="hc-lab">Κολύμβηση</div><div class="hc-val">${F(a.avg.vClean)}<span class="hc-u"> m/s</span></div>
+      third = _l`<div class="hc aim"><div class="hc-lab">Κολύμβηση</div><div class="hc-val">${F(a.avg.vClean)}<span class="hc-u"> m/s</span></div>
         <div class="hc-sub">συχνότητα ${F(a.avg.sr, 1)} · μήκος κύκλου ${F(a.avg.sl)} μ.</div><div class="hc-x">καθαρή κολύμβηση (χωρίς εκκίνηση, στροφές, τερματισμό)</div></div>`;
     }
     // (2.33.0) A relay: the four dials in place of the cards.
@@ -1276,22 +1318,23 @@ var SwimV2 = (function () {
   /** Who the PB and the reference are (under the indicators). */
   function compareNote(I) {
     const parts = [];
-    if (I.has.pb) parts.push(`<b>${esc(I.pbShort)}</b>: ${esc(I.pbLabel || I.pbName)}`);
-    if (I.has.ref) parts.push(`<b>Αναφορά</b>: ${esc(I.refLabel || 'ο αγώνας σύγκρισης')}`);
-    if (!parts.length) parts.push(I.relay ? 'Χωρίς ρεκόρ ομάδας και αναφορά στην ανάλυση: οι δείκτες χωρίς σύγκριση.' : 'Χωρίς ΑΡ και αναφορά στην ανάλυση: οι δείκτες χωρίς σύγκριση.');
+    // (2.34.0) In English without the «PB: » the label starts with (the name of the comparison is before it).
+    if (I.has.pb) parts.push(`<b>${esc(I.pbShort)}</b>: ${esc((inEnglish() ? String(I.pbLabel || '').replace(/^PB: /, '') : I.pbLabel) || I.pbName)}`);
+    if (I.has.ref) parts.push(_l`<b>Αναφορά</b>: ${esc(I.refLabel || _t('ο αγώνας σύγκρισης'))}`);
+    if (!parts.length) parts.push(I.relay ? _t('Χωρίς ρεκόρ ομάδας και αναφορά στην ανάλυση: οι δείκτες χωρίς σύγκριση.') : _t('Χωρίς ΑΡ και αναφορά στην ανάλυση: οι δείκτες χωρίς σύγκριση.'));
     return `<div class="cmpn">${parts.join(' · ')}</div>`;
   }
 
   function pageOverview(x, I, R, n, N) {
     const a = x.race;
     const msgs = messages(x, R);
-    const strip = section(a.blocks.length <= 2 && !I.relay ? 'Ο αγώνας ανά τμήμα' : 'Ο αγώνας ανά 50άρι', a.blocks.length <= 2 && !I.relay ? 'Ο χρόνος και η ταχύτητα κάθε τμήματος.'
-      : (x.ev.style === 'im' ? 'Ο χρόνος και ο ΔΑΚ κάθε 50άρι (ο ΔΑΚ συγκρίνεται μόνο μέσα στο ίδιο στυλ).' : 'Ο χρόνος και ο ΔΑΚ κάθε 50άρι· μπλε: ΔΑΚ καλύτερος από τον μέσο όρο του αγώνα, πορτοκαλί: χειρότερος.')) + `<div class="box">${raceStrip(x, I)}</div>`;
-    const key = `<span class="kk"><span class="k a"></span>αγώνας${I.has.pb ? ` <span class="k p"></span>${esc(I.pbShort)}` : ''}${I.has.ref ? ' <span class="k r"></span>αναφορά' : ''}</span>`;
-    const against0 = [I.has.pb ? (I.relay ? 'το ρεκόρ της ομάδας' : 'το ατομικό ρεκόρ (ΑΡ)') : '', I.has.ref ? 'την αναφορά' : ''].filter(t => t).join(' και ');
+    const strip = section(a.blocks.length <= 2 && !I.relay ? _t('Ο αγώνας ανά τμήμα') : _t('Ο αγώνας ανά 50άρι'), a.blocks.length <= 2 && !I.relay ? _t('Ο χρόνος και η ταχύτητα κάθε τμήματος.')
+      : (x.ev.style === 'im' ? _t('Ο χρόνος και ο ΔΑΚ κάθε 50άρι (ο ΔΑΚ συγκρίνεται μόνο μέσα στο ίδιο στυλ).') : _t('Ο χρόνος και ο ΔΑΚ κάθε 50άρι· μπλε: ΔΑΚ καλύτερος από τον μέσο όρο του αγώνα, πορτοκαλί: χειρότερος.'))) + `<div class="box">${raceStrip(x, I)}</div>`;
+    const key = _l`<span class="kk"><span class="k a"></span>αγώνας${I.has.pb ? ` <span class="k p"></span>${esc(I.pbShort)}` : ''}${I.has.ref ? _t(' <span class="k r"></span>αναφορά') : ''}</span>`;
+    const against0 = [I.has.pb ? (I.relay ? _t('το ρεκόρ της ομάδας') : _t('το ατομικό ρεκόρ (ΑΡ)')) : '', I.has.ref ? _t('την αναφορά') : ''].filter(t => t).join(_t(' και '));
     const pod = podOf(x, I), pods = pod ? null : podsOf(x, I);
-    const body = band(x, I, pod) + heroCards(x, I, R, pod, pods) + section('Οι δείκτες του αγώνα', key + (against0 ? ' Κάθε δείκτης δίπλα στο ' + against0 + '· μπλε: καλύτερα, πορτοκαλί: χειρότερα.' : ' Οι δείκτες του αγώνα.')) +
-      `<div class="box">${scorecard(x, I)}${compareNote(I)}</div>` + strip + section('Τα 3 βασικά μηνύματα', '') +
+    const body = band(x, I, pod) + heroCards(x, I, R, pod, pods) + section(_t('Οι δείκτες του αγώνα'), key + (against0 ? _t(' Κάθε δείκτης δίπλα στο ') + against0 + _t('· μπλε: καλύτερα, πορτοκαλί: χειρότερα.') : _t(' Οι δείκτες του αγώνα.'))) +
+      `<div class="box">${scorecard(x, I)}${compareNote(I)}</div>` + strip + section(_t('Τα 3 βασικά μηνύματα'), '') +
       `<div class="msgs">${msgs.map((m, i) => `<div class="msg"><span class="num">${i + 1}</span><div>${m}</div></div>`).join('')}</div>`;
     return page(I, '', body, n, N, true);
   }
@@ -1301,26 +1344,26 @@ var SwimV2 = (function () {
     const a = x.race;
     const list = R.recs.slice(0, 5);
     const lv = R.levels || [];
-    const against1 = !lv.length ? '' : lv.every(l => l.ref) ? 'την αναφορά' : lv.every(l => !l.ref) ? 'το ' + lv[0].name : 'τη σύγκριση';
+    const against1 = !lv.length ? '' : lv.every(l => l.ref) ? _t('την αναφορά') : lv.every(l => !l.ref) ? _t('το ') + lv[0].name : _t('τη σύγκριση');
     // The bars: the speed of each phase as a % of the one it is compared with (85% to 105%, the line: the same speed).
     const lo = 85, hi = 105, at = v => Math.max(3, Math.min(100, 100 * (v - lo) / (hi - lo)));
     const map = raceMap(R.map, true, 'rm2');
-    const top = lv.length ? `<div class="aim-card map"><div class="ac-head"><div class="ac-lab">Υστέρηση ανά φάση</div>
-      <div class="ac-txt">Η ταχύτητα κάθε φάσης απέναντι στ${against1.slice(1)}· η γραμμή: ίδια ταχύτητα.</div></div>
+    const top = lv.length ? _l`<div class="aim-card map"><div class="ac-head"><div class="ac-lab">Υστέρηση ανά φάση</div>
+      <div class="ac-txt">Η ταχύτητα κάθε φάσης απέναντι στ${inEnglish() ? against1 : against1.slice(1)}· η γραμμή: ίδια ταχύτητα.</div></div>
       <div class="ac-bars">${lv.map(l => `<div class="acb"><span class="acb-t">${esc(l.title)}</span><span class="acb-bar"><i class="${l.pct <= 0.05 ? 'up' : ''}" style="width:${at(100 - l.pct).toFixed(1)}%"></i><b style="left:${at(100).toFixed(1)}%"></b></span><span class="acb-v">${P(-l.pct)}${l.pct > 0.05 ? `<small> · ${F(l.lost)} s</small>` : ''}</span></div>`).join('')}</div>
-      ${map ? `<div class="ac-lab ac-sub">Πού χάνεται ο χρόνος</div>${map}` : ''}</div>` : '';
-    const badge = r => r.pct !== null ? `<span class="rc-g l">${P(-r.pct)} · χάνει ${F(r.lost)} s</span>`
-      : r.lost !== null ? `<span class="rc-g l">χάνει ${F(r.lost)} s${r.key === 'dak' ? ' στο 2ο μισό' : ''}</span>`
-        : `<span class="rc-g n">${r.key === 'rate' ? 'συχνότητα' : 'ρυθμός'}</span>`;
-    const cards = list.map((r, i) => `<div class="rc">
+      ${map ? _l`<div class="ac-lab ac-sub">Πού χάνεται ο χρόνος</div>${map}` : ''}</div>` : '';
+    const badge = r => r.pct !== null ? _l`<span class="rc-g l">${P(-r.pct)} · χάνει ${F(r.lost)} s</span>`
+      : r.lost !== null ? _l`<span class="rc-g l">χάνει ${F(r.lost)} s${r.key === 'dak' ? _t(' στο 2ο μισό') : ''}</span>`
+        : `<span class="rc-g n">${r.key === 'rate' ? _t('συχνότητα') : _t('ρυθμός')}</span>`;
+    const cards = list.map((r, i) => _l`<div class="rc">
       <div class="rc-h"><span class="rc-n">${i + 1}</span><span class="rc-t">${esc(r.title)}</span>${badge(r)}</div>
       <div class="rc-b"><div class="rc-col"><div class="rc-l">Τι δείχνουν τα νούμερα</div><ul>${r.facts.map(f => `<li>${f}</li>`).join('')}</ul></div>
         <div class="rc-col"><div class="rc-l">Τι σημαίνει</div><div class="rc-a">${r.meaning}</div></div></div>
     </div>`).join('');
-    const how = lv.length ? `Με σειρά υστέρησης: πόσο % πιο αργή είναι κάθε φάση από ${against1} στην ίδια απόσταση, πόσος χρόνος χάνεται εκεί και τι σημαίνει.`
-      : 'Από τα νούμερα του ίδιου του αγώνα.';
-    const body = section('Τι δείχνει η σύγκριση ανά φάση', how) + top + cards;
-    return page(I, 'Σύγκριση ανά φάση', body, n, N);
+    const how = lv.length ? _l`Με σειρά υστέρησης: πόσο % πιο αργή είναι κάθε φάση από ${against1} στην ίδια απόσταση, πόσος χρόνος χάνεται εκεί και τι σημαίνει.`
+      : _t('Από τα νούμερα του ίδιου του αγώνα.');
+    const body = section(_t('Τι δείχνει η σύγκριση ανά φάση'), how) + top + cards;
+    return page(I, _t('Σύγκριση ανά φάση'), body, n, N);
   }
 
   // ---- the conclusion (2.25.0, the analyst's request)
@@ -1333,22 +1376,22 @@ var SwimV2 = (function () {
    */
   function conclusion(x, I, R) {
     const a = x.race, u = I.u, uu = I.uu;
-    const cm = ok(x.ref.final) ? { m: x.ref, name: 'αναφορά', ref: true } : ok(x.pb.final) ? { m: x.pb, name: I.pbShort, ref: false } : null;
+    const cm = ok(x.ref.final) ? { m: x.ref, name: _t('αναφορά'), ref: true } : ok(x.pb.final) ? { m: x.pb, name: I.pbShort, ref: false } : null;
     const recOf = key => R.recs.find(r => r.key === key) || null;
     let html = '';
 
     // The result.
     const total = cm ? a.final - cm.m.final : NaN;
     const lines = [];
-    if (I.has.ref) lines.push(`από την αναφορά <b>${S(a.final - x.ref.final)} s</b> (${T(x.ref.final)})`);
-    if (I.has.pb) lines.push(`από ${I.relay ? 'το ρεκόρ της ομάδας' : 'το ΑΡ'} <b>${S(a.final - x.pb.final)} s</b> (${T(x.pb.final)})`);
+    if (I.has.ref) lines.push(_l`από την αναφορά <b>${S(a.final - x.ref.final)} s</b> (${T(x.ref.final)})`);
+    if (I.has.pb) lines.push(_l`από ${I.relay ? _t('το ρεκόρ της ομάδας') : _t('το ΑΡ')} <b>${S(a.final - x.pb.final)} s</b> (${T(x.pb.final)})`);
     html += `<div class="cc"><div class="cc-big">${cm ? S(total) + '<small> s</small>' : T(a.final)}</div><div class="cc-txt">` +
-      (cm ? `<b>${T(a.final)}</b> · ${lines.join(' · ')}.` : `<b>${T(a.final)}</b>, μέση ταχύτητα ${F(I.D * a.k / a.final)} m/s. Χωρίς ΑΡ και αναφορά: ό,τι δείχνει ο ίδιος ο αγώνας.`) +
+      (cm ? `<b>${T(a.final)}</b> · ${lines.join(' · ')}.` : _l`<b>${T(a.final)}</b>, μέση ταχύτητα ${F(I.D * a.k / a.final)} m/s. Χωρίς ΑΡ και αναφορά: ό,τι δείχνει ο ίδιος ο αγώνας.`) +
       `</div></div>`;
 
     // Where the difference is: the parts of the race, each against the comparison.
-    const parts = [['start', 'Εκκίνηση', `0–15${uu}`], ['swim', 'Κολύμβηση', 'χωρίς εκκίνηση, στροφές, τερματισμό'], ['turn', I.relay ? 'Στροφές' : 'Στροφές',
-      '−5 ως +15 κάθε τοίχου'], ['exchange', 'Αλλαγές', '−5 ως +15 κάθε αλλαγής'], ['finish', 'Τερματισμός', `τελευταία 5${uu}`]]
+    const parts = [['start', _t('Εκκίνηση'), `0–15${uu}`], ['swim', _t('Κολύμβηση'), _t('χωρίς εκκίνηση, στροφές, τερματισμό')], ['turn', I.relay ? _t('Στροφές') : _t('Στροφές'),
+      _t('−5 ως +15 κάθε τοίχου')], ['exchange', _t('Αλλαγές'), _t('−5 ως +15 κάθε αλλαγής')], ['finish', _t('Τερματισμός'), _l`τελευταία 5${uu}`]]
       .map(([key, title, sub]) => ({ key, title, sub, mine: a.composition[key], theirs: cm ? cm.m.composition[key] : NaN }))
       .filter(p0 => ok(p0.mine) && p0.mine > 0);
     parts.forEach(p0 => { p0.gap = p0.mine - p0.theirs; p0.pct = ok(p0.gap) ? 100 * p0.gap / p0.mine : NaN; });
@@ -1358,10 +1401,10 @@ var SwimV2 = (function () {
       const behind = compared.filter(p0 => p0.gap > 0.005), behindSum = behind.reduce((s0, p0) => s0 + p0.gap, 0);
       const color = { start: '#123B8A', swim: '#E07A2E', turn: '#0E8A7E', exchange: '#5A8EDC', finish: '#7A4FB5' };
       const share = behindSum > 0 ? `<div class="share">${behind.map(p0 => `<i style="width:${(100 * p0.gap / behindSum).toFixed(1)}%;background:${color[p0.key]}">${100 * p0.gap / behindSum >= 18 ? esc(p0.title) + ' ' + Math.round(100 * p0.gap / behindSum) + '%' : 100 * p0.gap / behindSum >= 6 ? Math.round(100 * p0.gap / behindSum) + '%' : ''}</i>`).join('')}</div>` +
-        `<div class="share-n">Το μερίδιο κάθε φάσης στον χρόνο που χάνεται${compared.length === parts.length && Math.abs(sumGap - total) < 0.02 ? '' : ' (όπου υπάρχει σύγκριση)'}.</div>` : '';
-      html += section('Πού βρίσκεται η διαφορά', `Κάθε φάση απέναντι ${cm.ref ? 'στην αναφορά' : 'στο ' + cm.name}: όλες μαζί είναι όλος ο αγώνας, άρα και όλη η διαφορά.`) +
-        `<div class="box"><table class="tbl"><thead><tr><th>Φάση</th><th>Αγώνας</th><th>${esc(cm.ref ? 'Αναφ.' : cm.name)}</th><th>Διαφορά</th><th>Ταχύτητα</th></tr></thead><tbody>
-        ${parts.map(p0 => `<tr><td class="l">${p0.gap > 0.005 ? `<span class="dot" style="background:${color[p0.key]}"></span>` : ''}<b>${esc(p0.title)}</b> <span class="sub-i">${esc(p0.sub)}</span></td><td>${T(p0.mine)}</td><td>${T(p0.theirs)}</td><td>${chip(p0.gap, 'lower') || '–'}</td><td>${ok(p0.pct) ? chip(-p0.pct, 'higher', 1, '%').replace('.', ',') : '–'}</td></tr>`).join('')}
+        _l`<div class="share-n">Το μερίδιο κάθε φάσης στον χρόνο που χάνεται${compared.length === parts.length && Math.abs(sumGap - total) < 0.02 ? '' : _t(' (όπου υπάρχει σύγκριση)')}.</div>` : '';
+      html += section(_t('Πού βρίσκεται η διαφορά'), _l`Κάθε φάση απέναντι ${cm.ref ? _t('στην αναφορά') : _t('στο ') + cm.name}: όλες μαζί είναι όλος ο αγώνας, άρα και όλη η διαφορά.`) +
+        _l`<div class="box"><table class="tbl"><thead><tr><th>Φάση</th><th>Αγώνας</th><th>${esc(cm.ref ? _t('Αναφ.') : cm.name)}</th><th>Διαφορά</th><th>Ταχύτητα</th></tr></thead><tbody>
+        ${parts.map(p0 => `<tr><td class="l">${p0.gap > 0.005 ? `<span class="dot" style="background:${color[p0.key]}"></span>` : ''}<b>${esc(p0.title)}</b> <span class="sub-i">${esc(p0.sub)}</span></td><td>${T(p0.mine)}</td><td>${T(p0.theirs)}</td><td>${chip(p0.gap, 'lower') || '–'}</td><td>${ok(p0.pct) ? chip(-p0.pct, 'higher', 1, '%').replace('.', inEnglish() ? '.' : ',') : '–'}</td></tr>`).join('')}
         <tr class="tot"><td class="l"><b>Αγώνας</b></td><td><b>${T(a.final)}</b></td><td>${T(cm.m.final)}</td><td>${chip(total, 'lower') || '–'}</td><td></td></tr>
         </tbody></table>${share}</div>`;
     }
@@ -1371,49 +1414,49 @@ var SwimV2 = (function () {
     const bl = a.blocks;
     if (I.relay && a.legs && a.legs.every(l => ok(l.split))) {
       const cl = cm && cm.m.legs && cm.m.legs.every(l => ok(l.split)) ? cm.m.legs : null;
-      told.push(`<b>Τα σκέλη:</b> ${a.legs.map((l, i) => `${i + 1}ο ${T(l.split)}` + (cl ? ` (${S(l.split - cl[i].split)})` : '')).join(' · ')}` +
-        (cl ? `. Τη μεγαλύτερη διαφορά από ${theC(cm)} την έχει το ${a.legs.reduce((p0, l, i) => l.split - cl[i].split > p0.d ? { i, d: l.split - cl[i].split } : p0, { i: 0, d: -Infinity }).i + 1}ο σκέλος.` : '.'));
+      told.push(_l`<b>Τα σκέλη:</b> ${a.legs.map((l, i) => _l`${i + 1}ο ${T(l.split)}` + (cl ? ` (${S(l.split - cl[i].split)})` : '')).join(' · ')}` +
+        (cl ? _l`. Τη μεγαλύτερη διαφορά από ${theC(cm)} την έχει το ${a.legs.reduce((p0, l, i) => l.split - cl[i].split > p0.d ? { i, d: l.split - cl[i].split } : p0, { i: 0, d: -Infinity }).i + 1}ο σκέλος.` : '.'));
     } else if (bl.length >= 2 && bl.every(bk => ok(bk.time))) {
       const h = Math.floor(bl.length / 2), h1 = sum(bl.slice(0, h), 'time'), h2 = sum(bl.slice(h), 'time');
-      let t0 = `<b>Τα δύο μισά:</b> ${T(h1)} και ${T(h2)} (${S(h2 - h1)} s στο 2ο).`;
+      let t0 = _l`<b>Τα δύο μισά:</b> ${T(h1)} και ${T(h2)} (${S(h2 - h1)} s στο 2ο).`;
       const cb = cm ? cm.m.blocks : null;
       if (cb && cb.length === bl.length && cb.every(bk => ok(bk.time))) {
         const c1 = sum(cb.slice(0, h), 'time'), c2 = sum(cb.slice(h), 'time'), d1 = h1 - c1, d2 = h2 - c2;
-        t0 += ` Από ${theC(cm)}: ${S(d1)} s στο 1ο μισό, ${S(d2)} s στο 2ο` + (d2 > d1 + 0.2 ? ': η διαφορά μεγαλώνει στο 2ο μισό.' : d1 > d2 + 0.2 ? ': η διαφορά είναι κυρίως στο 1ο μισό.' : ': η διαφορά μοιράζεται στα δύο μισά.');
+        t0 += _l` Από ${theC(cm)}: ${S(d1)} s στο 1ο μισό, ${S(d2)} s στο 2ο` + (d2 > d1 + 0.2 ? _t(': η διαφορά μεγαλώνει στο 2ο μισό.') : d1 > d2 + 0.2 ? _t(': η διαφορά είναι κυρίως στο 1ο μισό.') : _t(': η διαφορά μοιράζεται στα δύο μισά.'));
       }
       told.push(t0);
     }
     if (cm && ok(a.avg.vClean) && ok(cm.m.avg.vClean)) {
-      const sp = swimParts(a.avg, cm.m.avg, cm.ref ? 'αναφ.' : cm.name);
-      told.push(`<b>Η κολύμβηση:</b> ${F(a.avg.vClean)} m/s (${cm.ref ? 'αναφ.' : cm.name} ${F(cm.m.avg.vClean)}, ${VP(a.avg.vClean, cm.m.avg.vClean)}).` + (sp ? ' ' + sp.text : '') +
-        (ok(a.avg.dak) && ok(cm.m.avg.dak) ? ` ΔΑΚ ${F(a.avg.dak)} (${F(cm.m.avg.dak)}).` : ''));
+      const sp = swimParts(a.avg, cm.m.avg, cm.ref ? _t('αναφ.') : cm.name);
+      told.push(_l`<b>Η κολύμβηση:</b> ${F(a.avg.vClean)} m/s (${cm.ref ? _t('αναφ.') : cm.name} ${F(cm.m.avg.vClean)}, ${VP(a.avg.vClean, cm.m.avg.vClean)}).` + (sp ? ' ' + sp.text : '') +
+        (ok(a.avg.dak) && ok(cm.m.avg.dak) ? _l` ΔΑΚ ${F(a.avg.dak)} (${F(cm.m.avg.dak)}).` : ''));
     } else if (ok(a.avg.vClean)) {
-      told.push(`<b>Η κολύμβηση:</b> ${F(a.avg.vClean)} m/s, συχνότητα ${F(a.avg.sr, 1)}, μήκος κύκλου ${F(a.avg.sl)} μ.` + (ok(a.avg.dak) ? `, ΔΑΚ ${F(a.avg.dak)}.` : '.'));
+      told.push(_l`<b>Η κολύμβηση:</b> ${F(a.avg.vClean)} m/s, συχνότητα ${F(a.avg.sr, 1)}, μήκος κύκλου ${F(a.avg.sl)} μ.` + (ok(a.avg.dak) ? _l`, ΔΑΚ ${F(a.avg.dak)}.` : '.'));
     }
     ['pace', 'dak', 'rate'].forEach(key => { const r = recOf(key); if (r) told.push(`<b>${esc(r.title)}:</b> ${r.meaning}`); });
-    if (told.length) html += section('Πώς πήγε ο αγώνας', '') + `<div class="cn">${told.map(t0 => `<p>${t0}</p>`).join('')}</div>`;
+    if (told.length) html += section(_t('Πώς πήγε ο αγώνας'), '') + `<div class="cn">${told.map(t0 => `<p>${t0}</p>`).join('')}</div>`;
 
     // The findings in the order of the time they hold, then what is as the comparison or better.
     const items = [];
     compared.filter(p0 => p0.gap > 0.05).sort((p0, q0) => q0.gap - p0.gap).forEach(p0 => {
       const r = recOf(p0.key === 'exchange' ? 'ex2' : p0.key);
-      items.push(`<b>${esc(p0.title)}: ${S(p0.gap)} s</b> (${P(-p0.pct)} ταχύτητα)` + (r && r.why ? ` — ${end(esc(r.why))}` : '.'));
+      items.push(_l`<b>${esc(p0.title)}: ${S(p0.gap)} s</b> (${P(-p0.pct)} ταχύτητα)` + (r && r.why ? ` — ${end(esc(r.why))}` : '.'));
     });
     R.recs.filter(r => r.pct === null && ['pace', 'dak', 'rate'].includes(r.key)).forEach(r => items.push(`<b>${esc(r.title)}</b> — ${end(esc(r.why))}`));
     R.recs.filter(r => /^ex\d/.test(r.key)).forEach(r => items.push(`<b>${esc(r.title)}</b> — ${end(esc(r.why))}`));
     const fine = compared.filter(p0 => p0.gap <= 0.05);
-    if (fine.length && cm) items.push(`<b>${fine.length === compared.length ? 'Όλες οι φάσεις είναι ίδιες ή καλύτερες από' : 'Ίδια ή καλύτερα από'} ${theC(cm)}:</b> ` +
+    if (fine.length && cm) items.push(`<b>${fine.length === compared.length ? _t('Όλες οι φάσεις είναι ίδιες ή καλύτερες από') : _t('Ίδια ή καλύτερα από')} ${theC(cm)}:</b> ` +
       fine.map(p0 => `${low(p0.title)} ${S(p0.gap)} s`).join(' · ') + '.');
     const top = compared.filter(p0 => p0.gap > 0.05).sort((p0, q0) => q0.gap - p0.gap)[0];
-    const closing = top && total > 0.05 ? `Από τη διαφορά των ${F(total)} s, τα ${F(top.gap)} s (${Math.round(100 * top.gap / total)}%) είναι ${IN_PHASE[top.key] || 'στις αλλαγές'}.` : '';
-    if (items.length) html += section('Συνοπτικά', 'Με τη σειρά του χρόνου που χάνεται: τι δείχνουν τα νούμερα, για να αποφασίσει ο προπονητής τι θα αλλάξει.') +
+    const closing = top && total > 0.05 ? _l`Από τη διαφορά των ${F(total)} s, τα ${F(top.gap)} s (${Math.round(100 * top.gap / total)}%) είναι ${IN_PHASE[top.key] || _t('στις αλλαγές')}.` : '';
+    if (items.length) html += section(_t('Συνοπτικά'), _t('Με τη σειρά του χρόνου που χάνεται: τι δείχνουν τα νούμερα, για να αποφασίσει ο προπονητής τι θα αλλάξει.')) +
       `<div class="msgs">${items.slice(0, 7).map((m0, i) => `<div class="msg"><span class="num">${i + 1}</span><div>${m0}</div></div>`).join('')}</div>` +
       (closing ? `<div class="cmpn concl">${closing}</div>` : '');
     return html;
   }
 
   function pageConclusion(x, I, R, n, N) {
-    return page(I, 'Συμπέρασμα', section('Τι έδειξε ο αγώνας', 'Όλη η κούρσα με μια ματιά: από τα νούμερα των προηγούμενων σελίδων.') + conclusion(x, I, R), n, N);
+    return page(I, _t('Συμπέρασμα'), section(_t('Τι έδειξε ο αγώνας'), _t('Όλη η κούρσα με μια ματιά: από τα νούμερα των προηγούμενων σελίδων.')) + conclusion(x, I, R), n, N);
   }
 
   /**
@@ -1425,9 +1468,9 @@ var SwimV2 = (function () {
     if (I.relay || !ok(dak)) return '';
     const z = zonesOf(x);
     // One line (the page of the 400 IM has no room for two).
-    if (!z) return '<li>Χωρίς ζώνες: οι ζώνες ενός αγωνίσματος βγαίνουν από 10 αναλύσεις μας και πάνω.</li>';
-    return `<li>Ζώνη <b>${DAK_ZONE[zoneOf(z, dak)]}</b> (μ.ο. ${F(dak)})${z.n > 0 ? ` από ${z.n} αναλύσεις μας στο αγώνισμα` : ''}: ELITE ως ${F(z.elite)} · ΥΨΗΛΟ ως ${F(z.high)} · ` +
-      `ΜΕΤΡΙΟ ως ${F(z.avg)}.</li>`;
+    if (!z) return _t('<li>Χωρίς ζώνες: οι ζώνες ενός αγωνίσματος βγαίνουν από 10 αναλύσεις μας και πάνω.</li>');
+    return _l`<li>Ζώνη <b>${DAK_ZONE[zoneOf(z, dak)]}</b> (μ.ο. ${F(dak)})${z.n > 0 ? _l` από ${z.n} αναλύσεις μας στο αγώνισμα` : ''}: ELITE ως ${F(z.elite)} · ΥΨΗΛΟ ως ${F(z.high)} · ` +
+      _l`ΜΕΤΡΙΟ ως ${F(z.avg)}.</li>`;
   }
 
   /**
@@ -1439,18 +1482,18 @@ var SwimV2 = (function () {
     if (!I.relay || !a.legs) return '';
     const zs = a.legs.map((l, i) => legZonesOf(x, i));
     const L = I.D / 4, ev = st => `${L}${I.uu} ${STYLE_NAME[st].toLowerCase()}`;
-    if (!zs.some(z => z)) return `<li>Χωρίς ζώνες: οι ζώνες ενός σκέλους βγαίνουν από 10 αναλύσεις μας και πάνω στο ατομικό αγώνισμα του σκέλους (π.χ. ${ev(a.legs[0].style)}).</li>`;
-    const limits = z => `ELITE ως ${F(z.elite)} · ΥΨΗΛΟ ως ${F(z.high)} · ΜΕΤΡΙΟ ως ${F(z.avg)}`;
+    if (!zs.some(z => z)) return _l`<li>Χωρίς ζώνες: οι ζώνες ενός σκέλους βγαίνουν από 10 αναλύσεις μας και πάνω στο ατομικό αγώνισμα του σκέλους (π.χ. ${ev(a.legs[0].style)}).</li>`;
+    const limits = z => _l`ELITE ως ${F(z.elite)} · ΥΨΗΛΟ ως ${F(z.high)} · ΜΕΤΡΙΟ ως ${F(z.avg)}`;
     const same = zs.every(z => z && z.elite === zs[0].elite && z.high === zs[0].high && z.avg === zs[0].avg) && a.legs.every(l => l.style === a.legs[0].style);
-    if (same) return `<li>Οι ζώνες των σκελών από τις αναλύσεις μας στο ατομικό ${ev(a.legs[0].style)}${zs[0].n > 0 ? ` (${zs[0].n})` : ''}: ${limits(zs[0])}.</li>`;
-    return `<li>Οι ζώνες κάθε σκέλους από τις αναλύσεις μας στο ατομικό αγώνισμά του (ELITE / ΥΨΗΛΟ / ΜΕΤΡΙΟ ως): ` +
+    if (same) return _l`<li>Οι ζώνες των σκελών από τις αναλύσεις μας στο ατομικό ${ev(a.legs[0].style)}${zs[0].n > 0 ? ` (${zs[0].n})` : ''}: ${limits(zs[0])}.</li>`;
+    return _l`<li>Οι ζώνες κάθε σκέλους από τις αναλύσεις μας στο ατομικό αγώνισμά του (ELITE / ΥΨΗΛΟ / ΜΕΤΡΙΟ ως): ` +
       a.legs.map((l, i) => `${i + 1} ${esc(STYLE_NAME[l.style].toLowerCase())} ${zs[i] ? `${F(zs[i].elite)} / ${F(zs[i].high)} / ${F(zs[i].avg)}` : '–'}`).join(' · ') + '.</li>';
   }
 
   /** (2.33.0) The zone of the ΔΑΚ of leg i as a chip in its colour, and the swimmer (the tiles of the page of the ΔΑΚ). */
   function legZoneHtml(x, I, i, v) {
     const k = zoneOf(legZonesOf(x, i), v), name = family(legName(x, I, i));
-    return (k >= 0 ? `<span class="dzc" style="color: ${DAK_INK[k]}; background: ${DAK_COLOR[k]}33">${DAK_ZONE[k]}</span>` : '<span class="dzc none">χωρίς ζώνες</span>') + (name ? ` ${esc(name)}` : '');
+    return (k >= 0 ? `<span class="dzc" style="color: ${DAK_INK[k]}; background: ${DAK_COLOR[k]}33">${DAK_ZONE[k]}</span>` : _t('<span class="dzc none">χωρίς ζώνες</span>')) + (name ? ` ${esc(name)}` : '');
   }
 
   // ---- page 3: ΔΑΚ
@@ -1460,24 +1503,24 @@ var SwimV2 = (function () {
     // The example of how it is made: the first 50 with its parts.
     const ex = bl.find(bk => ok(bk.dakStrokes) && ok(bk.dakTime) && bk.dakTime > 0) || bl.find(bk => ok(bk.dak)) || bl[0];
     const div = ex.winTime / ex.dakTime;
-    const exName = ex === bl[0] ? 'Στο 1ο 50άρι' : `Στο 50άρι ${ex.from}–${ex.to}${I.u}`;
-    const exLine = ok(div) ? `<li>${exName}: (<b>${F(ex.winStrokes, 1)}</b> χεριές + <b>${F(ex.winTime)}</b> s) ÷ ${F(div, div % 1 ? 2 : 1)} = <b>${F(ex.dak)}</b>.</li>` : '';
-    const how = `<div class="ins dakx"><div class="ins-t">Πώς βγαίνει ο ΔΑΚ</div><ul>
-      <li>ΔΑΚ = (χεριές + δευτερόλεπτα από τα 15${I.u} ως τον τοίχο) ÷ μέτρα του παραθύρου ÷ 10${I.P === 25 ? ', σε κάθε μήκος του 50άρι' : ''}.</li>
+    const exName = ex === bl[0] ? _t('Στο 1ο 50άρι') : _l`Στο 50άρι ${ex.from}–${ex.to}${I.u}`;
+    const exLine = ok(div) ? _l`<li>${exName}: (<b>${F(ex.winStrokes, 1)}</b> χεριές + <b>${F(ex.winTime)}</b> s) ÷ ${F(div, div % 1 ? 2 : 1)} = <b>${F(ex.dak)}</b>.</li>` : '';
+    const how = _l`<div class="ins dakx"><div class="ins-t">Πώς βγαίνει ο ΔΑΚ</div><ul>
+      <li>ΔΑΚ = (χεριές + δευτερόλεπτα από τα 15${I.u} ως τον τοίχο) ÷ μέτρα του παραθύρου ÷ 10${I.P === 25 ? _t(', σε κάθε μήκος του 50άρι') : ''}.</li>
       ${exLine}
       <li>Όσο μικρότερος, τόσο λιγότερες χεριές και λιγότερος χρόνος για την ίδια απόσταση: πιο αποδοτικό κολύμπι.</li>${zoneLine(x, I)}</ul></div>`;
-    const withWho = [I.has.pb ? 'στο ' + I.pbShort : '', I.has.ref ? 'στην αναφορά' : ''].filter(t => t).join(' και ');
+    const withWho = [I.has.pb ? _t('στο ') + I.pbShort : '', I.has.ref ? _t('στην αναφορά') : ''].filter(t => t).join(_t(' και '));
     if (bl.length === 1) {
-      body += section('ΔΑΚ', 'Ο βασικός δείκτης του αγώνα' + (withWho ? ', δίπλα ' + withWho : '') + '.');
-      body += `<div class="tiles">${tile('ΔΑΚ', F(a.avg.dak), '', a.avg.dak - b.avg.dak, a.avg.dak - c.avg.dak, 'lower', 2, null, I)}
-        ${tile('Χεριές στο παράθυρο', F(ex.winStrokes, 1), '', ex.winStrokes - b.blocks[0].winStrokes, ex.winStrokes - c.blocks[0].winStrokes, 'lower', 1, null, I)}
-        ${tile('Χρόνος στο παράθυρο', F(ex.winTime), ' s', ex.winTime - b.blocks[0].winTime, ex.winTime - c.blocks[0].winTime, 'lower', 2, null, I)}
-        ${tile('Ταχύτητα κολύμβησης', F(a.avg.vClean), ' m/s', a.avg.vClean - b.avg.vClean, a.avg.vClean - c.avg.vClean, 'higher', 2, null, I)}</div>`;
-      const who3 = [[a, 'Αυτός ο αγώνας'], [b, I.pbName], [c, I.refName]].filter((p, i) => i === 0 || ok(p[0].blocks[0] && p[0].blocks[0].dakStrokes));
+      body += section(_t('ΔΑΚ'), _t('Ο βασικός δείκτης του αγώνα') + (withWho ? _t(', δίπλα ') + withWho : '') + '.');
+      body += `<div class="tiles">${tile(_t('ΔΑΚ'), F(a.avg.dak), '', a.avg.dak - b.avg.dak, a.avg.dak - c.avg.dak, 'lower', 2, null, I)}
+        ${tile(_t('Χεριές στο παράθυρο'), F(ex.winStrokes, 1), '', ex.winStrokes - b.blocks[0].winStrokes, ex.winStrokes - c.blocks[0].winStrokes, 'lower', 1, null, I)}
+        ${tile(_t('Χρόνος στο παράθυρο'), F(ex.winTime), ' s', ex.winTime - b.blocks[0].winTime, ex.winTime - c.blocks[0].winTime, 'lower', 2, null, I)}
+        ${tile(_t('Ταχύτητα κολύμβησης'), F(a.avg.vClean), ' m/s', a.avg.vClean - b.avg.vClean, a.avg.vClean - c.avg.vClean, 'higher', 2, null, I)}</div>`;
+      const who3 = [[a, _t('Αυτός ο αγώνας')], [b, I.pbName], [c, I.refName]].filter((p, i) => i === 0 || ok(p[0].blocks[0] && p[0].blocks[0].dakStrokes));
       const parts3 = ch.vStacked({ w: W - 26, h: 260, cats: who3.map(p => p[1]), totalFmt: v => F(v),
-        parts: [{ name: 'Χεριές ανά 10 μ.', color: C.p1, values: who3.map(p => p[0].blocks[0].dakStrokes) }, { name: 'Δευτερόλεπτα ανά 10 μ.', color: '#F2A65A', values: who3.map(p => p[0].blocks[0].dakTime) }] });
+        parts: [{ name: _t('Χεριές ανά 10 μ.'), color: C.p1, values: who3.map(p => p[0].blocks[0].dakStrokes) }, { name: _t('Δευτερόλεπτα ανά 10 μ.'), color: '#F2A65A', values: who3.map(p => p[0].blocks[0].dakTime) }] });
       if (parts3) {
-        body += section('Από τι αποτελείται', 'Το μέρος των χεριών και το μέρος του χρόνου' + (who3.length > 1 ? ', δίπλα ' + withWho : '') + '.');
+        body += section(_t('Από τι αποτελείται'), _t('Το μέρος των χεριών και το μέρος του χρόνου') + (who3.length > 1 ? _t(', δίπλα ') + withWho : '') + '.');
         body += `<div class="box">${parts3}</div>`;
       }
       body += how;
@@ -1489,45 +1532,45 @@ var SwimV2 = (function () {
       const mixedStyles = x.ev.style === 'im';
       const byStyle = mixedStyles ? ['fly', 'bk', 'br', 'fs'].map(st => ({ st, a: bl.filter(z => z.style === st), b: b.blocks.filter(z => z.style === st), c: c.blocks.filter(z => z.style === st) }))
         .filter(g => g.a.length).sort((p, q) => bl.indexOf(p.a[0]) - bl.indexOf(q.a[0])) : null;
-      body += section('ΔΑΚ: ο βασικός δείκτης', 'Ο ΔΑΚ κάθε 50άρι' + (withWho ? ' δίπλα ' + withWho : '') + (mixedStyles ? '· σε κάθε στυλ συγκρίνεται με το ίδιο στυλ.' : '.') +
-        (I.relay && a.legs ? ' Κάθε σκέλος με τη ζώνη του, από το ατομικό αγώνισμα του σκέλους.' : ''));
+      body += section(_t('ΔΑΚ: ο βασικός δείκτης'), _t('Ο ΔΑΚ κάθε 50άρι') + (withWho ? _t(' δίπλα ') + withWho : '') + (mixedStyles ? _t('· σε κάθε στυλ συγκρίνεται με το ίδιο στυλ.') : '.') +
+        (I.relay && a.legs ? _t(' Κάθε σκέλος με τη ζώνη του, από το ατομικό αγώνισμα του σκέλους.') : ''));
       // (2.33.0) A relay: the ΔΑΚ of each leg with its zone (the zones of the individual event of the leg, as the dial of the video).
       const legDakOf = (m, i) => m.legs && m.legs[i] ? m.legs[i].dak : NaN;
-      if (I.relay && a.legs) body += `<div class="tiles">${a.legs.map((l, i) => tile(mixedStyles ? `${i + 1} · ${STYLE_NAME[l.style]}` : `ΔΑΚ · Σκέλος ${i + 1}`, F(l.dak), '',
+      if (I.relay && a.legs) body += `<div class="tiles">${a.legs.map((l, i) => tile(mixedStyles ? `${i + 1} · ${STYLE_NAME[l.style]}` : _l`ΔΑΚ · Σκέλος ${i + 1}`, F(l.dak), '',
         l.dak - legDakOf(b, i), l.dak - legDakOf(c, i), 'lower', 2, legZoneHtml(x, I, i, l.dak), I)).join('')}</div>`;
-      else if (mixedStyles) body += `<div class="tiles">${byStyle.map(g => tile('ΔΑΚ · ' + STYLE_NAME[g.st], F(avg(g.a, 'dak')), '', avg(g.a, 'dak') - avg(g.b, 'dak'), avg(g.a, 'dak') - avg(g.c, 'dak'), 'lower', 2, null, I)).join('')}</div>`;
-      else body += `<div class="tiles">${tile('ΔΑΚ μ.ο.', F(a.avg.dak), '', a.avg.dak - b.avg.dak, a.avg.dak - c.avg.dak, 'lower', 2, null, I)}
-        ${tile('Καλύτερο 50άρι', F(best.dak), '', null, null, 'none', 2, `${best.from}–${best.to}${I.u}`, I)}
-        ${tile('Χειρότερο 50άρι', F(worst.dak), '', null, null, 'none', 2, `${worst.from}–${worst.to}${I.u}`, I)}
-        ${tile('2ο μισό − 1ο', S(rise), '', null, null, 'none', 2, !ok(rise) ? 'λείπει ΔΑΚ κάποιου 50άρι' : rise >= 0.3 ? 'ανεβαίνει στο 2ο μισό' : 'σταθερός', I)}</div>`;
+      else if (mixedStyles) body += `<div class="tiles">${byStyle.map(g => tile(_t('ΔΑΚ · ') + STYLE_NAME[g.st], F(avg(g.a, 'dak')), '', avg(g.a, 'dak') - avg(g.b, 'dak'), avg(g.a, 'dak') - avg(g.c, 'dak'), 'lower', 2, null, I)).join('')}</div>`;
+      else body += `<div class="tiles">${tile(_t('ΔΑΚ μ.ο.'), F(a.avg.dak), '', a.avg.dak - b.avg.dak, a.avg.dak - c.avg.dak, 'lower', 2, null, I)}
+        ${tile(_t('Καλύτερο 50άρι'), F(best.dak), '', null, null, 'none', 2, `${best.from}–${best.to}${I.u}`, I)}
+        ${tile(_t('Χειρότερο 50άρι'), F(worst.dak), '', null, null, 'none', 2, `${worst.from}–${worst.to}${I.u}`, I)}
+        ${tile(_t('2ο μισό − 1ο'), S(rise), '', null, null, 'none', 2, !ok(rise) ? _t('λείπει ΔΑΚ κάποιου 50άρι') : rise >= 0.3 ? _t('ανεβαίνει στο 2ο μισό') : _t('σταθερός'), I)}</div>`;
       const cats = bl.map(bk => String(bk.to));
       const mid = bl.length > 4 && bl.length <= 8;
       const lower = I.relay ? 0.88 : 1;
-      body += `<div class="box">${ch.lineChart({ w: W - 26, h: Math.round((bl.length > 16 ? 215 : mid ? 196 : 230) * lower), cats, fmt: v => F(v), yTitle: 'ΔΑΚ', xTitle: '50άρι (' + I.uu.trim() + ')', every: bl.length > 16 ? 2 : 1,
+      body += `<div class="box">${ch.lineChart({ w: W - 26, h: Math.round((bl.length > 16 ? 215 : mid ? 196 : 230) * lower), cats, fmt: v => F(v), yTitle: _t('ΔΑΚ'), xTitle: _t('50άρι (') + I.uu.trim() + ')', every: bl.length > 16 ? 2 : 1,
         series: three(x, I, bk => bk.dak, r => r.blocks), vlines: legLines(x, cats) })}</div>`;
       const partsBl = ch.vStacked({ w: W - 26, h: Math.round((bl.length > 16 ? 200 : mid ? 178 : 215) * lower), cats, every: bl.length > 16 ? 2 : 1, totalFmt: v => F(v),
-        parts: [{ name: 'Χεριές ανά 10 μ.', color: C.p1, values: bl.map(bk => bk.dakStrokes) }, { name: 'Δευτερόλεπτα ανά 10 μ.', color: '#F2A65A', values: bl.map(bk => bk.dakTime) }] });
-      if (partsBl) body += section('Από τι αποτελείται ο ΔΑΚ', 'Σε κάθε 50άρι: χεριές ανά 10 μ. και δευτερόλεπτα ανά 10 μ.· έτσι φαίνεται αν ανεβαίνει από τις χεριές ή από τον χρόνο.') + `<div class="box">${partsBl}</div>`;
+        parts: [{ name: _t('Χεριές ανά 10 μ.'), color: C.p1, values: bl.map(bk => bk.dakStrokes) }, { name: _t('Δευτερόλεπτα ανά 10 μ.'), color: '#F2A65A', values: bl.map(bk => bk.dakTime) }] });
+      if (partsBl) body += section(_t('Από τι αποτελείται ο ΔΑΚ'), _t('Σε κάθε 50άρι: χεριές ανά 10 μ. και δευτερόλεπτα ανά 10 μ.· έτσι φαίνεται αν ανεβαίνει από τις χεριές ή από τον χρόνο.')) + `<div class="box">${partsBl}</div>`;
       const first = bl.slice(0, h), second = bl.slice(h);
       const rS = avg(second, 'dakStrokes') - avg(first, 'dakStrokes'), rT = avg(second, 'dakTime') - avg(first, 'dakTime');
       const styleGaps = mixedStyles ? byStyle.map(g => ({ g, d: avg(g.a, 'dak') - avg(g.c, 'dak') })).filter(p => ok(p.d)) : [];
       const worstStyle = styleGaps.length ? styleGaps.sort((p, q) => q.d - p.d)[0].g : null;
       const lines = [];
       if (mixedStyles) {
-        if (worstStyle) lines.push(`<li>Η μεγαλύτερη διαφορά από την αναφορά στο <b>${esc(STYLE_NAME[worstStyle.st].toLowerCase())}</b>: ${F(avg(worstStyle.a, 'dak'))} έναντι ${F(avg(worstStyle.c, 'dak'))} (${S(avg(worstStyle.a, 'dak') - avg(worstStyle.c, 'dak'))}).</li>`);
-        lines.push(`<li>${byStyle.map(g => `${esc(STYLE_NAME[g.st])} ${F(avg(g.a, 'dak'))}`).join(' · ')}: κάθε στυλ έχει τη δική του κλίμακα ΔΑΚ (π.χ. το πρόσθιο έχει λιγότερες χεριές).</li>`);
+        if (worstStyle) lines.push(_l`<li>Η μεγαλύτερη διαφορά από την αναφορά στο <b>${esc(STYLE_NAME[worstStyle.st].toLowerCase())}</b>: ${F(avg(worstStyle.a, 'dak'))} έναντι ${F(avg(worstStyle.c, 'dak'))} (${S(avg(worstStyle.a, 'dak') - avg(worstStyle.c, 'dak'))}).</li>`);
+        lines.push(_l`<li>${byStyle.map(g => `${esc(STYLE_NAME[g.st])} ${F(avg(g.a, 'dak'))}`).join(' · ')}: κάθε στυλ έχει τη δική του κλίμακα ΔΑΚ (π.χ. το πρόσθιο έχει λιγότερες χεριές).</li>`);
       } else {
-        if (ok(rise)) lines.push(`<li>1ο μισό <b>${F(avg(first, 'dak'))}</b> → 2ο μισό <b>${F(avg(second, 'dak'))}</b> (${S(rise)})` + (ok(rS) && ok(rT) ? `: από τις χεριές ${S(rS)}, από τον χρόνο ${S(rT)} ανά 10 μ.` : '') + '</li>');
-        if (known.length >= 2) lines.push(`<li>Το καλύτερο 50άρι στα ${best.from}–${best.to}${I.u} (${F(best.dak)}), το χειρότερο στα ${worst.from}–${worst.to}${I.u} (${F(worst.dak)}).</li>`);
-        if (known.length < bl.length) lines.push(`<li>Χωρίς ΔΑΚ τα 50άρια όπου λείπουν χεριές ή χρόνοι (${bl.filter(bk => !ok(bk.dak)).map(bk => bk.from + '–' + bk.to).join(', ')}).</li>`);
+        if (ok(rise)) lines.push(_l`<li>1ο μισό <b>${F(avg(first, 'dak'))}</b> → 2ο μισό <b>${F(avg(second, 'dak'))}</b> (${S(rise)})` + (ok(rS) && ok(rT) ? _l`: από τις χεριές ${S(rS)}, από τον χρόνο ${S(rT)} ανά 10 μ.` : '') + '</li>');
+        if (known.length >= 2) lines.push(_l`<li>Το καλύτερο 50άρι στα ${best.from}–${best.to}${I.u} (${F(best.dak)}), το χειρότερο στα ${worst.from}–${worst.to}${I.u} (${F(worst.dak)}).</li>`);
+        if (known.length < bl.length) lines.push(_l`<li>Χωρίς ΔΑΚ τα 50άρια όπου λείπουν χεριές ή χρόνοι (${bl.filter(bk => !ok(bk.dak)).map(bk => bk.from + '–' + bk.to).join(', ')}).</li>`);
       }
       if (zoneLine(x, I)) lines.push(zoneLine(x, I));
       if (zoneLineRelay(x, I)) lines.push(zoneLineRelay(x, I));
-      if (ok(div)) lines.push(`<li>ΔΑΚ = (χεριές + δευτερόλεπτα από τα 15${I.u} ως τον τοίχο) ÷ μέτρα/10· ${exName.toLowerCase().replace('στο ', 'στο ')} (${F(ex.winStrokes, 1)} + ${F(ex.winTime)}) ÷ ${F(div, div % 1 ? 2 : 1)} = ${F(ex.dak)}.</li>`);
-      body += `<div class="ins"><div class="ins-t">Τι λέει ο ΔΑΚ</div><ul>${lines.join('')}</ul></div>`;
+      if (ok(div)) lines.push(_l`<li>ΔΑΚ = (χεριές + δευτερόλεπτα από τα 15${I.u} ως τον τοίχο) ÷ μέτρα/10· ${exName.toLowerCase().replace(_t('στο '), _t('στο '))} (${F(ex.winStrokes, 1)} + ${F(ex.winTime)}) ÷ ${F(div, div % 1 ? 2 : 1)} = ${F(ex.dak)}.</li>`);
+      body += _l`<div class="ins"><div class="ins-t">Τι λέει ο ΔΑΚ</div><ul>${lines.join('')}</ul></div>`;
       if (bl.length <= 8) body += `<div class="box">${dakTable(x, I)}</div>`;
     }
-    return page(I, 'ΔΑΚ', body, n, N);
+    return page(I, _t('ΔΑΚ'), body, n, N);
   }
 
   function dakTable(x, I) {
@@ -1539,7 +1582,7 @@ var SwimV2 = (function () {
       rows.push({ from: g[0].from, to: g[g.length - 1].to, dak: avg(g, 'dak'), dPb: avg(g, 'dak') - avg(gb, 'dak'), dRef: avg(g, 'dak') - avg(gc, 'dak'),
         strokes: sum(g, 'winStrokes'), time: sum(g, 'winTime'), v: avg(g, 'vClean'), sr: avg(g, 'sr'), sl: avg(g, 'sl'), style: g[0].style });
     }
-    return `<table class="tbl${rows.length > 10 ? ' sm' : ''}"><thead><tr><th>${step > 1 ? '100άρι' : '50άρι'}</th>${I.im || (I.relay && x.ev.style === 'im') ? '<th>Στυλ</th>' : ''}<th>ΔΑΚ</th><th>Δ ${esc(I.pbShort)}</th><th>Δ Αναφ.</th><th>Χεριές<br>παραθύρου</th><th>Χρόνος<br>παραθύρου</th><th>Ταχύτητα<br>m/s</th><th>Συχνότητα</th><th>Μήκος<br>κύκλου</th></tr></thead><tbody>
+    return _l`<table class="tbl${rows.length > 10 ? ' sm' : ''}"><thead><tr><th>${step > 1 ? _t('100άρι') : _t('50άρι')}</th>${I.im || (I.relay && x.ev.style === 'im') ? _t('<th>Στυλ</th>') : ''}<th>ΔΑΚ</th><th>Δ ${esc(I.pbShort)}</th><th>Δ Αναφ.</th><th>Χεριές<br>παραθύρου</th><th>Χρόνος<br>παραθύρου</th><th>Ταχύτητα<br>m/s</th><th>Συχνότητα</th><th>Μήκος<br>κύκλου</th></tr></thead><tbody>
       ${rows.map(r => `<tr><td class="l">${r.from}–${r.to}</td>${I.im || (I.relay && x.ev.style === 'im') ? `<td class="l">${esc(STYLE_NAME[r.style])}</td>` : ''}<td class="dk"><b>${F(r.dak)}</b></td><td>${chip(r.dPb, 'lower')}</td><td>${chip(r.dRef, 'lower')}</td>
         <td>${F(r.strokes, 1)}</td><td>${F(r.time)}</td><td>${F(r.v)}</td><td>${F(r.sr, 1)}</td><td>${F(r.sl)}</td></tr>`).join('')}
       <tr class="tot"><td class="l">Μ.ο.</td>${I.im || (I.relay && x.ev.style === 'im') ? '<td></td>' : ''}<td class="dk"><b>${F(a.avg.dak)}</b></td><td>${chip(a.avg.dak - b.avg.dak, 'lower')}</td><td>${chip(a.avg.dak - c.avg.dak, 'lower')}</td><td></td><td></td><td>${F(a.avg.vClean)}</td><td>${F(a.avg.sr, 1)}</td><td>${F(a.avg.sl)}</td></tr>
@@ -1556,31 +1599,31 @@ var SwimV2 = (function () {
       const t = r => { const l = r.phases.filter(pick); return l.length && l.every(p => ok(p.t)) ? l.reduce((s0, p) => s0 + p.t, 0) : NaN; };
       out.push({ label, a: t(x.race), pb: t(x.pb), ref: t(x.ref) });
     };
-    const u = ev.unit === 'yd' ? ' yd' : ' μ.';
-    add('Εκκίνηση 0–15' + u, p => p.kind === 'start');
+    const u = ev.unit === 'yd' ? ' yd' : _t(' μ.');
+    add(_t('Εκκίνηση 0–15') + u, p => p.kind === 'start');
     for (let s0 = 0; s0 < D; s0 += unit) {
       const e = s0 + unit;
-      const lab = ev.relay ? `Σκέλος ${s0 / unit + 1}` : `${s0}–${e}${u}`;
+      const lab = ev.relay ? _l`Σκέλος ${s0 / unit + 1}` : `${s0}–${e}${u}`;
       const swims = a.phases.filter(p => p.kind === 'swim' && p.from >= s0 && p.to <= e + 1e-9);
-      const swimLab = ev.relay ? `Κολύμβηση · ${lab}` : swims.length === 1 ? `Κολύμβηση ${swims[0].from}–${swims[0].to}${u}` : `Κολύμβηση στα ${s0}–${e}${u}`;
+      const swimLab = ev.relay ? _l`Κολύμβηση · ${lab}` : swims.length === 1 ? _l`Κολύμβηση ${swims[0].from}–${swims[0].to}${u}` : _l`Κολύμβηση στα ${s0}–${e}${u}`;
       add(swimLab, p => p.kind === 'swim' && p.from >= s0 && p.to <= e + 1e-9);
       const walls = a.turns.filter(t => t.kind !== 'exchange' && t.wall > s0 && t.wall < e).length;
-      if (walls) add(`${walls > 1 ? 'Στροφές' : 'Στροφή'} · ${lab}`, p => p.kind === 'turn' && p.wall > s0 && p.wall < e);
-      if (ev.relay && e < D) add(`Αλλαγή ${s0 / unit + 1} → ${s0 / unit + 2}`, p => p.kind === 'exchange' && p.wall === e);
-      if (!ev.relay && unit <= 50 && e < D && P === 50) add(`Στροφή ${e}${u}`, p => p.kind === 'turn' && p.wall === e);
+      if (walls) add(`${walls > 1 ? _t('Στροφές') : _t('Στροφή')} · ${lab}`, p => p.kind === 'turn' && p.wall > s0 && p.wall < e);
+      if (ev.relay && e < D) add(_l`Αλλαγή ${s0 / unit + 1} → ${s0 / unit + 2}`, p => p.kind === 'exchange' && p.wall === e);
+      if (!ev.relay && unit <= 50 && e < D && P === 50) add(_l`Στροφή ${e}${u}`, p => p.kind === 'turn' && p.wall === e);
     }
-    add('Τερματισμός 5' + u, p => p.kind === 'finish');
+    add(_t('Τερματισμός 5') + u, p => p.kind === 'finish');
     return out.filter(g => g.a > 0);
   }
 
   function compositionChart(x, I) {
     const parts = cmp => [
-      { name: 'Εκκίνηση', value: cmp.start, color: C.p1 }, { name: 'Κολύμβηση', value: cmp.swim, color: C.p2 },
-      { name: 'Στροφές', value: cmp.turn, color: C.p3 }, { name: 'Αλλαγές', value: cmp.exchange, color: '#8E5BB0' }, { name: 'Τερματισμός', value: cmp.finish, color: C.p4 }
+      { name: _t('Εκκίνηση'), value: cmp.start, color: C.p1 }, { name: _t('Κολύμβηση'), value: cmp.swim, color: C.p2 },
+      { name: _t('Στροφές'), value: cmp.turn, color: C.p3 }, { name: _t('Αλλαγές'), value: cmp.exchange, color: '#8E5BB0' }, { name: _t('Τερματισμός'), value: cmp.finish, color: C.p4 }
     ].filter(p => p.value > 0);
     // A race whose phases are not all there is not drawn (its bar would not add up to its time).
     const whole = r => ['start', 'swim', 'turn', 'exchange', 'finish'].every(k => ok(r.composition[k]));
-    const rows = [[x.race, 'Αυτός ο αγώνας'], [x.pb, I.pbName], [x.ref, I.refName]].filter(p => whole(p[0]) && ok(p[0].final))
+    const rows = [[x.race, _t('Αυτός ο αγώνας')], [x.pb, I.pbName], [x.ref, I.refName]].filter(p => whole(p[0]) && ok(p[0].final))
       .map(p => ({ label: p[1], parts: parts(p[0].composition), total: p[0].final }));
     const chart = ch.stacked({ w: W - 26, fmtT: v => T(v) + ' s', rows });
     if (!chart) return '';
@@ -1590,23 +1633,23 @@ var SwimV2 = (function () {
 
   /** What the phases are compared with in the bars: the PB, else the reference (null: nothing). */
   function phaseBase(I) {
-    return I.has.pb ? { key: 'pb', name: I.pbShort, other: I.has.ref ? 'ref' : null, otherName: 'Αναφ.' }
-      : I.has.ref ? { key: 'ref', name: 'την αναφορά', other: null } : null;
+    return I.has.pb ? { key: 'pb', name: I.pbShort, other: I.has.ref ? 'ref' : null, otherName: _t('Αναφ.') }
+      : I.has.ref ? { key: 'ref', name: _t('την αναφορά'), other: null } : null;
   }
 
   function phaseBars(x, I, gs, rowH) {
     const pb = phaseBase(I);
     if (!pb) return '';
     const items = gs.map(g => ({ label: g.label, value: g.a - g[pb.key], note: pb.other ? `${pb.otherName} ${S(g.a - g[pb.other])}` : '' }));
-    const text = pb.key === 'pb' ? 'Διαφορά κάθε φάσης από το ' + I.pbShort + ' (μπάρες)' + (pb.other ? ' και από την αναφορά (δεξιά).' : '.') : 'Διαφορά κάθε φάσης από την αναφορά.';
-    return section('Πού κερδήθηκε και πού χάθηκε χρόνος', text) +
+    const text = pb.key === 'pb' ? _t('Διαφορά κάθε φάσης από το ') + I.pbShort + _t(' (μπάρες)') + (pb.other ? _t(' και από την αναφορά (δεξιά).') : '.') : _t('Διαφορά κάθε φάσης από την αναφορά.');
+    return section(_t('Πού κερδήθηκε και πού χάθηκε χρόνος'), text) +
       `<div class="box tight">${ch.hDiverging({ w: W - 26, items, labelW: 190, noteW: pb.other ? 100 : 0, rowH })}</div>`;
   }
 
   function phaseTable(x, I) {
     const gs = groups(x);
     const best = I.has.pb ? sum(gs, g => Math.min(g.a, g.pb)) : NaN;
-    return `<table class="tbl${gs.length > 10 ? ' sm' : ''}"><thead><tr><th>Φάση</th><th>Αγώνας</th><th>${esc(I.pbShort)}</th><th>Αναφορά</th><th>Δ ${esc(I.pbShort)}</th><th>Δ Αναφ.</th><th>Καλύτερη</th></tr></thead><tbody>
+    return _l`<table class="tbl${gs.length > 10 ? ' sm' : ''}"><thead><tr><th>Φάση</th><th>Αγώνας</th><th>${esc(I.pbShort)}</th><th>Αναφορά</th><th>Δ ${esc(I.pbShort)}</th><th>Δ Αναφ.</th><th>Καλύτερη</th></tr></thead><tbody>
       ${gs.map(g => `<tr><td class="l">${esc(g.label)}</td><td><b>${T(g.a)}</b></td><td>${T(g.pb)}</td><td>${T(g.ref)}</td><td>${chip(g.a - g.pb, 'lower') || '–'}</td><td>${chip(g.a - g.ref, 'lower') || '–'}</td><td>${T(ok(g.pb) ? Math.min(g.a, g.pb) : NaN)}</td></tr>`).join('')}
       <tr class="tot"><td class="l">Σύνολο</td><td><b>${T(x.race.final)}</b></td><td>${T(x.pb.final)}</td><td>${T(x.ref.final)}</td><td>${chip(x.race.final - x.pb.final, 'lower') || '–'}</td><td>${chip(x.race.final - x.ref.final, 'lower') || '–'}</td><td><b>${T(best)}</b></td></tr>
     </tbody></table>`;
@@ -1617,46 +1660,46 @@ var SwimV2 = (function () {
     const best = I.has.pb ? sum(gs, g => Math.min(g.a, g.pb)) : NaN;
     let body = '';
     const comp = compositionChart(x, I);
-    if (comp) body += section('Σύνθεση του χρόνου', 'Πού πήγε ο χρόνος: εκκίνηση (0–15), καθαρή κολύμβηση, στροφές (−5/+15)' + (I.relay ? ', αλλαγές' : '') + ' και τερματισμός (τελευταία 5).') + `<div class="box">${comp}</div>`;
+    if (comp) body += section(_t('Σύνθεση του χρόνου'), _t('Πού πήγε ο χρόνος: εκκίνηση (0–15), καθαρή κολύμβηση, στροφές (−5/+15)') + (I.relay ? _t(', αλλαγές') : '') + _t(' και τερματισμός (τελευταία 5).')) + `<div class="box">${comp}</div>`;
     body += phaseBars(x, I, gs, gs.length > 10 ? 20.5 : 25);
-    body += section('Σύγκριση ανά φάση', '');
+    body += section(_t('Σύγκριση ανά φάση'), '');
     body += `<div class="box">${phaseTable(x, I)}</div>`;
-    if (ok(best) && ok(x.race.final)) body += `<div class="ins"><div class="ins-t">Ο χρόνος με τις καλύτερες φάσεις</div><ul><li>${best < x.race.final - 0.005
-      ? `Με την καλύτερη κάθε φάσης από αυτόν τον αγώνα και το ${I.pbShort}: <b>${T(best)}</b> (${S(best - x.race.final)} s), ο χρόνος που ${I.relay ? 'η ομάδα έχει' : 'ο αθλητής έχει'} ήδη δείξει ότι μπορεί.`
-      : `Σε κάθε φάση αυτός ο αγώνας ήταν καλύτερος από το ${I.pbShort}` + (I.has.ref ? '· το επόμενο βήμα είναι οι φάσεις με τη μεγαλύτερη διαφορά από την αναφορά.' : '.')}</li></ul></div>`;
-    return page(I, 'Σύνθεση και φάσεις', body, n, N);
+    if (ok(best) && ok(x.race.final)) body += _l`<div class="ins"><div class="ins-t">Ο χρόνος με τις καλύτερες φάσεις</div><ul><li>${best < x.race.final - 0.005
+      ? _l`Με την καλύτερη κάθε φάσης από αυτόν τον αγώνα και το ${I.pbShort}: <b>${T(best)}</b> (${S(best - x.race.final)} s), ο χρόνος που ${I.relay ? _t('η ομάδα έχει') : _t('ο αθλητής έχει')} ήδη δείξει ότι μπορεί.`
+      : _l`Σε κάθε φάση αυτός ο αγώνας ήταν καλύτερος από το ${I.pbShort}` + (I.has.ref ? _t('· το επόμενο βήμα είναι οι φάσεις με τη μεγαλύτερη διαφορά από την αναφορά.') : '.')}</li></ul></div>`;
+    return page(I, _t('Σύνθεση και φάσεις'), body, n, N);
   }
 
   // ---- speed (50 / 100)
   function pageSpeed(x, I, n, N) {
     const a = x.race, b = x.pb, c = x.ref, D = I.D;
     const cats = a.rows.map(r => `${r.prevD}–${r.d}`);
-    let body = section('Καμπύλη ταχύτητας', 'Μέση ταχύτητα κάθε τμήματος· τα τμήματα εκκίνησης, στροφής και τερματισμού περιέχουν πτήση, υποβρύχια φάση ή γλίστρημα.');
-    body += `<div class="box">${ch.lineChart({ w: W - 26, h: 240, cats, fmt: v => v.toFixed(2), yTitle: 'm/s', xTitle: 'τμήμα (' + I.uu.trim() + ')', every: cats.length > 12 ? 2 : 1,
+    let body = section(_t('Καμπύλη ταχύτητας'), _t('Μέση ταχύτητα κάθε τμήματος· τα τμήματα εκκίνησης, στροφής και τερματισμού περιέχουν πτήση, υποβρύχια φάση ή γλίστρημα.'));
+    body += `<div class="box">${ch.lineChart({ w: W - 26, h: 240, cats, fmt: v => v.toFixed(2), yTitle: 'm/s', xTitle: _t('τμήμα (') + I.uu.trim() + ')', every: cats.length > 12 ? 2 : 1,
       series: three(x, I, r => r.vel, r => r.rows) })}</div>`;
     const free = a.rows.filter(r => r.isFree && ok(r.vel));
     const vmax = free.length ? free.reduce((p, q) => q.vel > p.vel ? q : p) : null, vlast = free.length ? free[free.length - 1] : null;
-    const drop = vmax && vlast && vmax !== vlast ? tile('Πτώση ταχύτητας', ((vmax.vel - vlast.vel) / vmax.vel * 100).toFixed(1), '%', null, null, 'none', 1,
-      D === 100 ? `${vmax.prevD}–${vmax.d} → ${vlast.prevD}–${vlast.d}${I.u}` : 'από το πιο γρήγορο τμήμα στο τελευταίο', I) : '';
+    const drop = vmax && vlast && vmax !== vlast ? tile(_t('Πτώση ταχύτητας'), ((vmax.vel - vlast.vel) / vmax.vel * 100).toFixed(1), '%', null, null, 'none', 1,
+      D === 100 ? `${vmax.prevD}–${vmax.d} → ${vlast.prevD}–${vlast.d}${I.u}` : _t('από το πιο γρήγορο τμήμα στο τελευταίο'), I) : '';
     if (D === 100 && a.blocks.length >= 2) {
       const h1 = a.blocks[0].time, h2 = a.blocks[1].time;
       const bb = r => r.blocks.length >= 2 ? [r.blocks[0].time, r.blocks[1].time] : [NaN, NaN];
       const [b1, b2] = bb(b), [c1, c2] = bb(c);
-      body += `<div class="tiles">${tile('1ο 50άρι', T(h1), ' s', h1 - b1, h1 - c1, 'lower', 2, null, I)}
-        ${tile('2ο 50άρι', T(h2), ' s', h2 - b2, h2 - c2, 'lower', 2, null, I)}
-        ${tile('Διαφορά 2ου − 1ου', S(h2 - h1), ' s', (h2 - h1) - (b2 - b1), (h2 - h1) - (c2 - c1), 'lower', 2, null, I)}
+      body += `<div class="tiles">${tile(_t('1ο 50άρι'), T(h1), ' s', h1 - b1, h1 - c1, 'lower', 2, null, I)}
+        ${tile(_t('2ο 50άρι'), T(h2), ' s', h2 - b2, h2 - c2, 'lower', 2, null, I)}
+        ${tile(_t('Διαφορά 2ου − 1ου'), S(h2 - h1), ' s', (h2 - h1) - (b2 - b1), (h2 - h1) - (c2 - c1), 'lower', 2, null, I)}
         ${drop}</div>`;
     } else if (vmax) {
       const at = (r, d) => r.byD[d] ? r.byD[d].vel : NaN;
-      body += `<div class="tiles">${tile('Μέγιστη ταχύτητα', F(vmax.vel), ' m/s', vmax.vel - at(b, vmax.d), vmax.vel - at(c, vmax.d), 'higher', 2, `${vmax.prevD}–${vmax.d}${I.u}`, I)}
-        ${vlast !== vmax ? tile('Τελευταίο τμήμα', F(vlast.vel), ' m/s', vlast.vel - at(b, vlast.d), vlast.vel - at(c, vlast.d), 'higher', 2, `${vlast.prevD}–${vlast.d}${I.u}`, I) : ''}
+      body += `<div class="tiles">${tile(_t('Μέγιστη ταχύτητα'), F(vmax.vel), ' m/s', vmax.vel - at(b, vmax.d), vmax.vel - at(c, vmax.d), 'higher', 2, `${vmax.prevD}–${vmax.d}${I.u}`, I)}
+        ${vlast !== vmax ? tile(_t('Τελευταίο τμήμα'), F(vlast.vel), ' m/s', vlast.vel - at(b, vlast.d), vlast.vel - at(c, vlast.d), 'higher', 2, `${vlast.prevD}–${vlast.d}${I.u}`, I) : ''}
         ${drop}
-        ${tile('Τελευταία 5' + I.u, F(a.finish.vLast5), ' m/s', a.finish.vLast5 - b.finish.vLast5, a.finish.vLast5 - c.finish.vLast5, 'higher', 2, null, I)}</div>`;
+        ${tile(_t('Τελευταία 5') + I.u, F(a.finish.vLast5), ' m/s', a.finish.vLast5 - b.finish.vLast5, a.finish.vLast5 - c.finish.vLast5, 'higher', 2, null, I)}</div>`;
     }
     const comp = compositionChart(x, I);
-    if (comp) body += section('Σύνθεση του χρόνου', 'Εκκίνηση (0–15), καθαρή κολύμβηση, στροφές (−5/+15) και τερματισμός (τελευταία 5).') + `<div class="box">${comp}</div>`;
+    if (comp) body += section(_t('Σύνθεση του χρόνου'), _t('Εκκίνηση (0–15), καθαρή κολύμβηση, στροφές (−5/+15) και τερματισμός (τελευταία 5).')) + `<div class="box">${comp}</div>`;
     body += phaseBars(x, I, groups(x), 25);
-    return page(I, D === 100 ? 'Ρυθμός, ταχύτητα, σύνθεση' : 'Ταχύτητα και σύνθεση', body, n, N);
+    return page(I, D === 100 ? _t('Ρυθμός, ταχύτητα, σύνθεση') : _t('Ταχύτητα και σύνθεση'), body, n, N);
   }
 
   // ---- pace (200 and longer, relays)
@@ -1664,18 +1707,18 @@ var SwimV2 = (function () {
     const a = x.race, b = x.pb, c = x.ref, D = I.D, bl = a.blocks;
     const cats = bl.map(bk => String(bk.to));
     const mixed = I.im;
-    const withWho = [I.has.pb ? 'στο ' + I.pbShort : '', I.has.ref ? 'στην αναφορά' : ''].filter(t => t).join(' και ');
-    let body = section('Ρυθμός ανά 50άρι', mixed ? 'Ο χρόνος κάθε 50άρι' + (withWho ? ', δίπλα ' + withWho : '') + '.' : `Ο χρόνος κάθε 50άρι· η διακεκομμένη γραμμή είναι ο μέσος όρος από το 2ο 50άρι.`);
+    const withWho = [I.has.pb ? _t('στο ') + I.pbShort : '', I.has.ref ? _t('στην αναφορά') : ''].filter(t => t).join(_t(' και '));
+    let body = section(_t('Ρυθμός ανά 50άρι'), mixed ? _t('Ο χρόνος κάθε 50άρι') + (withWho ? _t(', δίπλα ') + withWho : '') + '.' : _l`Ο χρόνος κάθε 50άρι· η διακεκομμένη γραμμή είναι ο μέσος όρος από το 2ο 50άρι.`);
     const mean = avg(bl.slice(1), 'time');
-    body += `<div class="box">${ch.lineChart({ w: W - 26, h: 240, cats, fmt: v => T(v), yTitle: 's / 50', xTitle: '50άρι (' + I.uu.trim() + ')', every: bl.length > 16 ? 2 : 1,
-      refLine: mixed || I.relay || !ok(mean) ? null : { value: mean, label: 'μ.ο.' }, series: three(x, I, bk => bk.time, r => r.blocks), vlines: legLines(x, cats) })}</div>`;
+    body += `<div class="box">${ch.lineChart({ w: W - 26, h: 240, cats, fmt: v => T(v), yTitle: 's / 50', xTitle: _t('50άρι (') + I.uu.trim() + ')', every: bl.length > 16 ? 2 : 1,
+      refLine: mixed || I.relay || !ok(mean) ? null : { value: mean, label: _t('μ.ο.') }, series: three(x, I, bk => bk.time, r => r.blocks), vlines: legLines(x, cats) })}</div>`;
     // The medley and the relays against the PB (or the reference): their 50s are not alike; the others against their own mean.
     const vsKey = I.has.pb ? 'pb' : I.has.ref ? 'ref' : null;
     const vsRace = vsKey ? x[vsKey] : null;
     const dev = mixed || I.relay ? (vsRace ? bl.map((bk, i) => bk.time - vsRace.blocks[i].time) : null) : bl.map((bk, i) => i === 0 ? NaN : bk.time - mean);
     const devChart = dev ? ch.vDiverging({ w: W - 26, h: 150, cats, values: dev, labels: bl.length <= 10, every: bl.length > 16 ? 2 : 1, yTitle: 's' }) : '';
     if (devChart) {
-      body += section(mixed || I.relay ? 'Διαφορά από ' + (vsKey === 'pb' ? 'το ' + I.pbShort : 'την αναφορά') + ' ανά 50άρι' : 'Απόκλιση από τον μέσο όρο', 'Κάτω από το μηδέν πιο γρήγορα (μπλε), πάνω πιο αργά (πορτοκαλί).');
+      body += section(mixed || I.relay ? _t('Διαφορά από ') + (vsKey === 'pb' ? _t('το ') + I.pbShort : _t('την αναφορά')) + _t(' ανά 50άρι') : _t('Απόκλιση από τον μέσο όρο'), _t('Κάτω από το μηδέν πιο γρήγορα (μπλε), πάνω πιο αργά (πορτοκαλί).'));
       body += `<div class="box">${devChart}</div>`;
     }
     if (!mixed && !I.relay) {
@@ -1684,12 +1727,12 @@ var SwimV2 = (function () {
       const sd = Math.sqrt(avg(timed, bk => (bk.time - mean) * (bk.time - mean)));
       const fast = timed.length ? timed.reduce((p, q) => q.time < p.time ? q : p) : null, slow = timed.length ? timed.reduce((p, q) => q.time > p.time ? q : p) : null;
       const rel = (h2 - h1) / (h1 + h2);
-      const type = !ok(rel) ? '–' : rel < -0.002 ? 'Αρνητικός' : rel < 0.012 ? (bl[nb - 1].time < mean - 0.3 ? 'Σταθερός, δυνατό τέλος' : 'Σταθερός') : 'Θετικός';
+      const type = !ok(rel) ? '–' : rel < -0.002 ? _t('Αρνητικός') : rel < 0.012 ? (bl[nb - 1].time < mean - 0.3 ? _t('Σταθερός, δυνατό τέλος') : _t('Σταθερός')) : _t('Θετικός');
       const last2 = sum(bl.slice(-2), 'time');
-      body += `<div class="tiles">${tile('Ρυθμός αγώνα', `<span class="t-word">${type}</span>`, '', null, null, 'none', 2, ok(h2 - h1) ? `2ο μισό ${S(h2 - h1)} s` : 'λείπει χρόνος 50άρι', I)}
-        ${tile('Διακύμανση 50άρι', ok(sd / mean) ? (100 * sd / mean).toFixed(1) : '–', '%', null, null, 'none', 1, `τυπική απόκλιση ${F(sd)} s`, I)}
-        ${fast ? tile('Πιο γρήγορο / αργό', `${T(fast.time)}<span class="t-u"> / </span>${T(slow.time)}`, '', null, null, 'none', 2, `στα ${fast.to} και ${slow.to}${I.u}`, I) : ''}
-        ${tile('Τελευταίο 100άρι', T(last2), ' s', last2 - sum(b.blocks.slice(-2), 'time'), last2 - sum(c.blocks.slice(-2), 'time'), 'lower', 2, null, I)}</div>`;
+      body += `<div class="tiles">${tile(_t('Ρυθμός αγώνα'), `<span class="t-word">${type}</span>`, '', null, null, 'none', 2, ok(h2 - h1) ? _l`2ο μισό ${S(h2 - h1)} s` : _t('λείπει χρόνος 50άρι'), I)}
+        ${tile(_t('Διακύμανση 50άρι'), ok(sd / mean) ? (100 * sd / mean).toFixed(1) : '–', '%', null, null, 'none', 1, _l`τυπική απόκλιση ${F(sd)} s`, I)}
+        ${fast ? tile(_t('Πιο γρήγορο / αργό'), `${T(fast.time)}<span class="t-u"> / </span>${T(slow.time)}`, '', null, null, 'none', 2, _l`στα ${fast.to} και ${slow.to}${I.u}`, I) : ''}
+        ${tile(_t('Τελευταίο 100άρι'), T(last2), ' s', last2 - sum(b.blocks.slice(-2), 'time'), last2 - sum(c.blocks.slice(-2), 'time'), 'lower', 2, null, I)}</div>`;
     }
     if (R.splits && !I.relay) {
       const k = bl.length > 16 ? 2 : 1;
@@ -1698,35 +1741,35 @@ var SwimV2 = (function () {
       const per = Math.ceil(rows.length / 2);
       const dmax = rows.reduce((m0, r) => Math.max(m0, Math.abs(r.t - r.a)), 0);
       const dbar = dd => dmax > 0 ? `<span class="db"><i class="${dd < 0 ? 'f' : 's'}" style="width:${Math.round(15 * Math.min(1, Math.abs(dd) / dmax))}px"></i></span>` : '';
-      const table = list => `<table class="tbl${rows.length > 16 ? ' sm' : ''}"><thead><tr><th>${k > 1 ? '100άρι' : '50άρι'}</th><th>Αγώνας</th><th>Κατανομή</th><th>Διαφορά</th></tr></thead><tbody>
+      const table = list => _l`<table class="tbl${rows.length > 16 ? ' sm' : ''}"><thead><tr><th>${k > 1 ? _t('100άρι') : _t('50άρι')}</th><th>Αγώνας</th><th>Κατανομή</th><th>Διαφορά</th></tr></thead><tbody>
         ${list.map(r => `<tr><td class="l">${r.from}–${r.to}</td><td>${T(r.a)}</td><td class="aimv"><b>${T(r.t)}</b></td><td class="dv">${dbar(r.t - r.a)}${chip(r.t - r.a, 'lower')}</td></tr>`).join('')}</tbody></table>`;
       // (2.25.0) What the distribution of the comparison would make of today's time, described (until 2.24.1 «καλύτερη κατανομή»).
-      const byRef = R.splitsFrom === 'αναφορά';
-      body += section('Ο ίδιος χρόνος με την κατανομή ' + (byRef ? 'της αναφοράς' : 'του ' + I.pbShort), `Ο σημερινός χρόνος (${T(a.final)}) μοιρασμένος στα 50άρια όπως τον μοιράζει ` +
-        (byRef ? 'η αναφορά' : 'το ' + I.pbShort) + ': μπλε όπου ' + (byRef ? 'η αναφορά πηγαίνει' : 'το ' + I.pbShort + ' πηγαίνει') + ' αναλογικά πιο γρήγορα, πορτοκαλί όπου πιο συγκρατημένα.');
+      const byRef = R.splitsFrom === _t('αναφορά');
+      body += section(_t('Ο ίδιος χρόνος με την κατανομή ') + (byRef ? _t('της αναφοράς') : _t('του ') + I.pbShort), _l`Ο σημερινός χρόνος (${T(a.final)}) μοιρασμένος στα 50άρια όπως τον μοιράζει ` +
+        (byRef ? _t('η αναφορά') : _t('το ') + I.pbShort) + _t(': μπλε όπου ') + (byRef ? _t('η αναφορά πηγαίνει') : _t('το ') + I.pbShort + _t(' πηγαίνει')) + _t(' αναλογικά πιο γρήγορα, πορτοκαλί όπου πιο συγκρατημένα.'));
       body += `<div class="two"><div class="box">${table(rows.slice(0, per))}</div><div class="box">${table(rows.slice(per))}</div></div>`;
     } else {
       const per100 = [];
       const step = I.relay || I.im ? I.D / 4 : 100;
       for (let s = 0; s < D; s += step) {
         const e = s + step, t = r => tOf(r, e) - tOf(r, s);
-        per100.push({ s, e, a: t(a), pb: t(b), ref: t(c), lab: I.relay ? `Σκέλος ${s / step + 1}` : I.im ? STYLE_NAME[IM_ORDER[s / step]] : '' });
+        per100.push({ s, e, a: t(a), pb: t(b), ref: t(c), lab: I.relay ? _l`Σκέλος ${s / step + 1}` : I.im ? STYLE_NAME[IM_ORDER[s / step]] : '' });
       }
-      body += section(I.relay ? 'Χρόνοι ανά σκέλος' : I.im ? 'Χρόνοι ανά στυλ' : 'Χρόνοι ανά 100', '');
-      const head0 = I.relay ? 'Σκέλος' : I.im ? 'Στυλ' : '100άρι';
+      body += section(I.relay ? _t('Χρόνοι ανά σκέλος') : I.im ? _t('Χρόνοι ανά στυλ') : _t('Χρόνοι ανά 100'), '');
+      const head0 = I.relay ? _t('Σκέλος') : I.im ? _t('Στυλ') : _t('100άρι');
       if (per100.length <= 8) {
-        body += `<div class="box"><table class="tbl"><thead><tr><th>${head0}</th><th>Χρόνος</th><th>Σωρευτικός</th><th>${esc(I.pbShort)}</th><th>Δ ${esc(I.pbShort)}</th><th>Αναφ.</th><th>Δ Αναφ.</th></tr></thead><tbody>
+        body += _l`<div class="box"><table class="tbl"><thead><tr><th>${head0}</th><th>Χρόνος</th><th>Σωρευτικός</th><th>${esc(I.pbShort)}</th><th>Δ ${esc(I.pbShort)}</th><th>Αναφ.</th><th>Δ Αναφ.</th></tr></thead><tbody>
           ${per100.map(p => `<tr><td class="l">${p.s}–${p.e}${p.lab ? ' · ' + esc(p.lab) : ''}</td><td><b>${T(p.a)}</b></td><td>${T(tOf(a, p.e))}</td><td>${T(p.pb)}</td><td>${chip(p.a - p.pb, 'lower') || '–'}</td><td>${T(p.ref)}</td><td>${chip(p.a - p.ref, 'lower') || '–'}</td></tr>`).join('')}
           </tbody></table></div>`;
       } else {
         // The long races: two tables side by side, the differences only.
         const half = Math.ceil(per100.length / 2);
-        const table = list => `<table class="tbl sm"><thead><tr><th>${head0}</th><th>Χρόνος</th><th>Σωρευτικός</th><th>Δ ${esc(I.pbShort)}</th><th>Δ Αναφ.</th></tr></thead><tbody>
+        const table = list => _l`<table class="tbl sm"><thead><tr><th>${head0}</th><th>Χρόνος</th><th>Σωρευτικός</th><th>Δ ${esc(I.pbShort)}</th><th>Δ Αναφ.</th></tr></thead><tbody>
           ${list.map(p => `<tr><td class="l">${p.s}–${p.e}</td><td><b>${T(p.a)}</b></td><td>${T(tOf(a, p.e))}</td><td>${chip(p.a - p.pb, 'lower') || '–'}</td><td>${chip(p.a - p.ref, 'lower') || '–'}</td></tr>`).join('')}</tbody></table>`;
         body += `<div class="two"><div class="box">${table(per100.slice(0, half))}</div><div class="box">${table(per100.slice(half))}</div></div>`;
       }
     }
-    return page(I, 'Ρυθμός αγώνα', body, n, N);
+    return page(I, _t('Ρυθμός αγώνα'), body, n, N);
   }
 
   // ---- strokes
@@ -1735,16 +1778,16 @@ var SwimV2 = (function () {
     const pattern = x.race.pattern || [];
     let body = '';
     const charts = (cats, get, every, vl, h) => ['vel', 'sr', 'sl'].map((f, i) => `<div class="box">${ch.lineChart({ w: W - 26, h: h || 175, cats, every,
-      fmt: v => f === 'sr' ? v.toFixed(1) : v.toFixed(2), yTitle: ['Ταχύτητα (m/s)', 'Συχνότητα (κύκλοι/λεπτό)', 'Μήκος κύκλου (μ.)'][i], series: get(f), vlines: vl })}</div>`).join('');
+      fmt: v => f === 'sr' ? v.toFixed(1) : v.toFixed(2), yTitle: [_t('Ταχύτητα (m/s)'), _t('Συχνότητα (κύκλοι/λεπτό)'), _t('Μήκος κύκλου (μ.)')][i], series: get(f), vlines: vl })}</div>`).join('');
     if (P === 50 && pattern.length === 4) {
       // 15 · 25 · 45 · 50: the 1st and the 2nd 25 of every 50.
       const cats = a.blocks.map(bk => String(bk.to));
-      const pair = f => [{ name: '1ο 25άρι (15–25)', color: C.first25, values: a.blocks.map(bk => bk.first25 ? bk.first25[f] : null) },
-        { name: '2ο 25άρι (25–45)', color: C.second25, marker: 'square', values: a.blocks.map(bk => bk.second25 ? bk.second25[f] : null) }];
-      body += section('Χεριές ανά 25άρι', 'Σε κάθε 50άρι: 1ο 25άρι = 15→25, 2ο 25άρι = 25→45 (καθαρή κολύμβηση). Ταχύτητα = συχνότητα × μήκος κύκλου.');
+      const pair = f => [{ name: _t('1ο 25άρι (15–25)'), color: C.first25, values: a.blocks.map(bk => bk.first25 ? bk.first25[f] : null) },
+        { name: _t('2ο 25άρι (25–45)'), color: C.second25, marker: 'square', values: a.blocks.map(bk => bk.second25 ? bk.second25[f] : null) }];
+      body += section(_t('Χεριές ανά 25άρι'), _t('Σε κάθε 50άρι: 1ο 25άρι = 15→25, 2ο 25άρι = 25→45 (καθαρή κολύμβηση). Ταχύτητα = συχνότητα × μήκος κύκλου.'));
       body += charts(cats, pair, 1, legLines(x, cats), 165);
-      body += section('Ανά 50άρι: 1ο και 2ο 25άρι', '');
-      body += `<div class="box"><table class="tbl sm"><thead><tr><th rowspan="2">50άρι</th><th rowspan="2">Χρόνος</th><th colspan="4" class="g1">1ο 25άρι · 15→25</th><th colspan="4" class="g2">2ο 25άρι · 25→45</th><th rowspan="2">ΔΑΚ</th></tr>
+      body += section(_t('Ανά 50άρι: 1ο και 2ο 25άρι'), '');
+      body += _l`<div class="box"><table class="tbl sm"><thead><tr><th rowspan="2">50άρι</th><th rowspan="2">Χρόνος</th><th colspan="4" class="g1">1ο 25άρι · 15→25</th><th colspan="4" class="g2">2ο 25άρι · 25→45</th><th rowspan="2">ΔΑΚ</th></tr>
         <tr><th class="g1">m/s</th><th class="g1">κύκλ./λ.</th><th class="g1">tempo</th><th class="g1">μήκος</th><th class="g2">m/s</th><th class="g2">κύκλ./λ.</th><th class="g2">tempo</th><th class="g2">μήκος</th></tr></thead><tbody>
         ${a.blocks.map(bk => { const f = bk.first25 || {}, s = bk.second25 || {}; return `<tr><td class="l">${bk.from}–${bk.to}${I.im || I.relay ? ' · ' + esc(STYLE_NAME[bk.style]) : ''}</td><td><b>${T(bk.time)}</b></td>
           <td>${F(f.vel)}</td><td>${F(f.sr, 1)}</td><td>${F(f.tempo)}</td><td>${F(f.sl)}</td><td>${F(s.vel)}</td><td>${F(s.sr, 1)}</td><td>${F(s.tempo)}</td><td>${F(s.sl)}</td><td class="dk"><b>${F(bk.dak)}</b></td></tr>`; }).join('')}
@@ -1752,15 +1795,15 @@ var SwimV2 = (function () {
     } else if ((P === 50 && pattern.length === 5) || (P === 25 && lengths <= 16)) {
       const free = r => r.rows.filter(q => q.isFree);
       const cats = free(a).map(r => `${r.prevD}–${r.d}`);
-      body += section('Ταχύτητα, συχνότητα και μήκος κύκλου', 'Στην καθαρή κολύμβηση (15 μετά τον τοίχο ως 5 πριν τον επόμενο)' + (P === 25 ? ', σε κάθε μήκος' : '') + ': ταχύτητα = συχνότητα × μήκος κύκλου.');
+      body += section(_t('Ταχύτητα, συχνότητα και μήκος κύκλου'), _t('Στην καθαρή κολύμβηση (15 μετά τον τοίχο ως 5 πριν τον επόμενο)') + (P === 25 ? _t(', σε κάθε μήκος') : '') + _t(': ταχύτητα = συχνότητα × μήκος κύκλου.'));
       body += charts(cats, f => three(x, I, r => r[f], free), cats.length > 12 ? 2 : 1, legLines(x, cats), cats.length > 12 ? 146 : cats.length > 8 ? 160 : 170);
-      body += section('Οι χεριές ανά τμήμα', '');
-      body += `<div class="box"><table class="tbl${cats.length > 10 ? ' sm' : ''}"><thead><tr><th>Τμήμα</th>${I.im || I.relay ? '<th>Στυλ</th>' : ''}<th>Χρόνος</th><th>Ταχύτητα<br>m/s</th><th>Χεριές</th><th>Συχνότητα</th><th>Tempo<br>s/κύκλο</th><th>Μήκος<br>κύκλου</th><th>SI<br>m²/s</th><th>Δ ταχ.<br>${esc(I.pbShort)}</th></tr></thead><tbody>
+      body += section(_t('Οι χεριές ανά τμήμα'), '');
+      body += _l`<div class="box"><table class="tbl${cats.length > 10 ? ' sm' : ''}"><thead><tr><th>Τμήμα</th>${I.im || I.relay ? _t('<th>Στυλ</th>') : ''}<th>Χρόνος</th><th>Ταχύτητα<br>m/s</th><th>Χεριές</th><th>Συχνότητα</th><th>Tempo<br>s/κύκλο</th><th>Μήκος<br>κύκλου</th><th>SI<br>m²/s</th><th>Δ ταχ.<br>${esc(I.pbShort)}</th></tr></thead><tbody>
         ${free(a).map(r => `<tr><td class="l">${r.prevD}–${r.d}</td>${I.im || I.relay ? `<td class="l">${esc(STYLE_NAME[r.style])}</td>` : ''}<td>${F(r.seg)}</td><td><b>${F(r.vel)}</b></td><td>${F(r.strokes, 1)}</td><td>${F(r.sr, 1)}</td><td>${F(r.tempo)}</td><td>${F(r.sl)}</td><td>${F(r.si)}</td><td>${chip(r.vel - (b.byD[r.d] ? b.byD[r.d].vel : NaN), 'higher') || '–'}</td></tr>`).join('')}
         </tbody></table></div>`;
     } else {
       const cats = a.blocks.map(bk => String(bk.to));
-      body += section('Χεριές ανά 50άρι', 'Στην καθαρή κολύμβηση κάθε 50άρι. Ταχύτητα = συχνότητα × μήκος κύκλου.');
+      body += section(_t('Χεριές ανά 50άρι'), _t('Στην καθαρή κολύμβηση κάθε 50άρι. Ταχύτητα = συχνότητα × μήκος κύκλου.'));
       body += charts(cats, f => three(x, I, bk => bk[f === 'vel' ? 'vClean' : f], r => r.blocks), cats.length > 16 ? 2 : 1, legLines(x, cats), 185);
       const per = I.relay ? I.D / 4 : I.D <= 800 ? 200 : 500;
       const parts = [];
@@ -1768,12 +1811,12 @@ var SwimV2 = (function () {
         const bl = a.blocks.filter(bk => bk.from >= s && bk.to <= s + per);
         parts.push({ s, e: s + per, v: avg(bl, 'vClean'), sr: avg(bl, 'sr'), tempo: avg(bl, 'tempo'), sl: avg(bl, 'sl'), si: avg(bl, 'si'), dak: avg(bl, 'dak') });
       }
-      body += section(I.relay ? 'Μέσοι όροι ανά σκέλος' : `Μέσοι όροι ανά ${per}${I.u}`, '');
-      body += `<div class="box"><table class="tbl"><thead><tr><th>Μέρος</th><th>Ταχύτητα m/s</th><th>Συχνότητα</th><th>Tempo s/κύκλο</th><th>Μήκος κύκλου</th><th>SI</th><th>ΔΑΚ</th></tr></thead><tbody>
-        ${parts.map(p => `<tr><td class="l">${p.s}–${p.e}${I.relay ? ' · Σκέλος ' + (p.s / per + 1) : ''}</td><td><b>${F(p.v)}</b></td><td>${F(p.sr, 1)}</td><td>${F(p.tempo)}</td><td>${F(p.sl)}</td><td>${F(p.si)}</td><td class="dk"><b>${F(p.dak)}</b></td></tr>`).join('')}
+      body += section(I.relay ? _t('Μέσοι όροι ανά σκέλος') : _l`Μέσοι όροι ανά ${per}${I.u}`, '');
+      body += _l`<div class="box"><table class="tbl"><thead><tr><th>Μέρος</th><th>Ταχύτητα m/s</th><th>Συχνότητα</th><th>Tempo s/κύκλο</th><th>Μήκος κύκλου</th><th>SI</th><th>ΔΑΚ</th></tr></thead><tbody>
+        ${parts.map(p => `<tr><td class="l">${p.s}–${p.e}${I.relay ? _t(' · Σκέλος ') + (p.s / per + 1) : ''}</td><td><b>${F(p.v)}</b></td><td>${F(p.sr, 1)}</td><td>${F(p.tempo)}</td><td>${F(p.sl)}</td><td>${F(p.si)}</td><td class="dk"><b>${F(p.dak)}</b></td></tr>`).join('')}
         </tbody></table></div>`;
     }
-    return page(I, 'Χεριές: συχνότητα, tempo, μήκος κύκλου', body, n, N);
+    return page(I, _t('Χεριές: συχνότητα, tempo, μήκος κύκλου'), body, n, N);
   }
 
   // ---- start and finish (and the single turn of the 100 / the 50 of the 25 m pool)
@@ -1781,65 +1824,65 @@ var SwimV2 = (function () {
     const a = x.race.start, b = x.pb.start, c = x.ref.start;
     const bk = a.style === 'bk';
     const rows = [
-      ['Αντίδραση (πρώτη κίνηση)', 'reaction', 's', 'lower', 2],
-      [bk ? 'Ώθηση από τον τοίχο' : 'Χρόνος στον βατήρα', 'block', 's', 'lower', 2],
-      ['Πτήση ως την είσοδο', 'flight', 's', 'none', 2],
-      [a.entryHead ? 'Απόσταση εισόδου (κεφάλι)' : 'Απόσταση εισόδου (χέρια)', 'entryDist', I.uu.trim(), 'higher', 2],
-      [a.entryHead ? 'Ταχύτητα εισόδου (κεφάλι)' : 'Ταχύτητα εισόδου (χέρια)', 'entryVel', 'm/s', 'higher', 2],
-      [a.style === 'br' ? 'Δελφινισμός στο υποβρύχιο' : 'Υποβρύχιοι δελφινισμοί', 'kicks', '', 'none', 0],
-      ['Χρόνος ως την έξοδο', 'bt', 's', 'none', 2],
-      ['Απόσταση εξόδου (κεφάλι)', 'bd', I.uu.trim(), 'higher', 2],
-      ['Ταχύτητα είσοδος → έξοδος', 'entryBoVel', 'm/s', 'higher', 2],
-      [a.bo15Slow ? 'Ταχύτητα έξοδος → 15 ⚠' : 'Ταχύτητα έξοδος → 15', 'bo15Vel', 'm/s', 'higher', 2],
-      ['Χρόνος 15' + I.u, 't15', 's', 'lower', 2]
+      [_t('Αντίδραση (πρώτη κίνηση)'), 'reaction', 's', 'lower', 2],
+      [bk ? _t('Ώθηση από τον τοίχο') : _t('Χρόνος στον βατήρα'), 'block', 's', 'lower', 2],
+      [_t('Πτήση ως την είσοδο'), 'flight', 's', 'none', 2],
+      [a.entryHead ? _t('Απόσταση εισόδου (κεφάλι)') : _t('Απόσταση εισόδου (χέρια)'), 'entryDist', I.uu.trim(), 'higher', 2],
+      [a.entryHead ? _t('Ταχύτητα εισόδου (κεφάλι)') : _t('Ταχύτητα εισόδου (χέρια)'), 'entryVel', 'm/s', 'higher', 2],
+      [a.style === 'br' ? _t('Δελφινισμός στο υποβρύχιο') : _t('Υποβρύχιοι δελφινισμοί'), 'kicks', '', 'none', 0],
+      [_t('Χρόνος ως την έξοδο'), 'bt', 's', 'none', 2],
+      [_t('Απόσταση εξόδου (κεφάλι)'), 'bd', I.uu.trim(), 'higher', 2],
+      [_t('Ταχύτητα είσοδος → έξοδος'), 'entryBoVel', 'm/s', 'higher', 2],
+      [a.bo15Slow ? _t('Ταχύτητα έξοδος → 15 ⚠') : _t('Ταχύτητα έξοδος → 15'), 'bo15Vel', 'm/s', 'higher', 2],
+      [_t('Χρόνος 15') + I.u, 't15', 's', 'lower', 2]
     ];
-    return `<table class="tbl sm"><thead><tr><th>Εκκίνηση</th><th>Αγώνας</th><th>${esc(I.pbShort)}</th><th>Αναφορά</th><th>Δ ${esc(I.pbShort)}</th><th>Δ Αναφ.</th></tr></thead><tbody>
+    return _l`<table class="tbl sm"><thead><tr><th>Εκκίνηση</th><th>Αγώνας</th><th>${esc(I.pbShort)}</th><th>Αναφορά</th><th>Δ ${esc(I.pbShort)}</th><th>Δ Αναφ.</th></tr></thead><tbody>
       ${rows.map(([lab, k, u, better, d]) => `<tr${k === 't15' ? ' class="tot"' : ''}><td class="l">${esc(lab)}</td><td><b>${F(a[k], d)}</b> <span class="dim">${esc(u)}</span></td><td>${F(b[k], d)}</td><td>${F(c[k], d)}</td><td>${chip(a[k] - b[k], better, d)}</td><td>${chip(a[k] - c[k], better, d)}</td></tr>`).join('')}
     </tbody></table>`;
   }
 
   function finishTiles(x, I) {
     const a = x.race.finish, b = x.pb.finish, c = x.ref.finish;
-    return `<div class="tiles">${tile('Τελευταία 5' + I.u, T(a.last5), ' s', a.last5 - b.last5, a.last5 - c.last5, 'lower', 2, null, I)}
-      ${tile('Τελ. χεριά → επαφή', F(a.lastGap), ' s', a.lastGap - b.lastGap, a.lastGap - c.lastGap, 'lower', 2, null, I)}
-      ${tile('Ταχύτητα τελ. 5' + I.u, F(a.vLast5), ' m/s', a.vLast5 - b.vLast5, a.vLast5 - c.vLast5, 'higher', 2, null, I)}
-      ${ok(a.lastX) ? tile(`Τελευταία ${a.lastX}` + I.u, T(a.lastXt), ' s', a.lastXt - b.lastXt, a.lastXt - c.lastXt, 'lower', 2, null, I) : ''}</div>`;
+    return `<div class="tiles">${tile(_t('Τελευταία 5') + I.u, T(a.last5), ' s', a.last5 - b.last5, a.last5 - c.last5, 'lower', 2, null, I)}
+      ${tile(_t('Τελ. χεριά → επαφή'), F(a.lastGap), ' s', a.lastGap - b.lastGap, a.lastGap - c.lastGap, 'lower', 2, null, I)}
+      ${tile(_t('Ταχύτητα τελ. 5') + I.u, F(a.vLast5), ' m/s', a.vLast5 - b.vLast5, a.vLast5 - c.vLast5, 'higher', 2, null, I)}
+      ${ok(a.lastX) ? tile(_l`Τελευταία ${a.lastX}` + I.u, T(a.lastXt), ' s', a.lastXt - b.lastXt, a.lastXt - c.lastXt, 'lower', 2, null, I) : ''}</div>`;
   }
 
   function pageStart(x, I, n, N) {
     const a = x.race;
     const tA = realTurns(a);
-    let body = section(I.relay ? 'Εκκίνηση (1ο σκέλος)' : 'Εκκίνηση', 'Από το σήμα ως τα 15: χρόνοι από το σήμα, αποστάσεις από τον τοίχο της εκκίνησης.');
+    let body = section(I.relay ? _t('Εκκίνηση (1ο σκέλος)') : _t('Εκκίνηση'), _t('Από το σήμα ως τα 15: χρόνοι από το σήμα, αποστάσεις από τον τοίχο της εκκίνησης.'));
     // The strip of the start along the 15: with the entry and the breakout measured on the video (in their order).
     const st = a.start;
-    if (ok(st.entryDist) && ok(st.bd) && st.entryDist > 0 && st.bd > st.entryDist && st.bd < 15) body += `<div class="box">${ch.startStrip({ w: W - 26, s: st, fmt: v => F(v) }).replace(/ μ\.</g, I.yd ? ' yd<' : ' μ.<')}</div>`;
-    body += `<div class="box">${startTable(x, I)}${st.bo15Slow ? slowNote('Έξοδος → 15' + I.u) : ''}</div>`;
+    if (ok(st.entryDist) && ok(st.bd) && st.entryDist > 0 && st.bd > st.entryDist && st.bd < 15) body += `<div class="box">${ch.startStrip({ w: W - 26, s: st, fmt: v => F(v) }).replace(/ μ\.</g, I.yd ? ' yd<' : _t(' μ.<'))}</div>`;
+    body += `<div class="box">${startTable(x, I)}${st.bo15Slow ? slowNote(_t('Έξοδος → 15') + I.u) : ''}</div>`;
     const single = tA.length === 1 && !I.relay;
     if (single) {
       const t = tA[0], tb = realTurns(x.pb)[0], tc = realTurns(x.ref)[0];
-      body += section(`Στροφή στα ${t.wall}${I.u}`, 'Από 5 πριν ως 15 μετά τον τοίχο.');
-      if (ok(t.bd) && t.bd > 0 && t.bd < 15) body += `<div class="box">${ch.turnStrip({ w: W - 26, t: Object.assign({}, t, { bd: t.bd }), fmt: v => F(v) }).replace(/ μ\.</g, I.yd ? ' yd<' : ' μ.<')}${t.bo15Slow ? slowNote('Έξοδος → +15' + I.u) : ''}</div>`;
-      const kicksNote = ok(t.kicks) ? `${t.kicks} δελφ.` + [[I.pbShort, tb.kicks], ['αναφ.', tc.kicks]].filter(p => ok(p[1])).map(p => `${p[0]} ${p[1]}`).join(', ').replace(/^(.+)$/, ' ($1)') : null;
+      body += section(_l`Στροφή στα ${t.wall}${I.u}`, _t('Από 5 πριν ως 15 μετά τον τοίχο.'));
+      if (ok(t.bd) && t.bd > 0 && t.bd < 15) body += `<div class="box">${ch.turnStrip({ w: W - 26, t: Object.assign({}, t, { bd: t.bd }), fmt: v => F(v) }).replace(/ μ\.</g, I.yd ? ' yd<' : _t(' μ.<'))}${t.bo15Slow ? slowNote(_t('Έξοδος → +15') + I.u) : ''}</div>`;
+      const kicksNote = ok(t.kicks) ? _l`${t.kicks} δελφ.` + [[I.pbShort, tb.kicks], [_t('αναφ.'), tc.kicks]].filter(p => ok(p[1])).map(p => `${p[0]} ${p[1]}`).join(', ').replace(/^(.+)$/, ' ($1)') : null;
       body += `<div class="tiles">${tile('−5/+15', F(t.inOut), ' s', t.inOut - tb.inOut, t.inOut - tc.inOut, 'lower', 2, null, I)}
-        ${tile('Στροφή', F(t.turnTime), ' s', t.turnTime - tb.turnTime, t.turnTime - tc.turnTime, 'lower', 2, t.kind === 'flip' ? 'τελευταία χεριά → πόδια φεύγουν' : 'επαφή → πόδια φεύγουν', I)}
-        ${tile('Απόσταση εξόδου', F(t.bd, 1), I.u, t.bd - tb.bd, t.bd - tc.bd, 'higher', 1, kicksNote, I)}
-        ${tile('Τοίχος → +15', F(t.out15), ' s', t.out15 - tb.out15, t.out15 - tc.out15, 'lower', 2, null, I)}</div>`;
+        ${tile(_t('Στροφή'), F(t.turnTime), ' s', t.turnTime - tb.turnTime, t.turnTime - tc.turnTime, 'lower', 2, t.kind === 'flip' ? _t('τελευταία χεριά → πόδια φεύγουν') : _t('επαφή → πόδια φεύγουν'), I)}
+        ${tile(_t('Απόσταση εξόδου'), F(t.bd, 1), I.u, t.bd - tb.bd, t.bd - tc.bd, 'higher', 1, kicksNote, I)}
+        ${tile(_t('Τοίχος → +15'), F(t.out15), ' s', t.out15 - tb.out15, t.out15 - tc.out15, 'lower', 2, null, I)}</div>`;
     } else {
-      const sp = st => [{ name: 'Βατήρας', value: st.block, color: '#123B8A' }, { name: 'Πτήση', value: st.flight, color: '#2E6BD6' },
-        { name: 'Υποβρύχια', value: st.bt - st.entryT, color: '#5A8EDC' }, { name: 'Ως τα 15', value: st.t15 - st.bt, color: '#A9C4EE', ink: '#123B8A' }];
+      const sp = st => [{ name: _t('Βατήρας'), value: st.block, color: '#123B8A' }, { name: _t('Πτήση'), value: st.flight, color: '#2E6BD6' },
+        { name: _t('Υποβρύχια'), value: st.bt - st.entryT, color: '#5A8EDC' }, { name: _t('Ως τα 15'), value: st.t15 - st.bt, color: '#A9C4EE', ink: '#123B8A' }];
       // Only a start whose four phases are all measured (its bar adds up to its 15).
       const whole = st0 => sp(st0).every(p => ok(p.value) && p.value > 0) && ok(st0.t15);
-      const startRows = [[a.start, 'Αυτός ο αγώνας'], [x.pb.start, I.pbName], [x.ref.start, I.refName]].filter(p => whole(p[0]))
+      const startRows = [[a.start, _t('Αυτός ο αγώνας')], [x.pb.start, I.pbName], [x.ref.start, I.refName]].filter(p => whole(p[0]))
         .map(p => ({ label: p[1], parts: sp(p[0]), total: p[0].t15 }));
       const phases0 = whole(a.start) ? ch.stacked({ w: W - 26, fmtT: v => F(v) + ' s', rows: startRows }) : '';
       if (phases0) {
-        body += section('Η εκκίνηση σε φάσεις', 'Ο χρόνος ως τα 15 στις φάσεις της εκκίνησης' + (startRows.length > 1 ? ', δίπλα ' + [I.has.pb && whole(x.pb.start) ? 'στο ' + I.pbShort : '', I.has.ref && whole(x.ref.start) ? 'στην αναφορά' : ''].filter(t0 => t0).join(' και ') : '') + '.');
+        body += section(_t('Η εκκίνηση σε φάσεις'), _t('Ο χρόνος ως τα 15 στις φάσεις της εκκίνησης') + (startRows.length > 1 ? _t(', δίπλα ') + [I.has.pb && whole(x.pb.start) ? _t('στο ') + I.pbShort : '', I.has.ref && whole(x.ref.start) ? _t('στην αναφορά') : ''].filter(t0 => t0).join(_t(' και ')) : '') + '.');
         body += `<div class="box">${phases0}</div>`;
       }
     }
-    body += section(I.relay ? 'Τερματισμός (4ο σκέλος)' : 'Τερματισμός', 'Τα τελευταία μέτρα ως την επαφή.');
+    body += section(I.relay ? _t('Τερματισμός (4ο σκέλος)') : _t('Τερματισμός'), _t('Τα τελευταία μέτρα ως την επαφή.'));
     body += finishTiles(x, I);
-    return page(I, single ? 'Εκκίνηση, στροφή, τερματισμός' : 'Εκκίνηση και τερματισμός', body, n, N);
+    return page(I, single ? _t('Εκκίνηση, στροφή, τερματισμός') : _t('Εκκίνηση και τερματισμός'), body, n, N);
   }
 
   // ---- turns
@@ -1847,11 +1890,11 @@ var SwimV2 = (function () {
     const a = x.race, b = x.pb, c = x.ref;
     const tA = realTurns(a), tB = realTurns(b), tC = realTurns(c);
     const nT = tA.length;
-    let body = section(`Στροφές (${nT})`, 'Από 5 πριν ως 15 μετά τον τοίχο, με τα γεγονότα στη σειρά που γίνονται. Στροφή: τελευταία χεριά → πόδια φεύγουν (τούμπα) ή επαφή → πόδια φεύγουν (ανοιχτή).');
+    let body = section(_l`Στροφές (${nT})`, _t('Από 5 πριν ως 15 μετά τον τοίχο, με τα γεγονότα στη σειρά που γίνονται. Στροφή: τελευταία χεριά → πόδια φεύγουν (τούμπα) ή επαφή → πόδια φεύγουν (ανοιχτή).'));
     const kindCol = I.im || (I.relay && x.ev.style === 'im');
-    const kindName = t => t.kind === 'change' ? `${STYLE_NAME[t.styleIn]} → ${STYLE_NAME[t.styleOut]}` : t.kind === 'flip' ? 'Τούμπα' : 'Ανοιχτή';
+    const kindName = t => t.kind === 'change' ? `${STYLE_NAME[t.styleIn]} → ${STYLE_NAME[t.styleOut]}` : t.kind === 'flip' ? _t('Τούμπα') : _t('Ανοιχτή');
     if (nT <= 16) {
-      body += `<div class="box"><table class="tbl${nT > 8 ? ' sm' : ''}"><thead><tr><th>Τοίχος</th>${kindCol ? '<th>Είδος</th>' : ''}<th>−5 →<br>τοίχος</th><th>Στροφή</th><th>Υποβρύχια</th><th>Δελφ.</th><th>Έξοδος</th><th>Τοίχος<br>→ +15</th><th>−5/+15</th><th>Δ ${esc(I.pbShort)}</th><th>Δ Αναφ.</th></tr></thead><tbody>
+      body += _l`<div class="box"><table class="tbl${nT > 8 ? ' sm' : ''}"><thead><tr><th>Τοίχος</th>${kindCol ? _t('<th>Είδος</th>') : ''}<th>−5 →<br>τοίχος</th><th>Στροφή</th><th>Υποβρύχια</th><th>Δελφ.</th><th>Έξοδος</th><th>Τοίχος<br>→ +15</th><th>−5/+15</th><th>Δ ${esc(I.pbShort)}</th><th>Δ Αναφ.</th></tr></thead><tbody>
         ${tA.map((t, i) => `<tr><td class="l"><b>${t.wall}</b></td>${kindCol ? `<td class="l sm">${esc(kindName(t))}</td>` : ''}<td>${F(t.in5)}</td><td>${F(t.turnTime)}</td><td>${F(t.uw)}</td><td>${F(t.kicks, 0)}</td><td>${F(t.bd, 1)}${t.bo15Slow ? ' ⚠' : ''}</td><td>${F(t.out15)}</td><td><b>${F(t.inOut)}</b></td><td>${chip(t.inOut - (tB[i] ? tB[i].inOut : NaN), 'lower') || '–'}</td><td>${chip(t.inOut - (tC[i] ? tC[i].inOut : NaN), 'lower') || '–'}</td></tr>`).join('')}
         <tr class="tot"><td class="l">Μ.ο.</td>${kindCol ? '<td></td>' : ''}<td>${F(avg(tA, 'in5'))}</td><td>${F(avg(tA, 'turnTime'))}</td><td>${F(avg(tA, 'uw'))}</td><td>${F(avg(tA, 'kicks'), 1)}</td><td>${F(avg(tA, 'bd'), 1)}</td><td>${F(avg(tA, 'out15'))}</td><td><b>${F(avg(tA, 'inOut'))}</b></td><td>${chip(avg(tA, 'inOut') - avg(tB, 'inOut'), 'lower') || '–'}</td><td>${chip(avg(tA, 'inOut') - avg(tC, 'inOut'), 'lower') || '–'}</td></tr>
         </tbody></table></div>`;
@@ -1865,22 +1908,22 @@ var SwimV2 = (function () {
         rows.push({ s, e: s + step, n: la.length, inOut: avg(la, 'inOut'), in5: avg(la, 'in5'), out15: avg(la, 'out15'), bd: avg(la, 'bd'), kicks: avg(la, 'kicks'), turn: avg(la, 'turnTime'),
           dPb: avg(la, 'inOut') - avg(pick(b), 'inOut'), dRef: avg(la, 'inOut') - avg(pick(c), 'inOut') });
       }
-      body += `<div class="box"><table class="tbl"><thead><tr><th>Μέρος</th><th>Στροφές</th><th>−5 → τοίχος</th><th>Στροφή</th><th>Δελφ.</th><th>Έξοδος</th><th>Τοίχος → +15</th><th>−5/+15</th><th>Δ ${esc(I.pbShort)}</th><th>Δ Αναφ.</th></tr></thead><tbody>
+      body += _l`<div class="box"><table class="tbl"><thead><tr><th>Μέρος</th><th>Στροφές</th><th>−5 → τοίχος</th><th>Στροφή</th><th>Δελφ.</th><th>Έξοδος</th><th>Τοίχος → +15</th><th>−5/+15</th><th>Δ ${esc(I.pbShort)}</th><th>Δ Αναφ.</th></tr></thead><tbody>
         ${rows.map(r => `<tr><td class="l">${r.s}–${r.e}</td><td>${r.n}</td><td>${F(r.in5)}</td><td>${F(r.turn)}</td><td>${F(r.kicks, 1)}</td><td>${F(r.bd, 1)}</td><td>${F(r.out15)}</td><td><b>${F(r.inOut)}</b></td><td>${chip(r.dPb, 'lower')}</td><td>${chip(r.dRef, 'lower')}</td></tr>`).join('')}
         <tr class="tot"><td class="l">Όλες</td><td>${nT}</td><td>${F(avg(tA, 'in5'))}</td><td>${F(avg(tA, 'turnTime'))}</td><td>${F(avg(tA, 'kicks'), 1)}</td><td>${F(avg(tA, 'bd'), 1)}</td><td>${F(avg(tA, 'out15'))}</td><td><b>${F(avg(tA, 'inOut'))}</b></td><td>${chip(avg(tA, 'inOut') - avg(tB, 'inOut'), 'lower')}</td><td>${chip(avg(tA, 'inOut') - avg(tC, 'inOut'), 'lower')}</td></tr>
         </tbody></table></div>`;
     }
     // (2.27.1) The turns whose breakout → +15 was slower than the swimming after it (⚠, Kinovea 2.41.1).
     const slowWalls = tA.filter(t => t.bo15Slow).map(t => t.wall);
-    if (slowWalls.length) body += slowNote((slowWalls.length === 1 ? 'Έξοδος → +15 στη στροφή ' : 'Έξοδος → +15 στις στροφές ') + slowWalls.join(', '));
+    if (slowWalls.length) body += slowNote((slowWalls.length === 1 ? _t('Έξοδος → +15 στη στροφή ') : _t('Έξοδος → +15 στις στροφές ')) + slowWalls.join(', '));
     const cats = tA.map(t => String(t.wall));
     const every = nT > 32 ? 4 : nT > 16 ? 2 : 1;
     const ser = f => three(x, I, t => t[f], r => realTurns(r));
     const h = nT > 8 ? 175 : 190;
-    const inOutChart = ch.lineChart({ w: W - 26, h, cats, every, fmt: v => v.toFixed(2), yTitle: '−5/+15 (s)', series: ser('inOut'), xTitle: 'τοίχος (' + I.uu.trim() + ')' });
-    const bdChart = ch.lineChart({ w: W - 26, h, cats, every, fmt: v => v.toFixed(1), yTitle: 'Απόσταση εξόδου (' + I.uu.trim() + ')', series: ser('bd'), xTitle: 'τοίχος (' + I.uu.trim() + ')' });
+    const inOutChart = ch.lineChart({ w: W - 26, h, cats, every, fmt: v => v.toFixed(2), yTitle: '−5/+15 (s)', series: ser('inOut'), xTitle: _t('τοίχος (') + I.uu.trim() + ')' });
+    const bdChart = ch.lineChart({ w: W - 26, h, cats, every, fmt: v => v.toFixed(1), yTitle: _t('Απόσταση εξόδου (') + I.uu.trim() + ')', series: ser('bd'), xTitle: _t('τοίχος (') + I.uu.trim() + ')' });
     if (inOutChart || bdChart) {
-      body += section('Οι στροφές μέσα στον αγώνα', 'Πώς αλλάζουν από στροφή σε στροφή: ο χρόνος −5/+15' + (bdChart ? ' και η απόσταση εξόδου.' : '.'));
+      body += section(_t('Οι στροφές μέσα στον αγώνα'), _t('Πώς αλλάζουν από στροφή σε στροφή: ο χρόνος −5/+15') + (bdChart ? _t(' και η απόσταση εξόδου.') : '.'));
       if (inOutChart) body += `<div class="box">${inOutChart}</div>`;
       if (bdChart) body += `<div class="box">${bdChart}</div>`;
     }
@@ -1889,11 +1932,11 @@ var SwimV2 = (function () {
       const m = {};
       ['in5', 'out15', 'bd', 'turnTime', 'uw', 'vUw', 'vBo15', 'inOut'].forEach(k => { m[k] = avg(tA, k); });
       m.kicks = F(avg(tA, 'kicks'), 1);
-      const others = [[I.pbShort, avg(tB, 'inOut')], ['αναφορά', avg(tC, 'inOut')]].filter(p0 => ok(p0[1])).map(p0 => `${p0[0]} ${F(p0[1])}`).join(', ');
-      body += section('Η μέση στροφή του αγώνα', `Οι μέσοι όροι των ${nT} στροφών: −5/+15 σε ${F(m.inOut)} s${others ? ' (' + others + ')' : ''}.`);
-      body += `<div class="box">${ch.turnStrip({ w: W - 26, t: m, fmt: v => F(v) }).replace(/ μ\.</g, I.yd ? ' yd<' : ' μ.<')}</div>`;
+      const others = [[I.pbShort, avg(tB, 'inOut')], [_t('αναφορά'), avg(tC, 'inOut')]].filter(p0 => ok(p0[1])).map(p0 => `${p0[0]} ${F(p0[1])}`).join(', ');
+      body += section(_t('Η μέση στροφή του αγώνα'), _l`Οι μέσοι όροι των ${nT} στροφών: −5/+15 σε ${F(m.inOut)} s${others ? ' (' + others + ')' : ''}.`);
+      body += `<div class="box">${ch.turnStrip({ w: W - 26, t: m, fmt: v => F(v) }).replace(/ μ\.</g, I.yd ? ' yd<' : _t(' μ.<'))}</div>`;
     }
-    return page(I, 'Στροφές', body, n, N);
+    return page(I, _t('Στροφές'), body, n, N);
   }
 
   // ---- IM: by style
@@ -1907,23 +1950,23 @@ var SwimV2 = (function () {
       const bl = r => r.blocks.filter(bk => bk.from >= s && bk.to <= e);
       return { st, s, e, a: t(a), pb: t(b), ref: t(c), v: w(a, 'v'), sr: w(a, 'sr'), sl: w(a, 'sl'), vPb: w(b, 'v'), vRef: w(c, 'v'), dak: avg(bl(a), 'dak'), dakRef: avg(bl(c), 'dak') };
     });
-    const withWho = [I.has.pb ? 'το ' + I.pbShort : '', I.has.ref ? 'την αναφορά' : ''].filter(t0 => t0).join(' και ');
-    let body = section('Ανά στυλ', `Ο χρόνος κάθε ${q}${I.u} της μικτής` + (withWho ? ` και η διαφορά του από ${withWho}.` : '.'));
-    body += `<div class="tiles">${legs.map(l => tile(STYLE_NAME[l.st], T(l.a), ' s', l.a - l.pb, l.a - l.ref, 'lower', 2, `ΔΑΚ ${F(l.dak)}` + (ok(l.dakRef) ? ` (αναφ. ${F(l.dakRef)})` : ''), I)).join('')}</div>`;
+    const withWho = [I.has.pb ? _t('το ') + I.pbShort : '', I.has.ref ? _t('την αναφορά') : ''].filter(t0 => t0).join(_t(' και '));
+    let body = section(_t('Ανά στυλ'), _l`Ο χρόνος κάθε ${q}${I.u} της μικτής` + (withWho ? _l` και η διαφορά του από ${withWho}.` : '.'));
+    body += `<div class="tiles">${legs.map(l => tile(STYLE_NAME[l.st], T(l.a), ' s', l.a - l.pb, l.a - l.ref, 'lower', 2, _l`ΔΑΚ ${F(l.dak)}` + (ok(l.dakRef) ? _l` (αναφ. ${F(l.dakRef)})` : ''), I)).join('')}</div>`;
     const share = r => IM_ORDER.map((st, i) => ({ name: STYLE_NAME[st], value: tOf(r, (i + 1) * q) - tOf(r, i * q), color: ['#123B8A', '#2E6BD6', '#5A8EDC', '#A9C4EE'][i], ink: i === 3 ? '#123B8A' : undefined }));
     const whole = r => share(r).every(p0 => ok(p0.value) && p0.value > 0) && ok(r.final);
-    const shareChart = ch.stacked({ w: W - 26, fmtT: v => T(v) + ' s', rows: [[a, 'Αυτός ο αγώνας'], [b, I.pbName], [c, I.refName]].filter(p0 => whole(p0[0])).map(p0 => ({ label: p0[1], parts: share(p0[0]), total: p0[0].final })) });
-    if (shareChart && whole(a)) body += section('Πώς μοιράζεται ο χρόνος στα στυλ', '') + `<div class="box">${shareChart}</div>`;
+    const shareChart = ch.stacked({ w: W - 26, fmtT: v => T(v) + ' s', rows: [[a, _t('Αυτός ο αγώνας')], [b, I.pbName], [c, I.refName]].filter(p0 => whole(p0[0])).map(p0 => ({ label: p0[1], parts: share(p0[0]), total: p0[0].final })) });
+    if (shareChart && whole(a)) body += section(_t('Πώς μοιράζεται ο χρόνος στα στυλ'), '') + `<div class="box">${shareChart}</div>`;
     const vsKey = I.has.ref ? 'ref' : I.has.pb ? 'pb' : null;
     if (vsKey) {
-      body += section('Διαφορά από ' + (vsKey === 'ref' ? 'την αναφορά' : 'το ' + I.pbShort) + ' ανά στυλ', '');
+      body += section(_t('Διαφορά από ') + (vsKey === 'ref' ? _t('την αναφορά') : _t('το ') + I.pbShort) + _t(' ανά στυλ'), '');
       body += `<div class="box tight">${ch.hDiverging({ w: W - 26, items: legs.map(l => ({ label: `${STYLE_NAME[l.st]} (${l.s}–${l.e})`, value: l.a - l[vsKey], note: vsKey === 'ref' && I.has.pb ? `${I.pbShort} ${S(l.a - l.pb)}` : '' })), labelW: 190, noteW: vsKey === 'ref' && I.has.pb ? 100 : 0, rowH: 27 })}</div>`;
     }
-    body += section('Κολύμβηση ανά στυλ', 'Στην καθαρή κολύμβηση κάθε στυλ.');
-    body += `<div class="box"><table class="tbl"><thead><tr><th>Στυλ</th><th>Χρόνος</th><th>Ταχύτητα m/s</th><th>Δ ταχ. ${esc(I.pbShort)}</th><th>Δ ταχ. Αναφ.</th><th>Συχνότητα</th><th>Tempo</th><th>Μήκος κύκλου</th><th>ΔΑΚ</th></tr></thead><tbody>
+    body += section(_t('Κολύμβηση ανά στυλ'), _t('Στην καθαρή κολύμβηση κάθε στυλ.'));
+    body += _l`<div class="box"><table class="tbl"><thead><tr><th>Στυλ</th><th>Χρόνος</th><th>Ταχύτητα m/s</th><th>Δ ταχ. ${esc(I.pbShort)}</th><th>Δ ταχ. Αναφ.</th><th>Συχνότητα</th><th>Tempo</th><th>Μήκος κύκλου</th><th>ΔΑΚ</th></tr></thead><tbody>
       ${legs.map(l => `<tr><td class="l"><b>${esc(STYLE_NAME[l.st])}</b></td><td>${T(l.a)}</td><td><b>${F(l.v)}</b></td><td>${chip(l.v - l.vPb, 'higher') || '–'}</td><td>${chip(l.v - l.vRef, 'higher') || '–'}</td><td>${F(l.sr, 1)}</td><td>${F(60 / l.sr)}</td><td>${F(l.sl)}</td><td class="dk"><b>${F(l.dak)}</b></td></tr>`).join('')}
     </tbody></table></div>`;
-    return page(I, 'Μικτή: ανά στυλ', body, n, N);
+    return page(I, _t('Μικτή: ανά στυλ'), body, n, N);
   }
 
   // ---- relays: legs and takeovers
@@ -1932,35 +1975,35 @@ var SwimV2 = (function () {
     const legOf = (r, i) => r.legs && r.legs[i] ? r.legs[i] : null;
     const split = (r, i) => legOf(r, i) ? legOf(r, i).split : NaN;
     const cols = [I.has.pb ? 'pb' : '', I.has.ref ? 'ref' : ''].filter(k => k);
-    const name = k => k === 'pb' ? I.pbShort : 'Αναφ.';
-    let body = section('Τα σκέλη', 'Ο χρόνος κάθε σκέλους (από την επαφή του προηγούμενου), ο ΔΑΚ και η κολύμβησή του' +
-      (cols.length ? ', δίπλα ' + cols.map(k => k === 'pb' ? 'στο ρεκόρ της ομάδας' : 'στην αναφορά').join(' και ') : '') + '.');
-    body += `<div class="box"><table class="tbl sm"><thead><tr><th>Σκέλος</th><th>Στυλ</th><th>Χρόνος</th><th>Σωρευτικός</th>${cols.map(k => `<th>${esc(name(k))}</th><th>Δ ${esc(name(k))}</th>`).join('')}<th>ΔΑΚ</th><th>Συχνότητα</th><th>Μήκος<br>κύκλου</th></tr></thead><tbody>
+    const name = k => k === 'pb' ? I.pbShort : _t('Αναφ.');
+    let body = section(_t('Τα σκέλη'), _t('Ο χρόνος κάθε σκέλους (από την επαφή του προηγούμενου), ο ΔΑΚ και η κολύμβησή του') +
+      (cols.length ? _t(', δίπλα ') + cols.map(k => k === 'pb' ? _t('στο ρεκόρ της ομάδας') : _t('στην αναφορά')).join(_t(' και ')) : '') + '.');
+    body += _l`<div class="box"><table class="tbl sm"><thead><tr><th>Σκέλος</th><th>Στυλ</th><th>Χρόνος</th><th>Σωρευτικός</th>${cols.map(k => _l`<th>${esc(name(k))}</th><th>Δ ${esc(name(k))}</th>`).join('')}<th>ΔΑΚ</th><th>Συχνότητα</th><th>Μήκος<br>κύκλου</th></tr></thead><tbody>
       ${a.legs.map((l, i) => `<tr><td class="l"><b>${i + 1}</b> · ${l.from}–${l.to}${I.swimmers[i] ? ' · ' + esc(I.swimmers[i]) : ''}</td><td class="l">${esc(STYLE_NAME[l.style])}</td><td><b>${T(l.split)}</b></td><td>${T(l.cum)}</td>${cols.map(k => `<td>${T(split(x[k], i))}</td><td>${chip(l.split - split(x[k], i), 'lower') || '–'}</td>`).join('')}<td class="dk"><b>${F(l.dak)}</b></td><td>${F(l.sr, 1)}</td><td>${F(l.sl)}</td></tr>`).join('')}
       <tr class="tot"><td class="l">Ομάδα</td><td></td><td><b>${T(a.final)}</b></td><td></td>${cols.map(k => `<td>${T(x[k].final)}</td><td>${chip(a.final - x[k].final, 'lower') || '–'}</td>`).join('')}<td class="dk"><b>${F(a.avg.dak)}</b></td><td>${F(a.avg.sr, 1)}</td><td>${F(a.avg.sl)}</td></tr>
     </tbody></table></div>`;
     if (cols.length) {
       const k0 = cols[0];
-      const chart = ch.vDiverging({ w: W - 26, h: 140, cats: a.legs.map((l, i) => `Σκέλος ${i + 1}`), values: a.legs.map((l, i) => l.split - split(x[k0], i)), labels: true, yTitle: 's' });
+      const chart = ch.vDiverging({ w: W - 26, h: 140, cats: a.legs.map((l, i) => _l`Σκέλος ${i + 1}`), values: a.legs.map((l, i) => l.split - split(x[k0], i)), labels: true, yTitle: 's' });
       if (chart) {
-        body += section('Κάθε σκέλος σε σχέση με ' + (k0 === 'pb' ? 'το ρεκόρ της ομάδας' : 'την αναφορά'), 'Κάτω από το μηδέν πιο γρήγορα (μπλε), πάνω πιο αργά (πορτοκαλί).');
+        body += section(_t('Κάθε σκέλος σε σχέση με ') + (k0 === 'pb' ? _t('το ρεκόρ της ομάδας') : _t('την αναφορά')), _t('Κάτω από το μηδέν πιο γρήγορα (μπλε), πάνω πιο αργά (πορτοκαλί).'));
         body += `<div class="box">${chart}</div>`;
       }
     }
     // (2.28.0) The exchanges have their own page when they are measured (pageExchanges).
-    if (!withExchanges) return page(I, 'Τα σκέλη', body, n, N);
-    body += section('Οι αλλαγές', 'Επαφή του κολυμβητή που φτάνει → τα πόδια του επόμενου φεύγουν από τον βατήρα (επιτρέπεται ως −0.03 s). Ζώνη-στόχος 0.10–0.20 s.');
+    if (!withExchanges) return page(I, _t('Τα σκέλη'), body, n, N);
+    body += section(_t('Οι αλλαγές'), _t('Επαφή του κολυμβητή που φτάνει → τα πόδια του επόμενου φεύγουν από τον βατήρα (επιτρέπεται ως −0.03 s). Ζώνη-στόχος 0.10–0.20 s.'));
     const exOf = (r, i) => legOf(r, i) ? legOf(r, i).ex : NaN;
-    body += `<div class="box"><table class="tbl"><thead><tr><th>Αλλαγή</th><th>Επαφή → πόδια<br>φεύγουν</th><th>${esc(I.pbShort)}</th><th>Αναφορά</th><th>15 από<br>την επαφή</th><th>Έξοδος</th><th>Δελφ.</th><th>Πάνω από 0.20 s</th></tr></thead><tbody>
+    body += _l`<div class="box"><table class="tbl"><thead><tr><th>Αλλαγή</th><th>Επαφή → πόδια<br>φεύγουν</th><th>${esc(I.pbShort)}</th><th>Αναφορά</th><th>15 από<br>την επαφή</th><th>Έξοδος</th><th>Δελφ.</th><th>Πάνω από 0.20 s</th></tr></thead><tbody>
       ${a.legs.slice(1).map((l, j) => { const t = a.turns.find(z => z.kind === 'exchange' && z.wall === l.from) || {};
-        const zone = !ok(l.ex) ? '–' : l.ex > 0.2 ? `<span class="chip l">${F(l.ex - 0.2)} s</span>` : '<span class="chip g">στη ζώνη</span>';
+        const zone = !ok(l.ex) ? '–' : l.ex > 0.2 ? `<span class="chip l">${F(l.ex - 0.2)} s</span>` : _t('<span class="chip g">στη ζώνη</span>');
         return `<tr><td class="l">${j + 1} → ${j + 2} (${l.from}${I.u})</td><td><b>${F(l.ex)}</b> s</td><td>${F(exOf(b, j + 1))}</td><td>${F(exOf(c, j + 1))}</td><td>${F(l.out15)}</td><td>${F(t.bd, 1)}</td><td>${F(t.kicks, 0)}</td><td>${zone}</td></tr>`; }).join('')}
-      <tr class="tot"><td class="l">Σύνολο πάνω από 0.20</td><td colspan="7" class="l"><b>${F(a.legs.slice(1).reduce((s0, l) => s0 + (ok(l.ex) ? Math.max(0, l.ex - 0.2) : 0), 0))} s</b>${ok(a.start.block) ? ` · 1ο σκέλος: αντίδραση ${F(a.start.block)} s` : ''}</td></tr>
+      <tr class="tot"><td class="l">Σύνολο πάνω από 0.20</td><td colspan="7" class="l"><b>${F(a.legs.slice(1).reduce((s0, l) => s0 + (ok(l.ex) ? Math.max(0, l.ex - 0.2) : 0), 0))} s</b>${ok(a.start.block) ? _l` · 1ο σκέλος: αντίδραση ${F(a.start.block)} s` : ''}</td></tr>
     </tbody></table></div>`;
     const exChart = ch.barChart({ w: W - 26, h: 132, cats: a.legs.slice(1).map((l, j) => `${j + 1} → ${j + 2}`), values: a.legs.slice(1).map(l => l.ex), fmt: v => F(v) + ' s', yTitle: 's',
       colors: a.legs.slice(1).map(l => l.ex > 0.2 ? C.lossMark : C.gainMark) });
     if (exChart) body += `<div class="box">${exChart}</div>`;
-    return page(I, 'Σκέλη και αλλαγές', body, n, N);
+    return page(I, _t('Σκέλη και αλλαγές'), body, n, N);
   }
 
   // ---- (2.28.0) relays: the exchanges with their snapshots, the starts against the individual bests
@@ -1972,10 +2015,10 @@ var SwimV2 = (function () {
   /** What the time of an exchange says (as on the HUD): in the target, how much above or below it, not valid. */
   function exVerdict(t) {
     const z = exZone(t);
-    if (z === 0) return 'άκυρη: πριν από το −0.03';
-    if (z === 1) return `${F(0.10 - t)} s κάτω από τη ζώνη · ρίσκο`;
-    if (z === 2) return 'στη ζώνη 0.10–0.20';
-    return `${F(t - 0.20)} s πάνω από τη ζώνη${z === 4 ? ' · αργή' : ''}`;
+    if (z === 0) return _t('άκυρη: πριν από το −0.03');
+    if (z === 1) return _l`${F(0.10 - t)} s κάτω από τη ζώνη · ρίσκο`;
+    if (z === 2) return _t('στη ζώνη 0.10–0.20');
+    return _l`${F(t - 0.20)} s πάνω από τη ζώνη${z === 4 ? _t(' · αργή') : ''}`;
   }
   const legDot = i => `<i class="rl-dot" style="background:${LEG_COLORS[i % 4]}"></i>`;
   const family = name => String(name || '').trim().split(/\s+/)[0] || '';
@@ -1989,14 +2032,14 @@ var SwimV2 = (function () {
     const turn = a.turns.find(z => z.kind === 'exchange' && z.wall === l.from) || {};
     const officialEx = rl ? rl.legs[i].officialEx : NaN;
     const pbEx = b.legs && b.legs[i] ? b.legs[i].ex : NaN;
-    const names = name(i - 1) || name(i) ? `${legDot(i - 1)}${esc(family(name(i - 1)) || 'Σκέλος ' + i)} → ${legDot(i)}${esc(family(name(i)) || 'Σκέλος ' + (i + 1))}` : '';
-    const extra = [ok(officialEx) ? 'επίσημη ' + F(officialEx) : '', ok(pbEx) ? `${esc(I.pbShort).toLowerCase()} ${F(pbEx)}` : ''].filter(s0 => s0).join(' · ');
+    const names = name(i - 1) || name(i) ? `${legDot(i - 1)}${esc(family(name(i - 1)) || _t('Σκέλος ') + i)} → ${legDot(i)}${esc(family(name(i)) || _t('Σκέλος ') + (i + 1))}` : '';
+    const extra = [ok(officialEx) ? _t('επίσημη ') + F(officialEx) : '', ok(pbEx) ? `${esc(I.pbShort).toLowerCase()} ${F(pbEx)}` : ''].filter(s0 => s0).join(' · ');
     // The start of the next leg from the touch (its signal): the entry of the head (its flight, its distance), the breakout, the kicks, the 15.
     const boT = ok(turn.turnTime) && ok(turn.uw) ? turn.turnTime + turn.uw : NaN;
-    const entry = ok(turn.entT) ? `είσοδος ${F(turn.entT)} s${ok(turn.flight) ? ` (πτήση ${F(turn.flight)})` : ''}${ok(e.entryDist) ? ` · ${F(e.entryDist, 1)}${I.u}` : ''}`
-      : ok(e.entryDist) ? `είσοδος ${F(e.entryDist, 1)}${I.u}` : '';
-    const breakout = ok(boT) || ok(turn.bd) ? `έξοδος ${[ok(boT) ? F(boT) + ' s' : '', ok(turn.bd) ? F(turn.bd, 1) + I.u : ''].filter(s0 => s0).join(' · ')}` : '';
-    const out = [entry, breakout, ok(turn.kicks) ? `${F(turn.kicks, 0)} δελφ.` : '', ok(l.out15) ? `15${I.u} από την επαφή ${F(l.out15)} s` : ''].filter(s0 => s0).join(' · ');
+    const entry = ok(turn.entT) ? _l`είσοδος ${F(turn.entT)} s${ok(turn.flight) ? _l` (πτήση ${F(turn.flight)})` : ''}${ok(e.entryDist) ? ` · ${F(e.entryDist, 1)}${I.u}` : ''}`
+      : ok(e.entryDist) ? _l`είσοδος ${F(e.entryDist, 1)}${I.u}` : '';
+    const breakout = ok(boT) || ok(turn.bd) ? _l`έξοδος ${[ok(boT) ? F(boT) + ' s' : '', ok(turn.bd) ? F(turn.bd, 1) + I.u : ''].filter(s0 => s0).join(' · ')}` : '';
+    const out = [entry, breakout, ok(turn.kicks) ? _l`${F(turn.kicks, 0)} δελφ.` : '', ok(l.out15) ? _l`15${I.u} από την επαφή ${F(l.out15)} s` : ''].filter(s0 => s0).join(' · ');
     return { i, l, t, e, turn, names, extra, out, touch: a.legs[i - 1].cum };
   }
 
@@ -2005,23 +2048,23 @@ var SwimV2 = (function () {
     const name = i => I.swimmers[i] || (rl && rl.legs[i].name) || '';
     const officialEx = i => rl ? rl.legs[i].officialEx : NaN;
     const exOf = i => ok(a.legs[i].ex) ? a.legs[i].ex : (rl && i > 0 ? rl.exchanges[i - 1].ex : NaN);
-    let body = section('Οι κολυμβητές', 'Η σειρά της ομάδας και ο χρόνος κάθε σκέλους (από την επαφή του προηγούμενου).');
+    let body = section(_t('Οι κολυμβητές'), _t('Η σειρά της ομάδας και ο χρόνος κάθε σκέλους (από την επαφή του προηγούμενου).'));
     const over = a.legs.slice(1).reduce((s0, l, j) => s0 + (ok(exOf(j + 1)) ? Math.max(0, exOf(j + 1) - 0.2) : 0), 0);
     // (Without the page of the legs: their ΔΑΚ and their swimming here.)
-    const more = withLegs ? '<th>ΔΑΚ</th><th>Συχνότητα</th><th>Μήκος<br>κύκλου</th>' : '';
+    const more = withLegs ? _t('<th>ΔΑΚ</th><th>Συχνότητα</th><th>Μήκος<br>κύκλου</th>') : '';
     const moreOf = l => withLegs ? `<td class="dk"><b>${F(l.dak)}</b></td><td>${F(l.sr, 1)}</td><td>${F(l.sl)}</td>` : '';
-    body += `<div class="box"><table class="tbl sm"><thead><tr><th>Σκέλος</th><th style="text-align:left">Κολυμβητής</th>${I.relay && x.ev.style === 'im' ? '<th style="text-align:left">Στυλ</th>' : ''}<th>Χρόνος</th><th>Σωρευτικός</th>${more}<th>Αλλαγή<br>(βίντεο)</th><th>Αλλαγή<br>(επίσημη)</th></tr></thead><tbody>
+    body += _l`<div class="box"><table class="tbl sm"><thead><tr><th>Σκέλος</th><th style="text-align:left">Κολυμβητής</th>${I.relay && x.ev.style === 'im' ? _t('<th style="text-align:left">Στυλ</th>') : ''}<th>Χρόνος</th><th>Σωρευτικός</th>${more}<th>Αλλαγή<br>(βίντεο)</th><th>Αλλαγή<br>(επίσημη)</th></tr></thead><tbody>
       ${a.legs.map((l, i) => `<tr><td class="l"><b>${i + 1}</b> · ${l.from}–${l.to}</td><td class="l">${legDot(i)}${esc(name(i)) || '–'}</td>${I.relay && x.ev.style === 'im' ? `<td class="l">${esc(STYLE_NAME[l.style])}</td>` : ''}<td><b>${T(l.split)}</b></td><td>${T(l.cum)}</td>${moreOf(l)}
-        <td>${i === 0 ? (ok(a.start.block) ? 'αντ. ' + F(a.start.block) : '–') : `<b>${F(exOf(i))}</b>`}</td><td>${F(officialEx(i))}</td></tr>`).join('')}
+        <td>${i === 0 ? (ok(a.start.block) ? _t('αντ. ') + F(a.start.block) : '–') : `<b>${F(exOf(i))}</b>`}</td><td>${F(officialEx(i))}</td></tr>`).join('')}
       <tr class="tot"><td class="l">Ομάδα</td><td></td>${I.relay && x.ev.style === 'im' ? '<td></td>' : ''}<td><b>${T(a.final)}</b></td><td></td>${withLegs ? `<td class="dk"><b>${F(a.avg.dak)}</b></td><td>${F(a.avg.sr, 1)}</td><td>${F(a.avg.sl)}</td>` : ''}<td colspan="2" class="l">πάνω από 0.20: <b>${F(over)} s</b></td></tr>
     </tbody></table></div>`;
     // (2.32.0) The three exchanges side by side with their numbers; the frames of their two moments on their own pages after this one.
     const snaps = rl && rl.exchanges.some(e => e.touchSnap || e.offSnap);
-    body += section('Οι αλλαγές', 'Επαφή του κολυμβητή που φτάνει → τα πόδια του επόμενου φεύγουν από τον βατήρα (επιτρέπεται ως −0.03 s). Ζώνη-στόχος 0.10–0.20 s.' +
-      (snaps ? ' Τα καρέ του βίντεο κάθε αλλαγής στη σελίδα της, μετά από αυτή.' : ''));
+    body += section(_t('Οι αλλαγές'), _t('Επαφή του κολυμβητή που φτάνει → τα πόδια του επόμενου φεύγουν από τον βατήρα (επιτρέπεται ως −0.03 s). Ζώνη-στόχος 0.10–0.20 s.') +
+      (snaps ? _t(' Τα καρέ του βίντεο κάθε αλλαγής στη σελίδα της, μετά από αυτή.') : ''));
     body += `<div class="xc3">${a.legs.slice(1).map((l, j) => {
       const xc = exchangeOf(x, I, j + 1), t = xc.t;
-      return `<div class="xs"><div class="xc-t">Αλλαγή ${j + 1} → ${j + 2} <small>· ${l.from}${I.u}</small></div>
+      return _l`<div class="xs"><div class="xc-t">Αλλαγή ${j + 1} → ${j + 2} <small>· ${l.from}${I.u}</small></div>
         ${xc.names ? `<div class="xc-n">${xc.names}</div>` : ''}
         <div class="xc-v">${ok(t) ? F(t) : '–'}<small> s</small></div>
         ${ok(t) ? `<span class="zone z${exZone(t)}">${exVerdict(t)}</span>` : ''}
@@ -2031,7 +2074,7 @@ var SwimV2 = (function () {
     const chart = ch.barChart({ w: W - 26, h: 120, cats: a.legs.slice(1).map((l, j) => `${j + 1} → ${j + 2}`), values: exs.map(v => ok(v) ? Math.max(0, v) : NaN),
       fmt: v => F(v) + ' s', yTitle: 's', colors: exs.map(v => ok(v) ? EX_ZONE_COLORS[exZone(v)] : C.pb) });
     if (chart) body += `<div class="box">${chart}</div>`;
-    return page(I, 'Οι αλλαγές της σκυτάλης', body, n, N);
+    return page(I, _t('Οι αλλαγές της σκυτάλης'), body, n, N);
   }
 
   /** (2.32.0) The scale of the time of an exchange (as the graphic of the video): its zones from −0.08 to 0.50 s and where it is. */
@@ -2055,15 +2098,15 @@ var SwimV2 = (function () {
    */
   function pageExchange(x, I, i, n, N) {
     const xc = exchangeOf(x, I, i), l = xc.l, t = xc.t;
-    let body = `<div class="sec"><div class="sec-t">Αλλαγή ${i} → ${i + 1} <span class="sec-u">· ${l.from}${I.u}</span></div><div class="sec-s">Επαφή → πόδια φεύγουν (επιτρέπεται ως −0.03 s) · ζώνη-στόχος 0.10–0.20 s · τα δύο καρέ του βίντεο σε όλο το πλάτος.</div></div>`;
+    let body = _l`<div class="sec"><div class="sec-t">Αλλαγή ${i} → ${i + 1} <span class="sec-u">· ${l.from}${I.u}</span></div><div class="sec-s">Επαφή → πόδια φεύγουν (επιτρέπεται ως −0.03 s) · ζώνη-στόχος 0.10–0.20 s · τα δύο καρέ του βίντεο σε όλο το πλάτος.</div></div>`;
     body += `<div class="xp"><div>${xc.names ? `<div class="xc-n">${xc.names}</div>` : ''}<div class="xc-v">${ok(t) ? F(t) : '–'}<small> s</small></div>
         ${ok(t) ? `<span class="zone z${exZone(t)}">${exVerdict(t)}</span>` : ''}</div>
       <div class="xp-r">${exScale(t)}${xc.extra ? `<div class="xc-x">${xc.extra}</div>` : ''}${xc.out ? `<div class="xc-x">${xc.out}</div>` : ''}</div></div>`;
-    const big = (id, color, caption, note) => `<div class="xp-ph">${id ? `<div class="im"><img src="{{SNAP:${esc(id)}}}" alt=""></div>` : '<div class="im none">χωρίς στιγμιότυπο</div>'}
+    const big = (id, color, caption, note) => `<div class="xp-ph">${id ? `<div class="im"><img src="{{SNAP:${esc(id)}}}" alt=""></div>` : _t('<div class="im none">χωρίς στιγμιότυπο</div>')}
       <div class="xc-cap"><i style="background:${color}"></i>${caption}${note ? ` <span>${note}</span>` : ''}</div></div>`;
-    body += big(xc.e.touchSnap, '#00C8FF', `Επαφή · ${T(xc.touch)}`, `(πέρασμα ${l.from}${I.u} · το σήμα του σκέλους ${i + 1})`);
-    body += big(xc.e.offSnap, '#E57B22', `Πόδια φεύγουν · ${ok(t) ? S(t) + ' s' : '–'}`, ok(t) ? (t < 0 ? 'πριν από την επαφή' : 'μετά την επαφή') : '');
-    return page(I, `Αλλαγή ${i} → ${i + 1}`, body, n, N);
+    body += big(xc.e.touchSnap, '#00C8FF', _l`Επαφή · ${T(xc.touch)}`, _l`(πέρασμα ${l.from}${I.u} · το σήμα του σκέλους ${i + 1})`);
+    body += big(xc.e.offSnap, '#E57B22', _l`Πόδια φεύγουν · ${ok(t) ? S(t) + ' s' : '–'}`, ok(t) ? (t < 0 ? _t('πριν από την επαφή') : _t('μετά την επαφή')) : '');
+    return page(I, _l`Αλλαγή ${i} → ${i + 1}`, body, n, N);
   }
 
   /**
@@ -2099,38 +2142,38 @@ var SwimV2 = (function () {
     const most = Math.max.apply(null, [].concat.apply([], starts.map(s => [s.r.to15, s.p ? s.p.to15 : NaN])).filter(ok).concat([1]));
     const PX = 300 / most;
     const event = st => `${legLen} ${(STYLE_NAME[st] || '').toLowerCase()}`;
-    let body = section('Η εκκίνηση στη σκυτάλη και στο ατομικό ρεκόρ', `Κάθε κολυμβητής με το ατομικό του ρεκόρ στο ίδιο αγώνισμα (${event(a.legs[0].style)}${I.relay && x.ev.style === 'im' ? ', το στυλ του σκέλους του' : ''}), ` +
-      `από τις αναλύσεις του και όχι μεταγενέστερο. Στα σκέλη 2–4 η εκκίνηση μετρά από την επαφή του προηγούμενου, στο ατομικό από το σήμα. Η βουτιά: από τα πόδια που φεύγουν από τον βατήρα ως τα 15${I.u}`);
-    body += `<div class="rs-key"><i style="background:#00C8FF"></i>αντίδραση (σήμα → πόδια) ή αλλαγή (επαφή → πόδια) <i style="background:${C.navy};margin-left:12px"></i>βουτιά: πόδια φεύγουν → 15${I.u} <span style="margin-left:12px">δεξιά: ως τα 15${I.u} (s)</span></div>`;
+    let body = section(_t('Η εκκίνηση στη σκυτάλη και στο ατομικό ρεκόρ'), _l`Κάθε κολυμβητής με το ατομικό του ρεκόρ στο ίδιο αγώνισμα (${event(a.legs[0].style)}${I.relay && x.ev.style === 'im' ? _t(', το στυλ του σκέλους του') : ''}), ` +
+      _l`από τις αναλύσεις του και όχι μεταγενέστερο. Στα σκέλη 2–4 η εκκίνηση μετρά από την επαφή του προηγούμενου, στο ατομικό από το σήμα. Η βουτιά: από τα πόδια που φεύγουν από τον βατήρα ως τα 15${I.u}`);
+    body += _l`<div class="rs-key"><i style="background:#00C8FF"></i>αντίδραση (σήμα → πόδια) ή αλλαγή (επαφή → πόδια) <i style="background:${C.navy};margin-left:12px"></i>βουτιά: πόδια φεύγουν → 15${I.u} <span style="margin-left:12px">δεξιά: ως τα 15${I.u} (s)</span></div>`;
     const bar = (s, exchange) => {
       if (!s || !ok(s.to15)) return '<div class="rs-bar"><span class="t">–</span></div>';
       const rw = Math.max(0, (ok(s.react) ? s.react : 0) * PX), dw = Math.max(0, (ok(s.dive) ? s.dive : s.to15) * PX);
-      const label = exchange ? `<span class="rs-lab" style="left:0">αλλαγή ${F(s.react)}</span>` : '';
+      const label = exchange ? _l`<span class="rs-lab" style="left:0">αλλαγή ${F(s.react)}</span>` : '';
       return `<div class="rs-bar">${label}<span class="r" style="width:${rw.toFixed(1)}px">${rw >= 28 ? F(s.react) : ''}</span><span class="d" style="width:${dw.toFixed(1)}px">${dw >= 34 ? F(s.dive) : ''}</span><span class="t">${F(s.to15)}</span></div>`;
     };
     const diff = (r, p, nn) => ok(r) && ok(p) ? S(r - p, nn) : '–';
     let gainAll = 0, gainEx = 0, gainDive = 0, counted = 0;
     starts.forEach((s, i) => {
       const r = s.r, p = s.p, leg = s.leg;
-      const who = leg.name || I.swimmers[i] || `Σκέλος ${i + 1}`;
-      const pbLine = p ? `ατομικό ρεκόρ: ${event(a.legs[i].style)} <b>${T(p.leg)}</b>${leg.pbCompetition ? ' · ' + esc(leg.pbCompetition) : ''}` : '';
+      const who = leg.name || I.swimmers[i] || _l`Σκέλος ${i + 1}`;
+      const pbLine = p ? _l`ατομικό ρεκόρ: ${event(a.legs[i].style)} <b>${T(p.leg)}</b>${leg.pbCompetition ? ' · ' + esc(leg.pbCompetition) : ''}` : '';
       let verdict;
       if (!p || !ok(p.to15) || !ok(r.to15)) {
-        verdict = leg.athleteId ? `Χωρίς ατομικό ρεκόρ στο ${event(a.legs[i].style)} στις αναλύσεις του: μόνο η σκυτάλη.` : 'Ο κολυμβητής δεν είναι από το KOE App: μόνο η σκυτάλη.';
+        verdict = leg.athleteId ? _l`Χωρίς ατομικό ρεκόρ στο ${event(a.legs[i].style)} στις αναλύσεις του: μόνο η σκυτάλη.` : _t('Ο κολυμβητής δεν είναι από το KOE App: μόνο η σκυτάλη.');
       } else if (i === 0) {
         const d = r.to15 - p.to15;
-        const word = Math.abs(d) < 0.005 ? '<span class="chip n">ίδια</span>' : d > 0 ? `<span class="chip l">${F(d)} s πιο αργή</span>` : `<span class="chip g">${F(-d)} s πιο γρήγορη</span>`;
-        verdict = `${word} Κανονική εκκίνηση (σήμα): ως τα 15${I.u} ${Math.abs(d) < 0.005 ? 'όσο' : d > 0 ? 'πιο αργή από' : 'πιο γρήγορη από'} το ατομικό του· αντίδραση ${diff(r.react, p.react)}, βουτιά ${diff(r.dive, p.dive)} s.`;
+        const word = Math.abs(d) < 0.005 ? _t('<span class="chip n">ίδια</span>') : d > 0 ? _l`<span class="chip l">${F(d)} s πιο αργή</span>` : _l`<span class="chip g">${F(-d)} s πιο γρήγορη</span>`;
+        verdict = _l`${word} Κανονική εκκίνηση (σήμα): ως τα 15${I.u} ${Math.abs(d) < 0.005 ? _t('όσο') : d > 0 ? _t('πιο αργή από') : _t('πιο γρήγορη από')} το ατομικό του· αντίδραση ${diff(r.react, p.react)}, βουτιά ${diff(r.dive, p.dive)} s.`;
       } else {
         const g = p.to15 - r.to15, gEx = p.react - r.react, gDive = p.dive - r.dive;
         if (ok(g) && ok(gEx) && ok(gDive)) { gainAll += g; gainEx += gEx; gainDive += gDive; counted++; }
-        const word = g >= 0 ? `<span class="chip g">κερδίζει ${F(g)} s</span>` : `<span class="chip l">χάνει ${F(-g)} s</span>`;
-        const dive = gDive < -0.005 ? `, αλλά <b class="loss">στη βουτιά χάνει ${F(-gDive)} s</b> από το ατομικό του.` : `, ${F(gDive)} από τη βουτιά.`;
-        verdict = `${word} ως τα 15${I.u}: ${F(gEx)} από την αλλαγή αντί για αντίδραση${dive}`;
+        const word = g >= 0 ? _l`<span class="chip g">κερδίζει ${F(g)} s</span>` : _l`<span class="chip l">χάνει ${F(-g)} s</span>`;
+        const dive = gDive < -0.005 ? _l`, αλλά <b class="loss">στη βουτιά χάνει ${F(-gDive)} s</b> από το ατομικό του.` : _l`, ${F(gDive)} από τη βουτιά.`;
+        verdict = _l`${word} ως τα 15${I.u}: ${F(gEx)} από την αλλαγή αντί για αντίδραση${dive}`;
       }
-      const rows = [['Έξοδος' + I.u.replace(' ', ' (') + ')', r.bd, p ? p.bd : NaN, 1], ['Δελφινισμοί', r.kicks, p ? p.kicks : NaN, 0],
-        ['Πόδια → έξοδος (m/s)', r.uwV, p ? p.uwV : NaN, 2], [`Έξοδος → 15${I.u} (m/s)`, r.boV, p ? p.boV : NaN, 2], ['Σκέλος / ατομικό', r.leg, p ? p.leg : NaN, -1]];
-      body += `<div class="rs"><div class="rs-h"><div class="rs-n">${i + 1} · ${esc(who)}</div><div class="rs-pb">${pbLine}</div></div>
+      const rows = [[_t('Έξοδος') + I.u.replace(' ', ' (') + ')', r.bd, p ? p.bd : NaN, 1], [_t('Δελφινισμοί'), r.kicks, p ? p.kicks : NaN, 0],
+        [_t('Πόδια → έξοδος (m/s)'), r.uwV, p ? p.uwV : NaN, 2], [_l`Έξοδος → 15${I.u} (m/s)`, r.boV, p ? p.boV : NaN, 2], [_t('Σκέλος / ατομικό'), r.leg, p ? p.leg : NaN, -1]];
+      body += _l`<div class="rs"><div class="rs-h"><div class="rs-n">${i + 1} · ${esc(who)}</div><div class="rs-pb">${pbLine}</div></div>
         <div class="rs-b"><div><div class="rs-row"><span class="lab">Σκυτάλη</span>${bar(r, i > 0)}</div><div class="rs-row"><span class="lab">Ατομικό</span>${bar(p, false)}</div>
           <div class="rs-txt">${verdict}</div></div>
         <table class="rs-tbl"><thead><tr><th></th><th>Σκυτάλη</th><th>Ατομικό</th><th>Διαφ.</th></tr></thead><tbody>
@@ -2138,11 +2181,11 @@ var SwimV2 = (function () {
         </tbody></table></div></div>`;
     });
     if (counted) {
-      const part = (g0, what) => g0 >= 0 ? `${F(g0)} από ${what}` : `χάνουν ${F(-g0)} ${what.replace(/^τις /, 'στις ')}`;
-      body += `<div class="rs-sum"><b>Σκέλη ${counted === 3 ? '2–4' : 'με ατομικό ρεκόρ'}:</b> ως τα 15${I.u} ${gainAll >= 0 ? 'κερδίζουν' : 'χάνουν'} μαζί <b>${F(Math.abs(gainAll))} s</b> ` +
-        `${gainAll >= 0 ? 'από' : 'σε σχέση με'} τα ατομικά τους· ${part(gainEx, 'τις αλλαγές')}${gainDive >= 0 === gainEx >= 0 ? ' και ' : ', ενώ '}${part(gainDive, 'τις βουτιές')}.</div>`;
+      const part = (g0, what) => g0 >= 0 ? _l`${F(g0)} από ${what}` : _l`χάνουν ${F(-g0)} ${what.replace(/^τις /, _t('στις '))}`;
+      body += _l`<div class="rs-sum"><b>Σκέλη ${counted === 3 ? '2–4' : _t('με ατομικό ρεκόρ')}:</b> ως τα 15${I.u} ${gainAll >= 0 ? _t('κερδίζουν') : _t('χάνουν')} μαζί <b>${F(Math.abs(gainAll))} s</b> ` +
+        _l`${gainAll >= 0 ? _t('από') : _t('σε σχέση με')} τα ατομικά τους· ${part(gainEx, _t('τις αλλαγές'))}${gainDive >= 0 === gainEx >= 0 ? _t(' και ') : _t(', ενώ ')}${part(gainDive, _t('τις βουτιές'))}.</div>`;
     }
-    return page(I, 'Η εκκίνηση στη σκυτάλη', body, n, N);
+    return page(I, _t('Η εκκίνηση στη σκυτάλη'), body, n, N);
   }
 
   // ---- appendix
@@ -2150,14 +2193,14 @@ var SwimV2 = (function () {
     const a = x.race, b = x.pb, c = x.ref;
     const rows = a.rows;
     if (rows.length <= 20) {
-      return `<div class="box"><table class="tbl sm"><thead><tr><th>Πέρασμα</th><th>Χρόνος</th><th>Τμήμα</th><th>m/s</th><th>Χεριές</th><th>Συχνότητα</th><th>Μήκος κύκλου</th><th>Δ ${esc(I.pbShort)}</th><th>Δ Αναφ.</th></tr></thead><tbody>
+      return _l`<div class="box"><table class="tbl sm"><thead><tr><th>Πέρασμα</th><th>Χρόνος</th><th>Τμήμα</th><th>m/s</th><th>Χεριές</th><th>Συχνότητα</th><th>Μήκος κύκλου</th><th>Δ ${esc(I.pbShort)}</th><th>Δ Αναφ.</th></tr></thead><tbody>
         ${rows.map(r => `<tr class="${r.isFree ? '' : 'phase'}"><td class="l"><b>${r.d}</b></td><td><b>${T(r.t)}</b></td><td>${F(r.seg)}</td><td>${F(r.vel)}</td><td>${r.isFree ? F(r.strokes, 1) : ''}</td><td>${r.sr ? F(r.sr, 1) : ''}</td><td>${r.sl ? F(r.sl) : ''}</td><td>${chip(r.t - tOf(b, r.d), 'lower') || '–'}</td><td>${chip(r.t - tOf(c, r.d), 'lower') || '–'}</td></tr>`).join('')}
         </tbody></table></div>`;
     }
     if (rows.length <= 66) {
       const cols = rows.length > 40 ? 3 : 2, per = Math.ceil(rows.length / cols);
       let html = '<div class="cols">';
-      for (let k = 0; k < cols; k++) html += `<div class="box"><table class="tbl xs"><thead><tr><th>Πέρασμα</th><th>Χρόνος</th><th>Τμήμα</th>${cols === 2 ? '<th>m/s</th>' : ''}<th>Δ ${esc(I.pbShort)}</th><th>Δ Αναφ.</th></tr></thead><tbody>
+      for (let k = 0; k < cols; k++) html += _l`<div class="box"><table class="tbl xs"><thead><tr><th>Πέρασμα</th><th>Χρόνος</th><th>Τμήμα</th>${cols === 2 ? '<th>m/s</th>' : ''}<th>Δ ${esc(I.pbShort)}</th><th>Δ Αναφ.</th></tr></thead><tbody>
         ${rows.slice(k * per, (k + 1) * per).map(r => `<tr class="${r.isFree ? '' : 'phase'}"><td class="l"><b>${r.d}</b></td><td><b>${T(r.t)}</b></td><td>${F(r.seg)}</td>${cols === 2 ? `<td>${F(r.vel)}</td>` : ''}<td>${chip(r.t - tOf(b, r.d), 'lower') || '–'}</td><td>${chip(r.t - tOf(c, r.d), 'lower') || '–'}</td></tr>`).join('')}</tbody></table></div>`;
       return html + '</div>';
     }
@@ -2171,7 +2214,7 @@ var SwimV2 = (function () {
     }
     const cols = 2, per = Math.ceil(len.length / cols);
     let html = '<div class="cols">';
-    for (let k = 0; k < cols; k++) html += `<div class="box"><table class="tbl xs"><thead><tr><th>Μήκος</th><th>Σωρευτικός</th><th>Μήκος (s)</th><th>m/s 15–20</th><th>Συχν.</th><th>Δ ${esc(I.pbShort)}</th><th>Δ Αναφ.</th></tr></thead><tbody>
+    for (let k = 0; k < cols; k++) html += _l`<div class="box"><table class="tbl xs"><thead><tr><th>Μήκος</th><th>Σωρευτικός</th><th>Μήκος (s)</th><th>m/s 15–20</th><th>Συχν.</th><th>Δ ${esc(I.pbShort)}</th><th>Δ Αναφ.</th></tr></thead><tbody>
       ${len.slice(k * per, (k + 1) * per).map(r => `<tr><td class="l"><b>${r.L}</b> · ${r.e}</td><td><b>${T(r.cum)}</b></td><td>${F(r.split)}</td><td>${F(r.v)}</td><td>${F(r.sr, 1)}</td><td>${chip(r.dPb, 'lower') || '–'}</td><td>${chip(r.dRef, 'lower') || '–'}</td></tr>`).join('')}</tbody></table></div>`;
     return html + '</div>';
   }
@@ -2180,38 +2223,38 @@ var SwimV2 = (function () {
     const a = x.race, b = x.pb, c = x.ref;
     const pts = a.blocks.length <= 2 ? a.rows.map(r => r.d) : a.blocks.map(bk => bk.to);
     if (!I.has.pb && !I.has.ref) return '';
-    return section('Διαφορά χρόνου σε κάθε πέρασμα', 'Πόσο μπροστά (κάτω από το μηδέν) ή πίσω (πάνω) ήταν ' + (I.relay ? 'η ομάδα' : 'ο αθλητής') + ' σε κάθε σημείο του αγώνα.') +
+    return section(_t('Διαφορά χρόνου σε κάθε πέρασμα'), _t('Πόσο μπροστά (κάτω από το μηδέν) ή πίσω (πάνω) ήταν ') + (I.relay ? _t('η ομάδα') : _t('ο αθλητής')) + _t(' σε κάθε σημείο του αγώνα.')) +
       `<div class="box">${ch.lineChart({ w: W - 26, h, cats: pts.map(String), fmt: v => S(v), tickFmt: v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1),
-        refLine: { value: 0, label: '' }, yTitle: 's', every: pts.length > 24 ? 2 : 1, xTitle: 'απόσταση (' + I.uu.trim() + ')',
-        series: [{ name: 'από το ' + I.pbShort, color: C.race, values: pts.map(d => tOf(a, d) - tOf(b, d)) }, { name: 'από την αναφορά', color: C.ref, dash: 'dot', marker: 'diamond', values: pts.map(d => tOf(a, d) - tOf(c, d)) }] })}</div>`;
+        refLine: { value: 0, label: '' }, yTitle: 's', every: pts.length > 24 ? 2 : 1, xTitle: _t('απόσταση (') + I.uu.trim() + ')',
+        series: [{ name: _t('από το ') + I.pbShort, color: C.race, values: pts.map(d => tOf(a, d) - tOf(b, d)) }, { name: _t('από την αναφορά'), color: C.ref, dash: 'dot', marker: 'diamond', values: pts.map(d => tOf(a, d) - tOf(c, d)) }] })}</div>`;
   }
 
   function glossary(I) {
     const list = [
-      ['ΔΑΚ', `ο βασικός δείκτης: (χεριές + δευτερόλεπτα από τα 15${I.u} ως τον τοίχο) ανά 10 μ., σε κάθε 50άρι· όσο μικρότερος, τόσο πιο αποδοτικό το κολύμπι.`],
-      ['Καθαρή κολύμβηση', `τα τμήματα χωρίς εκκίνηση, στροφές και τερματισμό: από 15 μετά τον τοίχο ως 5 πριν τον επόμενο.`],
-      ['Συχνότητα', 'κύκλοι χεριών ανά λεπτό (κύκλος = δύο χεριές στο ελεύθερο και στο ύπτιο, μία στην πεταλούδα και στο πρόσθιο).'],
-      ['Tempo', 'δευτερόλεπτα ανά κύκλο χεριών (60 ÷ συχνότητα), όπως το δίνει ένα tempo trainer.'],
-      ['Μήκος κύκλου', 'μέτρα ανά κύκλο χεριών· ταχύτητα = συχνότητα × μήκος κύκλου.'],
-      ['SI', 'δείκτης κολύμβησης = ταχύτητα × μήκος κύκλου· μεγαλύτερος = πιο αποδοτική κολύμβηση.'],
-      ['Στροφή −5/+15', 'ο χρόνος από 5 πριν ως 15 μετά τον τοίχο.'],
-      I.relay ? ['Αλλαγή', 'επαφή του κολυμβητή που φτάνει → πόδια του επόμενου φεύγουν (ως −0.03 s επιτρέπεται).'] : ['Ρυθμός αγώνα', 'πώς μοιράζεται ο χρόνος στα 50άρια: σταθερός, θετικός (πιο αργό 2ο μισό), αρνητικός (πιο γρήγορο 2ο μισό).'],
-      [I.pbShort, I.relay ? 'ο καλύτερος χρόνος της ομάδας, από αγώνα με ανάλυση.' : 'ατομικό ρεκόρ: ο καλύτερος χρόνος του αθλητή, από αγώνα με ανάλυση.'],
-      ['Αναφορά', 'ο αγώνας σύγκρισης που διαλέγει ο αναλυτής (π.χ. ένας τελικός).']
+      [_t('ΔΑΚ'), _l`ο βασικός δείκτης: (χεριές + δευτερόλεπτα από τα 15${I.u} ως τον τοίχο) ανά 10 μ., σε κάθε 50άρι· όσο μικρότερος, τόσο πιο αποδοτικό το κολύμπι.`],
+      [_t('Καθαρή κολύμβηση'), _l`τα τμήματα χωρίς εκκίνηση, στροφές και τερματισμό: από 15 μετά τον τοίχο ως 5 πριν τον επόμενο.`],
+      [_t('Συχνότητα'), _t('κύκλοι χεριών ανά λεπτό (κύκλος = δύο χεριές στο ελεύθερο και στο ύπτιο, μία στην πεταλούδα και στο πρόσθιο).')],
+      ['Tempo', _t('δευτερόλεπτα ανά κύκλο χεριών (60 ÷ συχνότητα), όπως το δίνει ένα tempo trainer.')],
+      [_t('Μήκος κύκλου'), _t('μέτρα ανά κύκλο χεριών· ταχύτητα = συχνότητα × μήκος κύκλου.')],
+      ['SI', _t('δείκτης κολύμβησης = ταχύτητα × μήκος κύκλου· μεγαλύτερος = πιο αποδοτική κολύμβηση.')],
+      [_t('Στροφή −5/+15'), _t('ο χρόνος από 5 πριν ως 15 μετά τον τοίχο.')],
+      I.relay ? [_t('Αλλαγή'), _t('επαφή του κολυμβητή που φτάνει → πόδια του επόμενου φεύγουν (ως −0.03 s επιτρέπεται).')] : [_t('Ρυθμός αγώνα'), _t('πώς μοιράζεται ο χρόνος στα 50άρια: σταθερός, θετικός (πιο αργό 2ο μισό), αρνητικός (πιο γρήγορο 2ο μισό).')],
+      [I.pbShort, I.relay ? _t('ο καλύτερος χρόνος της ομάδας, από αγώνα με ανάλυση.') : _t('ατομικό ρεκόρ: ο καλύτερος χρόνος του αθλητή, από αγώνα με ανάλυση.')],
+      [_t('Αναφορά'), _t('ο αγώνας σύγκρισης που διαλέγει ο αναλυτής (π.χ. ένας τελικός).')]
     ];
-    return section('Επεξήγηση όρων', '') + `<div class="gloss">${list.map(([k, v]) => `<div><b>${esc(k)}</b>: ${esc(v)}</div>`).join('')}</div>`;
+    return section(_t('Επεξήγηση όρων'), '') + `<div class="gloss">${list.map(([k, v]) => `<div><b>${esc(k)}</b>: ${esc(v)}</div>`).join('')}</div>`;
   }
 
   function pagesAppendix(x, I, startN, N) {
     const a = x.race;
     const big = a.rows.length > 40 || (I.D <= 100 && !I.relay && a.rows.length > 10);
-    const t1 = section(a.rows.length > 66 ? 'Ανά μήκος' : 'Όλα τα περάσματα', a.rows.length > 66 ? 'Ο σωρευτικός χρόνος σε κάθε τοίχο, ο χρόνος του μήκους και η ταχύτητα της καθαρής κολύμβησης (15–20).'
-      : 'Ο χρόνος σε κάθε πέρασμα. Με απαλό πορτοκαλί τα τμήματα εκκίνησης, στροφής και τερματισμού.') + appendixTable(x, I);
+    const t1 = section(a.rows.length > 66 ? _t('Ανά μήκος') : _t('Όλα τα περάσματα'), a.rows.length > 66 ? _t('Ο σωρευτικός χρόνος σε κάθε τοίχο, ο χρόνος του μήκους και η ταχύτητα της καθαρής κολύμβησης (15–20).')
+      : _t('Ο χρόνος σε κάθε πέρασμα. Με απαλό πορτοκαλί τα τμήματα εκκίνησης, στροφής και τερματισμού.')) + appendixTable(x, I);
     const small = I.D <= 100 && !I.relay;
-    const phase = small ? section('Σύγκριση ανά φάση', '') + `<div class="box">${phaseTable(x, I)}</div>` : '';
-    if (!big) return [page(I, 'Περάσματα, σύγκριση, όροι', t1 + phase + cumChart(x, I, 190) + glossary(I), startN, N)];
-    if (small) return [page(I, 'Περάσματα και φάσεις', t1 + phase, startN, N), page(I, 'Σύγκριση και όροι', cumChart(x, I, 250) + glossary(I), startN + 1, N)];
-    return [page(I, a.rows.length > 66 ? 'Ανά μήκος' : 'Περάσματα', t1, startN, N), page(I, 'Σύγκριση και όροι', phase + cumChart(x, I, 230) + glossary(I), startN + 1, N)];
+    const phase = small ? section(_t('Σύγκριση ανά φάση'), '') + `<div class="box">${phaseTable(x, I)}</div>` : '';
+    if (!big) return [page(I, _t('Περάσματα, σύγκριση, όροι'), t1 + phase + cumChart(x, I, 190) + glossary(I), startN, N)];
+    if (small) return [page(I, _t('Περάσματα και φάσεις'), t1 + phase, startN, N), page(I, _t('Σύγκριση και όροι'), cumChart(x, I, 250) + glossary(I), startN + 1, N)];
+    return [page(I, a.rows.length > 66 ? _t('Ανά μήκος') : _t('Περάσματα'), t1, startN, N), page(I, _t('Σύγκριση και όροι'), phase + cumChart(x, I, 230) + glossary(I), startN + 1, N)];
   }
 
   // ---- the document
@@ -2258,7 +2301,7 @@ var SwimV2 = (function () {
   function document(x, opts) {
     opts = opts || {};
     const I = info(x);
-    footText = 'Kinovea Swim · Ανάλυση αγώνα' + (I.competition ? ' · ' + I.competition : '');
+    footText = _t('Kinovea Swim · Ανάλυση αγώνα') + (I.competition ? ' · ' + I.competition : '');
     const R = recommendations(x);
     let P = plan(x, I, R);
     if (opts.short) P = P.filter(f => SHORT_PAGES.indexOf(f.kind) >= 0);
@@ -2267,7 +2310,7 @@ var SwimV2 = (function () {
     const pages = P.map((f, i) => f(R, i + 1, N));
     if (extra) pagesAppendix(x, I, P.length + 1, N).forEach(p => pages.push(p));
     const title = [I.title, I.who, I.competition].filter(s => s).join(' · ');
-    return { html: `<!doctype html><html lang="el"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${CSS}</style></head><body>${pages.join('\n')}</body></html>`,
+    return { html: `<!doctype html><html lang="${inEnglish() ? 'en' : 'el'}"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${CSS}</style></head><body>${pages.join('\n')}</body></html>`,
       pages: N, title, I, x, R };
   }
 
@@ -2489,7 +2532,7 @@ var SwimV2 = (function () {
     const cmp = comparisons || {};
     const yd = race.poolUnit === 'yd';
     const ev = { distance: race.distance, pool: race.pool, unit: yd ? 'yd' : 'm', style: race.style, relay: !!race.relay,
-      poolName: race.pool === 50 ? 'Πισίνα 50μ.' : yd ? 'Πισίνα 25 γιάρδες' : 'Πισίνα 25μ.' };
+      poolName: race.pool === 50 ? _t('Πισίνα 50μ.') : yd ? _t('Πισίνα 25 γιάρδες') : _t('Πισίνα 25μ.') };
     const a = analyse(race, analysis);
     // (2.27.0) The entry of the head (Kinovea 2.41.0) is compared only with an entry of the head, the hands' only with the hands': in the
     // other analysis the values that depend on it are left out (–).
@@ -2500,7 +2543,7 @@ var SwimV2 = (function () {
     };
     const other = c => c && c.race && c.analysis ? sameEntry(aligned(analyse(c.race, c.analysis), a, race.distance)) : blank(a);
     const gender = String(race.gender || race.category || '').trim();
-    const meta = [race.competition, race.location, race.date, race.pool === 50 ? 'Πισίνα 50μ.' : yd ? 'Πισίνα 25yd' : 'Πισίνα 25μ.', race.round, race.lane ? 'Διαδρομή ' + race.lane : '']
+    const meta = [race.competition, race.location, race.date, race.pool === 50 ? _t('Πισίνα 50μ.') : yd ? _t('Πισίνα 25yd') : _t('Πισίνα 25μ.'), race.round, race.lane ? _t('Διαδρομή ') + race.lane : '']
       .map(s => String(s || '').trim()).filter(s => s);
     const relay = relayOf(race, a, cmp);
     // (2.31.0) The zones of the ΔΑΚ of the event that came with the race (Kinovea 2.44.0, race.dakZones): the ones of the dial of the video.
@@ -2508,7 +2551,7 @@ var SwimV2 = (function () {
     // and its analysis (each leg as its own race on the slides).
     return { ev, race: a, pb: other(cmp.pb), ref: other(cmp.elite), relay, zones: race.dakZones || null,
       legZones: Array.isArray(race.legDakZones) ? race.legDakZones : null, src: { race, analysis },
-      details: { who: race.athlete || '', kind: gender || (race.relay ? 'Ομαδικό' : ''), competition: String(race.competition || '').trim(), club: race.relay ? '' : String(race.club || '').trim(),
+      details: { who: race.athlete || '', kind: gender || (race.relay ? _t('Ομαδικό') : ''), competition: String(race.competition || '').trim(), club: race.relay ? '' : String(race.club || '').trim(),
         round: String(race.round || '').trim(), meta, pbLabel: cmp.pb ? String(cmp.pb.label || '') : '', refLabel: cmp.elite ? String(cmp.elite.label || '') : '',
         swimmers: relay && relay.legs.some(l => l.name) ? relay.legs.map(l => l.name) : null } };
   }
@@ -2580,7 +2623,7 @@ var SwimV2 = (function () {
     const am = analyse(legRace, { rows, blocks, start, turns, finish, summary: { avgDak: a.legs[i].dak, finalTime: tAt(to) - t0 } });
     const d = x.details || {};
     const xl = { ev: { distance: L, pool: x.ev.pool, unit: x.ev.unit, style: a.legs[i].style, relay: false, poolName: x.ev.poolName }, race: am, pb: blank(am), ref: blank(am),
-      relay: null, zones: legZonesOf(x, i), details: { who: legName(x, I, i) || 'Σκέλος ' + (i + 1), kind: d.kind || '', competition: d.competition || '', club: '', round: d.round || '',
+      relay: null, zones: legZonesOf(x, i), details: { who: legName(x, I, i) || _t('Σκέλος ') + (i + 1), kind: d.kind || '', competition: d.competition || '', club: '', round: d.round || '',
         meta: d.meta || [], pbLabel: '', refLabel: '', swimmers: null } };
     return { x: xl, I: info(xl), from, to, t0 };
   }
@@ -2598,7 +2641,7 @@ var SwimV2 = (function () {
     race: '#47A3FF', pb: '#9AA7B8', ref: '#E9EEF5', grid: 'rgba(255,255,255,0.10)', axis: 'rgba(255,255,255,0.30)', text: '#FFFFFF',
     soft: '#C9D6E3', dim: '#8CA0B6', gain: '#4C8DFF', loss: '#FF9A4D', accent: '#5CC8FF', teal: '#5FE3C9', cyan: '#00C8FF', bg: '#0E1D33',
     phase: { start: '#4F86E8', swim: '#F08A3E', turn: '#24B3A1', exchange: '#8DB7F2', finish: '#A07CDB' },
-    phaseName: { start: 'Εκκίνηση', swim: 'Κολύμβηση', turn: 'Στροφές', exchange: 'Αλλαγές', finish: 'Τερματισμός' }
+    phaseName: tr({ start: 'Εκκίνηση', swim: 'Κολύμβηση', turn: 'Στροφές', exchange: 'Αλλαγές', finish: 'Τερματισμός' })
   };
   const dashK = d => d === 'dash' ? '16 10' : d === 'dot' ? '2 9' : '';
 
@@ -2659,7 +2702,7 @@ var SwimV2 = (function () {
 
   /** The legend of the slides: the race, the PB, the reference, those that are there. */
   function slLegend(I, which) {
-    const items = [['Αυτός ο αγώνας', K.race, ''], I.has.pb && which !== 'race' ? [I.pbName, K.pb, 'dash'] : null, I.has.ref && which !== 'race' ? [I.refName, K.ref, 'dot'] : null].filter(q => q);
+    const items = [[_t('Αυτός ο αγώνας'), K.race, ''], I.has.pb && which !== 'race' ? [I.pbName, K.pb, 'dash'] : null, I.has.ref && which !== 'race' ? [I.refName, K.ref, 'dot'] : null].filter(q => q);
     return `<div class="sl-lg">${items.map(([t, col, d]) => `<span><svg width="54" height="14"><line x1="4" x2="50" y1="7" y2="7" stroke="${col}" stroke-width="5" stroke-dasharray="${dashK(d)}" stroke-linecap="round"/></svg>${esc(t)}</span>`).join('')}</div>`;
   }
 
@@ -2670,7 +2713,7 @@ var SwimV2 = (function () {
   function slVs(I, va, vb, vc, better, fmt, n) {
     const out = [];
     if (I.has.pb && ok(vb)) out.push(`<span>${esc(I.pbShort)} ${fmt(vb)} ${sChip(va - vb, better, n)}</span>`);
-    if (I.has.ref && ok(vc)) out.push(`<span>Αναφ. ${fmt(vc)} ${sChip(va - vc, better, n)}</span>`);
+    if (I.has.ref && ok(vc)) out.push(_l`<span>Αναφ. ${fmt(vc)} ${sChip(va - vc, better, n)}</span>`);
     return out.length ? `<div class="sl-vs">${out.join('')}</div>` : '';
   }
 
@@ -2702,34 +2745,34 @@ var SwimV2 = (function () {
     const a = x.race, b = x.pb, c = x.ref;
     const subs = [];
     if (I.has.pb) subs.push(`<span>${esc(I.pbShort)} ${T(b.final)} ${sChip(a.final - b.final, 'lower')}</span>`);
-    if (I.has.ref) subs.push(`<span>Αναφ. ${T(c.final)} ${sChip(a.final - c.final, 'lower')}</span>`);
-    if (!subs.length && ok(a.final)) subs.push(`<span>μέση ταχύτητα ${F(I.D * a.k / a.final)} m/s</span>`);
-    const head = `<div class="ov-top"><span class="kick">ΑΝΑΛΥΣΗ ΑΓΩΝΑ · RACE ANALYSIS</span>${I.round ? `<span class="pill">${esc(upper(I.round))}</span>` : ''}</div>
+    if (I.has.ref) subs.push(_l`<span>Αναφ. ${T(c.final)} ${sChip(a.final - c.final, 'lower')}</span>`);
+    if (!subs.length && ok(a.final)) subs.push(_l`<span>μέση ταχύτητα ${F(I.D * a.k / a.final)} m/s</span>`);
+    const head = _l`<div class="ov-top"><span class="kick">ΑΝΑΛΥΣΗ ΑΓΩΝΑ · RACE ANALYSIS</span>${I.round ? `<span class="pill">${esc(upper(I.round))}</span>` : ''}</div>
       <div class="ov-main"><div class="ov-who"><div class="ov-ev">${esc(I.title)}${I.kind ? ` <span>${esc(I.kind)}</span>` : ''}</div><div class="ov-name">${esc(I.who)}</div>
         <div class="ov-meta">${I.meta.map(esc).join(' · ')}</div></div>
         <div class="ov-time"><div class="lab">Τελικός χρόνος</div><div class="big">${T(a.final)}</div><div class="ov-subs">${subs.join('')}</div></div></div>`;
     // The three cards of the first page.
     const dak = a.avg.dak;
-    const dakCmp = [[I.pbShort, b.avg.dak], ['Αναφ.', c.avg.dak]].filter(p => ok(p[1])).map(p => `<span>${esc(p[0])} ${F(p[1])} ${sChip(dak - p[1], 'lower')}</span>`).join('');
-    const card1 = `<div class="hc2 dak"><div class="lab">ΔΑΚ · ο βασικός δείκτης</div><div class="val">${F(dak)}</div><div class="sub">${dakCmp || 'χεριές + δευτερόλεπτα ανά 10 μ.'}</div></div>`;
+    const dakCmp = [[I.pbShort, b.avg.dak], [_t('Αναφ.'), c.avg.dak]].filter(p => ok(p[1])).map(p => `<span>${esc(p[0])} ${F(p[1])} ${sChip(dak - p[1], 'lower')}</span>`).join('');
+    const card1 = _l`<div class="hc2 dak"><div class="lab">ΔΑΚ · ο βασικός δείκτης</div><div class="val">${F(dak)}</div><div class="sub">${dakCmp || _t('χεριές + δευτερόλεπτα ανά 10 μ.')}</div></div>`;
     let card2;
-    if (I.has.pb) card2 = `<div class="hc2"><div class="lab">${a.final < b.final ? (I.relay ? 'Νέο ρεκόρ ομάδας' : 'Νέο ατομικό ρεκόρ') : 'Από το ' + esc(I.pbShort)}</div><div class="val">${S(a.final - b.final)}<small> s</small></div><div class="sub">${T(b.final)} → ${T(a.final)}</div></div>`;
-    else if (I.has.ref) card2 = `<div class="hc2"><div class="lab">Από την αναφορά</div><div class="val">${S(a.final - c.final)}<small> s</small></div><div class="sub">${T(c.final)} → ${T(a.final)}</div></div>`;
-    else card2 = `<div class="hc2"><div class="lab">Μέση ταχύτητα</div><div class="val">${F(I.D * a.k / a.final)}<small> m/s</small></div><div class="sub">${T(a.final)} στα ${I.D}${I.u}</div></div>`;
+    if (I.has.pb) card2 = `<div class="hc2"><div class="lab">${a.final < b.final ? (I.relay ? _t('Νέο ρεκόρ ομάδας') : _t('Νέο ατομικό ρεκόρ')) : _t('Από το ') + esc(I.pbShort)}</div><div class="val">${S(a.final - b.final)}<small> s</small></div><div class="sub">${T(b.final)} → ${T(a.final)}</div></div>`;
+    else if (I.has.ref) card2 = _l`<div class="hc2"><div class="lab">Από την αναφορά</div><div class="val">${S(a.final - c.final)}<small> s</small></div><div class="sub">${T(c.final)} → ${T(a.final)}</div></div>`;
+    else card2 = _l`<div class="hc2"><div class="lab">Μέση ταχύτητα</div><div class="val">${F(I.D * a.k / a.final)}<small> m/s</small></div><div class="sub">${T(a.final)} στα ${I.D}${I.u}</div></div>`;
     const lv = R.levels || [];
     const weak = lv.filter(l => l.pct > 0.05).sort((p0, q0) => q0.pct - p0.pct)[0];
     const card3 = weak
-      ? `<div class="hc2 aim"><div class="lab">Η πιο αδύνατη φάση</div><div class="val word">${esc(weak.title)} <b>${P(-weak.pct)}</b></div><div class="sub">${lv.filter(l => l !== weak).map(l => `<span>${esc(low(l.title))} ${P(-l.pct)}</span>`).join('')}</div></div>`
-      : `<div class="hc2 aim"><div class="lab">Κολύμβηση</div><div class="val">${F(a.avg.vClean)}<small> m/s</small></div><div class="sub"><span>συχνότητα ${F(a.avg.sr, 1)}</span><span>μήκος κύκλου ${F(a.avg.sl)} μ.</span></div></div>`;
+      ? _l`<div class="hc2 aim"><div class="lab">Η πιο αδύνατη φάση</div><div class="val word">${esc(weak.title)} <b>${P(-weak.pct)}</b></div><div class="sub">${lv.filter(l => l !== weak).map(l => `<span>${esc(low(l.title))} ${P(-l.pct)}</span>`).join('')}</div></div>`
+      : _l`<div class="hc2 aim"><div class="lab">Κολύμβηση</div><div class="val">${F(a.avg.vClean)}<small> m/s</small></div><div class="sub"><span>συχνότητα ${F(a.avg.sr, 1)}</span><span>μήκος κύκλου ${F(a.avg.sl)} μ.</span></div></div>`;
     // The race by its 50s (or its parts), with the ΔΑΚ: blue better than the race's own mean, orange worse.
     let strip, stripLab;
     if (a.blocks.length <= 2 && !I.relay) {
-      stripLab = 'Ο αγώνας ανά τμήμα · ο χρόνος και η ταχύτητα';
+      stripLab = _t('Ο αγώνας ανά τμήμα · ο χρόνος και η ταχύτητα');
       strip = a.rows.map(r => `<div class="st"><div class="st-l">${r.prevD}–${r.d}</div><div class="st-v">${F(r.seg)}</div><div class="st-d">${F(r.vel)} m/s</div></div>`).join('');
     } else {
       const gs = slGroups(a.blocks, 8), mean = avg(gs, 'dak'), im = x.ev.style === 'im';
-      stripLab = `Ο αγώνας ανά ${gs[0] && gs[0].n > 1 ? 'τμήμα' : '50άρι'} · χρόνος και ΔΑΚ${im ? '' : ' · μπλε καλύτερος, πορτοκαλί χειρότερος από τον μ.ο.'}`;
-      strip = gs.map(gp => `<div class="st${!im && ok(gp.dak) && ok(mean) ? (gp.dak < mean - 0.05 ? ' g' : gp.dak > mean + 0.05 ? ' l' : '') : ''}"><div class="st-l">${gp.from}–${gp.to}</div><div class="st-v">${T(gp.time)}</div><div class="st-d">ΔΑΚ ${F(gp.dak)}</div></div>`).join('');
+      stripLab = _l`Ο αγώνας ανά ${gs[0] && gs[0].n > 1 ? _t('τμήμα') : _t('50άρι')} · χρόνος και ΔΑΚ${im ? '' : _t(' · μπλε καλύτερος, πορτοκαλί χειρότερος από τον μ.ο.')}`;
+      strip = gs.map(gp => _l`<div class="st${!im && ok(gp.dak) && ok(mean) ? (gp.dak < mean - 0.05 ? ' g' : gp.dak > mean + 0.05 ? ' l' : '') : ''}"><div class="st-l">${gp.from}–${gp.to}</div><div class="st-v">${T(gp.time)}</div><div class="st-d">ΔΑΚ ${F(gp.dak)}</div></div>`).join('');
     }
     const body = head + `<div class="hc2s">${card1}${card2}${card3}</div><div class="sl-sub2">${stripLab}</div><div class="strip">${strip}</div>`;
     return slFrame('v', I, '', '', body, n, N, 'ov');
@@ -2737,25 +2780,25 @@ var SwimV2 = (function () {
 
   function vPhases(x, I, R, n, N) {
     const lv = R.levels || [];
-    const against1 = lv.every(l => l.ref) ? 'την αναφορά' : lv.every(l => !l.ref) ? 'το ' + lv[0].name : 'τη σύγκριση';
+    const against1 = lv.every(l => l.ref) ? _t('την αναφορά') : lv.every(l => !l.ref) ? _t('το ') + lv[0].name : _t('τη σύγκριση');
     const lo = 85, hi = 105, at = v => Math.max(3, Math.min(100, 100 * (v - lo) / (hi - lo)));
-    const bars = `<div class="pb2">${lv.map(l => `<div class="pb2-r"><span class="t">${esc(l.title)}</span><span class="bar"><i class="${l.pct <= 0.05 ? 'up' : ''}" style="width:${at(100 - l.pct).toFixed(1)}%"></i><b style="left:${at(100).toFixed(1)}%"></b></span><span class="v">${P(-l.pct)}${l.pct > 0.05 ? `<small>χάνει ${F(l.lost)} s</small>` : ''}</span></div>`).join('')}</div>`;
+    const bars = `<div class="pb2">${lv.map(l => `<div class="pb2-r"><span class="t">${esc(l.title)}</span><span class="bar"><i class="${l.pct <= 0.05 ? 'up' : ''}" style="width:${at(100 - l.pct).toFixed(1)}%"></i><b style="left:${at(100).toFixed(1)}%"></b></span><span class="v">${P(-l.pct)}${l.pct > 0.05 ? _l`<small>χάνει ${F(l.lost)} s</small>` : ''}</span></div>`).join('')}</div>`;
     const map = raceMap(R.map, true, 'slm', true);
-    const body = bars + (map ? `<div class="sl-sub2">Πού χάνεται ο χρόνος</div><div class="mapw">${map}</div>` : '');
-    return slFrame('v', I, 'Σύγκριση ανά φάση', `Η ταχύτητα κάθε φάσης απέναντι στ${against1.slice(1)} στην ίδια απόσταση · η λευκή γραμμή: ίδια ταχύτητα`, body, n, N, 'ph');
+    const body = bars + (map ? _l`<div class="sl-sub2">Πού χάνεται ο χρόνος</div><div class="mapw">${map}</div>` : '');
+    return slFrame('v', I, _t('Σύγκριση ανά φάση'), _l`Η ταχύτητα κάθε φάσης απέναντι στ${inEnglish() ? against1 : against1.slice(1)} στην ίδια απόσταση · η λευκή γραμμή: ίδια ταχύτητα`, body, n, N, 'ph');
   }
 
   function vConclusion(x, I, R, n, N) {
     const a = x.race;
-    const cm = ok(x.ref.final) ? { m: x.ref, name: 'αναφορά', ref: true } : ok(x.pb.final) ? { m: x.pb, name: I.pbShort, ref: false } : null;
+    const cm = ok(x.ref.final) ? { m: x.ref, name: _t('αναφορά'), ref: true } : ok(x.pb.final) ? { m: x.pb, name: I.pbShort, ref: false } : null;
     if (!cm) {
       // Without a PB and a reference: the race against itself (the two halves, the swimming).
       const bl = a.blocks, h = Math.floor(bl.length / 2);
       const h1 = sum(bl.slice(0, h), 'time'), h2 = sum(bl.slice(h), 'time');
-      const tiles = [['Τα δύο μισά', ok(h1) && ok(h2) ? `${T(h1)} · ${T(h2)}` : '–', ok(h2 - h1) ? `2ο μισό ${S(h2 - h1)} s` : ''],
-        ['Κολύμβηση', `${F(a.avg.vClean)}<small> m/s</small>`, `συχνότητα ${F(a.avg.sr, 1)} · μήκος κύκλου ${F(a.avg.sl)} μ.`],
-        ['ΔΑΚ', F(a.avg.dak), 'μ.ο. 50άρι']];
-      return slFrame('v', I, 'Συμπέρασμα', 'Χωρίς ΑΡ και αναφορά: ό,τι δείχνει ο ίδιος ο αγώνας', `<div class="tl3">${tiles.map(([l, v, s]) => `<div class="tl"><div class="lab">${l}</div><div class="val">${v}</div><div class="sub">${s}</div></div>`).join('')}</div>`, n, N, 'cc2');
+      const tiles = [[_t('Τα δύο μισά'), ok(h1) && ok(h2) ? `${T(h1)} · ${T(h2)}` : '–', ok(h2 - h1) ? _l`2ο μισό ${S(h2 - h1)} s` : ''],
+        [_t('Κολύμβηση'), `${F(a.avg.vClean)}<small> m/s</small>`, _l`συχνότητα ${F(a.avg.sr, 1)} · μήκος κύκλου ${F(a.avg.sl)} μ.`],
+        [_t('ΔΑΚ'), F(a.avg.dak), _t('μ.ο. 50άρι')]];
+      return slFrame('v', I, _t('Συμπέρασμα'), _t('Χωρίς ΑΡ και αναφορά: ό,τι δείχνει ο ίδιος ο αγώνας'), `<div class="tl3">${tiles.map(([l, v, s]) => `<div class="tl"><div class="lab">${l}</div><div class="val">${v}</div><div class="sub">${s}</div></div>`).join('')}</div>`, n, N, 'cc2');
     }
     const parts = ['start', 'swim', 'turn', 'exchange', 'finish'].map(key => ({ key, title: K.phaseName[key], mine: a.composition[key], theirs: cm.m.composition[key] }))
       .filter(p0 => ok(p0.mine) && p0.mine > 0);
@@ -2765,15 +2808,15 @@ var SwimV2 = (function () {
     const behind = compared.filter(p0 => p0.gap > 0.005), behindSum = behind.reduce((s0, p0) => s0 + p0.gap, 0);
     const share = behindSum > 0 ? `<div class="share2">${behind.map(p0 => { const pc = 100 * p0.gap / behindSum; return `<i style="width:${pc.toFixed(1)}%;background:${K.phase[p0.key]}">${pc >= 16 ? esc(p0.title) + ' ' + Math.round(pc) + '%' : pc >= 6 ? Math.round(pc) + '%' : ''}</i>`; }).join('')}</div>` : '';
     const lines = [];
-    if (I.has.ref) lines.push(`από την αναφορά <b>${S(a.final - x.ref.final)} s</b> (${T(x.ref.final)})`);
-    if (I.has.pb) lines.push(`από ${I.relay ? 'το ρεκόρ της ομάδας' : 'το ΑΡ'} <b>${S(a.final - x.pb.final)} s</b> (${T(x.pb.final)})`);
+    if (I.has.ref) lines.push(_l`από την αναφορά <b>${S(a.final - x.ref.final)} s</b> (${T(x.ref.final)})`);
+    if (I.has.pb) lines.push(_l`από ${I.relay ? _t('το ρεκόρ της ομάδας') : _t('το ΑΡ')} <b>${S(a.final - x.pb.final)} s</b> (${T(x.pb.final)})`);
     const top = `<div class="cc2-top"><div class="big">${S(total)}<small> s</small></div><div class="txt"><b>${T(a.final)}</b><br>${lines.join('<br>')}</div></div>`;
-    const tiles = `<div class="parts">${parts.map(p0 => `<div class="part"><div class="lab"><i style="background:${K.phase[p0.key]}"></i>${esc(p0.title)}</div><div class="val ${ok(p0.gap) && p0.gap > 0.005 ? 'l' : 'g'}">${ok(p0.gap) ? S(p0.gap) + '<small> s</small>' : '–'}</div><div class="sub">${T(p0.mine)} · ${cm.ref ? 'αναφ.' : esc(cm.name)} ${T(p0.theirs)}</div></div>`).join('')}</div>`;
+    const tiles = `<div class="parts">${parts.map(p0 => `<div class="part"><div class="lab"><i style="background:${K.phase[p0.key]}"></i>${esc(p0.title)}</div><div class="val ${ok(p0.gap) && p0.gap > 0.005 ? 'l' : 'g'}">${ok(p0.gap) ? S(p0.gap) + '<small> s</small>' : '–'}</div><div class="sub">${T(p0.mine)} · ${cm.ref ? _t('αναφ.') : esc(cm.name)} ${T(p0.theirs)}</div></div>`).join('')}</div>`;
     const topPart = compared.filter(p0 => p0.gap > 0.05).sort((p0, q0) => q0.gap - p0.gap)[0];
-    const IN = { start: 'στην εκκίνηση', swim: 'στην κολύμβηση', turn: 'στις στροφές', exchange: 'στις αλλαγές', finish: 'στον τερματισμό' };
-    const closing = topPart && total > 0.05 ? `Από τη διαφορά των ${F(total)} s, τα ${F(topPart.gap)} s (${Math.round(100 * topPart.gap / total)}%) είναι ${IN[topPart.key]}.` : '';
-    const body = top + (share ? `<div class="sl-sub2">Το μερίδιο κάθε φάσης στον χρόνο που χάνεται</div>${share}` : '') + tiles + (closing ? `<div class="closing">${closing}</div>` : '');
-    return slFrame('v', I, 'Συμπέρασμα', `Πού βρίσκεται η διαφορά από ${cm.ref ? 'την αναφορά' : 'το ' + esc(cm.name)}: εκκίνηση, κολύμβηση, στροφές, τερματισμός μαζί είναι όλος ο αγώνας`, body, n, N, 'cc2');
+    const IN = { start: _t('στην εκκίνηση'), swim: _t('στην κολύμβηση'), turn: _t('στις στροφές'), exchange: _t('στις αλλαγές'), finish: _t('στον τερματισμό') };
+    const closing = topPart && total > 0.05 ? _l`Από τη διαφορά των ${F(total)} s, τα ${F(topPart.gap)} s (${Math.round(100 * topPart.gap / total)}%) είναι ${IN[topPart.key]}.` : '';
+    const body = top + (share ? _l`<div class="sl-sub2">Το μερίδιο κάθε φάσης στον χρόνο που χάνεται</div>${share}` : '') + tiles + (closing ? `<div class="closing">${closing}</div>` : '');
+    return slFrame('v', I, _t('Συμπέρασμα'), _l`Πού βρίσκεται η διαφορά από ${cm.ref ? _t('την αναφορά') : _t('το ') + esc(cm.name)}: εκκίνηση, κολύμβηση, στροφές, τερματισμός μαζί είναι όλος ο αγώνας`, body, n, N, 'cc2');
   }
 
   /** The ΔΑΚ of the 50s as bars (its two parts: the strokes and the seconds per 10 m), the means of the PB and the reference as lines. */
@@ -2781,7 +2824,7 @@ var SwimV2 = (function () {
     const a = x.race, gs = slGroups(a.blocks, 8);
     const parts = a.blocks.length === gs.length;
     const vals = gs.map(gp => gp.dak).filter(ok);
-    const lines = withCmp ? [[I.pbShort, x.pb.avg.dak, K.pb, 'dash'], ['Αναφ.', x.ref.avg.dak, K.ref, 'dot']].filter(q => ok(q[1])) : [];
+    const lines = withCmp ? [[I.pbShort, x.pb.avg.dak, K.pb, 'dash'], [_t('Αναφ.'), x.ref.avg.dak, K.ref, 'dot']].filter(q => ok(q[1])) : [];
     if (!vals.length) return '';
     const top = Math.max.apply(null, vals.concat(lines.map(q => q[1])));
     const tk = niceTicks(0, top * 1.12, 4);
@@ -2821,16 +2864,16 @@ var SwimV2 = (function () {
   function vDak(x, I, R, n, N) {
     const a = x.race, b = x.pb, c = x.ref, gs = slGroups(a.blocks, 8).filter(gp => ok(gp.dak));
     const best = gs.length ? gs.reduce((p0, q0) => q0.dak < p0.dak ? q0 : p0) : null, worst = gs.length ? gs.reduce((p0, q0) => q0.dak > p0.dak ? q0 : p0) : null;
-    const left = `<div class="dk-l"><div class="lab">μ.ο. 50άρι</div><div class="dk-big">${F(a.avg.dak)}</div>${slVs(I, a.avg.dak, b.avg.dak, c.avg.dak, 'lower', v => F(v))}
-      ${best && worst && best !== worst ? `<div class="dk-bw"><div><span>καλύτερο</span><b>${F(best.dak)}</b><em>${best.from}–${best.to}${I.u}</em></div><div><span>χειρότερο</span><b>${F(worst.dak)}</b><em>${worst.from}–${worst.to}${I.u}</em></div></div>` : ''}
+    const left = _l`<div class="dk-l"><div class="lab">μ.ο. 50άρι</div><div class="dk-big">${F(a.avg.dak)}</div>${slVs(I, a.avg.dak, b.avg.dak, c.avg.dak, 'lower', v => F(v))}
+      ${best && worst && best !== worst ? _l`<div class="dk-bw"><div><span>καλύτερο</span><b>${F(best.dak)}</b><em>${best.from}–${best.to}${I.u}</em></div><div><span>χειρότερο</span><b>${F(worst.dak)}</b><em>${worst.from}–${worst.to}${I.u}</em></div></div>` : ''}
       <div class="dk-key"><span><i style="background:#2F6FD8"></i>χεριές ανά 10 μ.</span><span><i style="background:#F08A3E"></i>δευτερόλεπτα ανά 10 μ.</span></div></div>`;
     const body = `<div class="dk">${left}<div class="dk-r">${slDakBars(x, I, 1160, 640, 30, true)}</div></div>`;
-    return slFrame('v', I, 'ΔΑΚ · ο βασικός δείκτης', 'Χεριές + δευτερόλεπτα ανά 10 μ. κάθε 50άρι, από τα 15 μ. ως τον τοίχο · όσο μικρότερος, τόσο καλύτερα', body, n, N, 'dkp');
+    return slFrame('v', I, _t('ΔΑΚ · ο βασικός δείκτης'), _t('Χεριές + δευτερόλεπτα ανά 10 μ. κάθε 50άρι, από τα 15 μ. ως τον τοίχο · όσο μικρότερος, τόσο καλύτερα'), body, n, N, 'dkp');
   }
 
   function vComposition(x, I, R, n, N) {
     const keys = ['start', 'swim', 'turn', 'exchange', 'finish'];
-    const rows = [['Αυτός ο αγώνας', x.race], I.has.pb ? [I.pbName, x.pb] : null, I.has.ref ? [I.refName, x.ref] : null].filter(q => q && keys.some(k0 => ok(q[1].composition[k0]) && q[1].composition[k0] > 0));
+    const rows = [[_t('Αυτός ο αγώνας'), x.race], I.has.pb ? [I.pbName, x.pb] : null, I.has.ref ? [I.refName, x.ref] : null].filter(q => q && keys.some(k0 => ok(q[1].composition[k0]) && q[1].composition[k0] > 0));
     const span = Math.max.apply(null, rows.map(([, m]) => keys.reduce((s0, k0) => s0 + (ok(m.composition[k0]) ? m.composition[k0] : 0), 0)));
     const bars = rows.map(([name, m], i) => {
       const segs = keys.filter(k0 => ok(m.composition[k0]) && m.composition[k0] > 0).map(k0 => {
@@ -2863,10 +2906,10 @@ var SwimV2 = (function () {
         g += `<text x="${cx.toFixed(1)}" y="${(h - bottom + fs * 1.5).toFixed(1)}" text-anchor="middle" font-size="${fs * 0.85}" font-weight="700" fill="${K.soft}">${esc(l1)}</text>`;
         if (l2) g += `<text x="${cx.toFixed(1)}" y="${(h - bottom + fs * 2.6).toFixed(1)}" text-anchor="middle" font-size="${fs * 0.8}" fill="${K.dim}">${esc(l2)}</text>`;
       });
-      div = `<div class="sl-sub2">Πού κερδήθηκε και πού χάθηκε χρόνος · από ${pb.key === 'pb' ? 'το ' + esc(I.pbShort) : 'την αναφορά'} (μπλε κέρδος, πορτοκαλί απώλεια)</div>` +
+      div = _l`<div class="sl-sub2">Πού κερδήθηκε και πού χάθηκε χρόνος · από ${pb.key === 'pb' ? _t('το ') + esc(I.pbShort) : _t('την αναφορά')} (μπλε κέρδος, πορτοκαλί απώλεια)</div>` +
         `<svg class="slc" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">${g}</svg>`;
     }
-    return slFrame('v', I, 'Σύνθεση του χρόνου', `Εκκίνηση 0–15${I.u}, καθαρή κολύμβηση, στροφές −5/+15${I.u}, τερματισμός (τελευταία 5${I.u})`, bars + legend + div, n, N, 'cp');
+    return slFrame('v', I, _t('Σύνθεση του χρόνου'), _l`Εκκίνηση 0–15${I.u}, καθαρή κολύμβηση, στροφές −5/+15${I.u}, τερματισμός (τελευταία 5${I.u})`, bars + legend + div, n, N, 'cp');
   }
 
   function vSpeed(x, I, R, n, N) {
@@ -2874,8 +2917,8 @@ var SwimV2 = (function () {
     const s3 = [{ values: a.rows.map(r => r.vel), color: K.race, main: true }];
     if (I.has.pb) s3.push({ values: x.pb.rows.map(r => r.vel), color: K.pb, dash: 'dash', width: 4 });
     if (I.has.ref) s3.push({ values: x.ref.rows.map(r => r.vel), color: K.ref, dash: 'dot', width: 4 });
-    const chart = slLine({ w: 1728, h: 600, fs: 28, cats, series: s3, xTitle: 'απόσταση (' + I.uu.trim() + ')', every: cats.length > 14 ? 2 : 1 });
-    return slFrame('v', I, 'Ταχύτητα ανά τμήμα', 'Η μέση ταχύτητα κάθε τμήματος (m/s), από την εκκίνηση ως τον τερματισμό', chart + slLegend(I), n, N, 'sp');
+    const chart = slLine({ w: 1728, h: 600, fs: 28, cats, series: s3, xTitle: _t('απόσταση (') + I.uu.trim() + ')', every: cats.length > 14 ? 2 : 1 });
+    return slFrame('v', I, _t('Ταχύτητα ανά τμήμα'), _t('Η μέση ταχύτητα κάθε τμήματος (m/s), από την εκκίνηση ως τον τερματισμό'), chart + slLegend(I), n, N, 'sp');
   }
 
   function vPace(x, I, R, n, N) {
@@ -2884,8 +2927,8 @@ var SwimV2 = (function () {
     const s3 = [{ values: bl.map(bk => bk.time), color: K.race, main: true }];
     if (I.has.pb) s3.push({ values: b.blocks.map(bk => bk.time), color: K.pb, dash: 'dash', width: 4 });
     if (I.has.ref) s3.push({ values: c.blocks.map(bk => bk.time), color: K.ref, dash: 'dot', width: 4 });
-    const chart = slLine({ w: 1120, h: 640, fs: 28, cats, series: s3, fmt: v => T(v), tick: v => T(v), xTitle: '50άρι (' + I.uu.trim() + ')', every: Math.max(1, Math.ceil(bl.length / 10)), dotsMax: 24,
-      ref: I.im || I.relay || !ok(mean) ? null : { value: mean, label: 'μ.ο.' } });
+    const chart = slLine({ w: 1120, h: 640, fs: 28, cats, series: s3, fmt: v => T(v), tick: v => T(v), xTitle: _t('50άρι (') + I.uu.trim() + ')', every: Math.max(1, Math.ceil(bl.length / 10)), dotsMax: 24,
+      ref: I.im || I.relay || !ok(mean) ? null : { value: mean, label: _t('μ.ο.') } });
     let tiles = '';
     if (!I.im && !I.relay) {
       const nb = bl.length, hh = Math.floor(nb / 2), h1 = sum(bl.slice(0, hh), 'time'), h2 = sum(bl.slice(hh), 'time');
@@ -2893,15 +2936,15 @@ var SwimV2 = (function () {
       const sd = Math.sqrt(avg(timed, bk => (bk.time - mean) * (bk.time - mean)));
       const fast = timed.length ? timed.reduce((p0, q0) => q0.time < p0.time ? q0 : p0) : null, slow = timed.length ? timed.reduce((p0, q0) => q0.time > p0.time ? q0 : p0) : null;
       const rel = (h2 - h1) / (h1 + h2);
-      const type = !ok(rel) ? '–' : rel < -0.002 ? 'Αρνητικός' : rel < 0.012 ? (bl[nb - 1].time < mean - 0.3 ? 'Σταθερός, δυνατό τέλος' : 'Σταθερός') : 'Θετικός';
+      const type = !ok(rel) ? '–' : rel < -0.002 ? _t('Αρνητικός') : rel < 0.012 ? (bl[nb - 1].time < mean - 0.3 ? _t('Σταθερός, δυνατό τέλος') : _t('Σταθερός')) : _t('Θετικός');
       const last2 = sum(bl.slice(-2), 'time');
-      tiles = [['Ρυθμός αγώνα', type, ok(h2 - h1) ? `2ο μισό ${S(h2 - h1)} s` : ''], ['Διακύμανση 50άρι', ok(sd / mean) ? (100 * sd / mean).toFixed(1) + '<small> %</small>' : '–', `τυπική απόκλιση ${F(sd)} s`],
-        fast ? ['Πιο γρήγορο / αργό', `${T(fast.time)}<small> / </small>${T(slow.time)}`, `στα ${fast.to} και ${slow.to}${I.u}`] : null,
-        ['Τελευταίο 100άρι', T(last2) + '<small> s</small>', slVs(I, last2, sum(b.blocks.slice(-2), 'time'), sum(c.blocks.slice(-2), 'time'), 'lower', v => T(v))]]
+      tiles = [[_t('Ρυθμός αγώνα'), type, ok(h2 - h1) ? _l`2ο μισό ${S(h2 - h1)} s` : ''], [_t('Διακύμανση 50άρι'), ok(sd / mean) ? (100 * sd / mean).toFixed(1) + '<small> %</small>' : '–', _l`τυπική απόκλιση ${F(sd)} s`],
+        fast ? [_t('Πιο γρήγορο / αργό'), `${T(fast.time)}<small> / </small>${T(slow.time)}`, _l`στα ${fast.to} και ${slow.to}${I.u}`] : null,
+        [_t('Τελευταίο 100άρι'), T(last2) + '<small> s</small>', slVs(I, last2, sum(b.blocks.slice(-2), 'time'), sum(c.blocks.slice(-2), 'time'), 'lower', v => T(v))]]
         .filter(q => q).map(([l, v, s]) => `<div class="tl"><div class="lab">${l}</div><div class="val">${v}</div><div class="sub">${s}</div></div>`).join('');
     }
     const body = `<div class="pc"><div class="pc-l">${chart}${slLegend(I)}</div><div class="pc-r">${tiles}</div></div>`;
-    return slFrame('v', I, 'Ρυθμός αγώνα', 'Ο χρόνος κάθε 50άρι' + (I.im || I.relay ? '' : ' · η διακεκομμένη: ο μέσος όρος από το 2ο 50άρι'), body, n, N, 'pcp');
+    return slFrame('v', I, _t('Ρυθμός αγώνα'), _t('Ο χρόνος κάθε 50άρι') + (I.im || I.relay ? '' : _t(' · η διακεκομμένη: ο μέσος όρος από το 2ο 50άρι')), body, n, N, 'pcp');
   }
 
   /** The clean swimming of the segments (the rows with a rate): the speed, the rate and the cycle length of the race, the PB, the reference. */
@@ -2919,10 +2962,10 @@ var SwimV2 = (function () {
       return `<div class="sk"><div class="lab">${esc(title)}</div><div class="val">${F(va, nd)}<small> ${unit}</small></div>${slVs(I, va, vb, vc, better, v => F(v, nd), nd)}
         ${slLine({ w: 540, h: 420, fs: 22, cats, series: s3, fmt: v => F(v, nd), end: false, every: Math.max(1, Math.ceil(cats.length / 6)) })}</div>`;
     };
-    const body = `<div class="sks">${panel('Ταχύτητα κολύμβησης', 'm/s', r => r.vel, a.avg.vClean, b.avg.vClean, c.avg.vClean, 'higher', 2)}
-      ${panel('Συχνότητα', 'κύκλ./λ.', r => r.sr, a.avg.sr, b.avg.sr, c.avg.sr, 'none', 1)}
-      ${panel('Μήκος κύκλου', 'μ.', r => r.sl, a.avg.sl, b.avg.sl, c.avg.sl, 'higher', 2)}</div>` + slLegend(I);
-    return slFrame('v', I, 'Χεριές', 'Η καθαρή κολύμβηση: 15 μ. μετά τον τοίχο ως 5 μ. πριν τον επόμενο · ταχύτητα = συχνότητα × μήκος κύκλου', body, n, N, 'skp');
+    const body = `<div class="sks">${panel(_t('Ταχύτητα κολύμβησης'), 'm/s', r => r.vel, a.avg.vClean, b.avg.vClean, c.avg.vClean, 'higher', 2)}
+      ${panel(_t('Συχνότητα'), _t('κύκλ./λ.'), r => r.sr, a.avg.sr, b.avg.sr, c.avg.sr, 'none', 1)}
+      ${panel(_t('Μήκος κύκλου'), _t('μ.'), r => r.sl, a.avg.sl, b.avg.sl, c.avg.sl, 'higher', 2)}</div>` + slLegend(I);
+    return slFrame('v', I, _t('Χεριές'), _t('Η καθαρή κολύμβηση: 15 μ. μετά τον τοίχο ως 5 μ. πριν τον επόμενο · ταχύτητα = συχνότητα × μήκος κύκλου'), body, n, N, 'skp');
   }
 
   function slStartTrack(s, I, w, fs, first) {
@@ -2934,7 +2977,7 @@ var SwimV2 = (function () {
     let g = `<rect x="${x0}" y="${yT}" width="${x1 - x0}" height="${th}" rx="${th / 2}" fill="rgba(255,255,255,0.08)"/>`;
     // (2.33.0) The name of a stretch from its two ends: without the entry the stretch to the breakout is the flight and the under water
     // together (a leg of a relay whose entry is not marked), not the flight alone.
-    const nameOf = (A, B) => A.name === f0 ? (B.name === 'Είσοδος' ? 'Πτήση' : B.name === 'Έξοδος' ? 'Πτήση + υποβρύχια' : 'Ως τα 15' + I.u)
+    const nameOf = (A, B) => A.name === f0 ? (B.name === 'Είσοδος' ? 'Πτήση' : B.name === 'Έξοδος' ? 'Πτήση + υποβρύχια' : _t('Ως τα 15') + I.u)
       : A.name === 'Είσοδος' ? (B.name === 'Έξοδος' ? 'Υποβρύχια φάση' : 'Υποβρύχια + κολύμβηση') : 'Κολύμβηση';
     const shortOf = { 'Πτήση + υποβρύχια': 'Πτ. + υποβρ.', 'Υποβρύχια + κολύμβηση': 'Υποβρ. + κολ.' };
     const cols = { 'Πτήση': '#5A8EDC', 'Υποβρύχια φάση': '#2BB3A0', 'Κολύμβηση': '#F08A3E', 'Πτήση + υποβρύχια': '#4AA2C8', 'Υποβρύχια + κολύμβηση': '#9AA27A' };
@@ -2942,14 +2985,14 @@ var SwimV2 = (function () {
     for (let i = 0; i < ev.length - 1; i++) {
       const A = ev[i], B = ev[i + 1], nm = nameOf(A, B), xa = Xd(A.d), xb = Xd(B.d);
       g += `<rect x="${(xa + 3).toFixed(1)}" y="${yT}" width="${Math.max(2, xb - xa - 6).toFixed(1)}" height="${th}" rx="${th / 2}" fill="${cols[nm] || '#5A8EDC'}"/>`;
-      const label = nm === 'Υποβρύχια φάση' && ok(s.kicks) ? `${nm} · ${s.kicks} δελφ.` : nm;
-      if (xb - xa > fs * 4) g += `<text x="${((xa + xb) / 2).toFixed(1)}" y="${(yT + th * 0.5 + fs * 0.33).toFixed(1)}" text-anchor="middle" font-size="${fs * 0.8}" font-weight="800" fill="#0B111A">${esc(xb - xa > fs * 9 ? label : (shortOf[nm] || nm.split(' ')[0]))}</text>`;
+      const label = nm === 'Υποβρύχια φάση' && ok(s.kicks) ? _l`${_t(nm)} · ${s.kicks} δελφ.` : _t(nm);
+      if (xb - xa > fs * 4) g += `<text x="${((xa + xb) / 2).toFixed(1)}" y="${(yT + th * 0.5 + fs * 0.33).toFixed(1)}" text-anchor="middle" font-size="${fs * 0.8}" font-weight="800" fill="#0B111A">${esc(xb - xa > fs * 9 ? label : _t(shortOf[nm] || nm.split(' ')[0]))}</text>`;
       if (ok(vel[nm])) g += `<text x="${((xa + xb) / 2).toFixed(1)}" y="${(yT + th + fs * 1.75).toFixed(1)}" text-anchor="middle" font-size="${fs * 0.95}" font-weight="800" fill="#FFFFFF">${F(vel[nm])} <tspan font-size="${fs * 0.7}" font-weight="600" fill="${K.dim}">m/s</tspan></text>`;
     }
     ev.forEach((e, i) => {
       const xx = Xd(e.d), anchor = i === 0 ? 'start' : i === ev.length - 1 ? 'end' : 'middle';
       g += `<line x1="${xx.toFixed(1)}" x2="${xx.toFixed(1)}" y1="${yT - fs * 0.5}" y2="${yT + th + fs * 0.5}" stroke="#FFFFFF" stroke-width="3"/>`;
-      g += `<text x="${xx.toFixed(1)}" y="${(yT - fs * 1.75).toFixed(1)}" text-anchor="${anchor}" font-size="${fs * 0.8}" fill="${K.dim}" font-weight="700">${esc(upper(e.name))}</text>`;
+      g += `<text x="${xx.toFixed(1)}" y="${(yT - fs * 1.75).toFixed(1)}" text-anchor="${anchor}" font-size="${fs * 0.8}" fill="${K.dim}" font-weight="700">${esc(upper(_t(e.name)))}</text>`;
       g += `<text x="${xx.toFixed(1)}" y="${(yT - fs * 0.6).toFixed(1)}" text-anchor="${anchor}" font-size="${fs * 1.05}" fill="#FFFFFF" font-weight="800">${F(e.t)} s${e.d > 0 && e.d < 15 ? ` <tspan fill="${K.cyan}">· ${F(e.d)}${I.u}</tspan>` : ''}</text>`;
     });
     return `<svg class="slc" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">${g}</svg>`;
@@ -2958,36 +3001,36 @@ var SwimV2 = (function () {
   function vStart(x, I, R, n, N) {
     const a = x.race, b = x.pb, c = x.ref, s = a.start, f = a.finish;
     const t = (lab, v, unit, vb, vc, better, nd) => `<div class="tl"><div class="lab">${lab}</div><div class="val">${F(v, nd)}<small> ${unit}</small></div>${slVs(I, v, vb, vc, better, q => F(q, nd), nd)}</div>`;
-    const startTiles = [ok(s.block) ? t('Βατήρας', s.block, 's', b.start.block, c.start.block, 'lower') : '',
-      ok(s.entryDist) ? t('Είσοδος', s.entryDist, 'μ.', b.start.entryDist, c.start.entryDist, 'higher') : '',
-      ok(s.kicks) ? `<div class="tl"><div class="lab">Δελφινισμοί</div><div class="val">${F(s.kicks, 0)}</div>${slVs(I, s.kicks, b.start.kicks, c.start.kicks, 'none', q => F(q, 0), 0)}</div>` : '',
-      ok(s.bd) ? t('Έξοδος', s.bd, 'μ.', b.start.bd, c.start.bd, 'higher') : '',
+    const startTiles = [ok(s.block) ? t(_t('Βατήρας'), s.block, 's', b.start.block, c.start.block, 'lower') : '',
+      ok(s.entryDist) ? t(_t('Είσοδος'), s.entryDist, _t('μ.'), b.start.entryDist, c.start.entryDist, 'higher') : '',
+      ok(s.kicks) ? _l`<div class="tl"><div class="lab">Δελφινισμοί</div><div class="val">${F(s.kicks, 0)}</div>${slVs(I, s.kicks, b.start.kicks, c.start.kicks, 'none', q => F(q, 0), 0)}</div>` : '',
+      ok(s.bd) ? t(_t('Έξοδος'), s.bd, _t('μ.'), b.start.bd, c.start.bd, 'higher') : '',
       t('15' + I.u, s.t15, 's', b.start.t15, c.start.t15, 'lower')].join('');
-    const finTiles = [t('Τελευταία 5' + I.u, f.last5, 's', b.finish.last5, c.finish.last5, 'lower'),
-      ok(f.lastGap) ? t('Τελ. χεριά → επαφή', f.lastGap, 's', b.finish.lastGap, c.finish.lastGap, 'lower') : '',
-      ok(f.vLast5) ? t('Ταχύτητα τελ. 5' + I.u, f.vLast5, 'm/s', b.finish.vLast5, c.finish.vLast5, 'higher') : '',
-      ok(f.lastXt) ? t(`Τελευταία ${f.lastX}${I.u}`, f.lastXt, 's', b.finish.lastXt, c.finish.lastXt, 'lower') : ''].join('');
-    const body = `<div class="trk">${slStartTrack(s, I, 1728, 28)}</div><div class="tl5">${startTiles}</div><div class="sl-sub2">Τερματισμός</div><div class="tl4">${finTiles}</div>`;
-    return slFrame('v', I, 'Εκκίνηση και τερματισμός', `Από το σήμα ως τα 15${I.u}: οι χρόνοι από το σήμα, οι αποστάσεις από τον τοίχο`, body, n, N, 'stp');
+    const finTiles = [t(_t('Τελευταία 5') + I.u, f.last5, 's', b.finish.last5, c.finish.last5, 'lower'),
+      ok(f.lastGap) ? t(_t('Τελ. χεριά → επαφή'), f.lastGap, 's', b.finish.lastGap, c.finish.lastGap, 'lower') : '',
+      ok(f.vLast5) ? t(_t('Ταχύτητα τελ. 5') + I.u, f.vLast5, 'm/s', b.finish.vLast5, c.finish.vLast5, 'higher') : '',
+      ok(f.lastXt) ? t(_l`Τελευταία ${f.lastX}${I.u}`, f.lastXt, 's', b.finish.lastXt, c.finish.lastXt, 'lower') : ''].join('');
+    const body = _l`<div class="trk">${slStartTrack(s, I, 1728, 28)}</div><div class="tl5">${startTiles}</div><div class="sl-sub2">Τερματισμός</div><div class="tl4">${finTiles}</div>`;
+    return slFrame('v', I, _t('Εκκίνηση και τερματισμός'), _l`Από το σήμα ως τα 15${I.u}: οι χρόνοι από το σήμα, οι αποστάσεις από τον τοίχο`, body, n, N, 'stp');
   }
 
   function vTurns(x, I, R, n, N) {
     const a = x.race, tA = realTurns(a), tB = realTurns(x.pb), tC = realTurns(x.ref);
     const mean = avg(tA, 'inOut');
-    const foot = `<div class="tr-m"><span>Μέσος όρος <b>${F(mean)} s</b></span>${slVs(I, mean, avg(tB, 'inOut'), avg(tC, 'inOut'), 'lower', v => F(v))}</div>`;
-    const title = `Στροφές (${tA.length})`, sub = `Από 5${I.u} πριν ως 15${I.u} μετά τον τοίχο: η άφιξη, η στροφή και η έξοδος`;
+    const foot = _l`<div class="tr-m"><span>Μέσος όρος <b>${F(mean)} s</b></span>${slVs(I, mean, avg(tB, 'inOut'), avg(tC, 'inOut'), 'lower', v => F(v))}</div>`;
+    const title = _l`Στροφές (${tA.length})`, sub = _l`Από 5${I.u} πριν ως 15${I.u} μετά τον τοίχο: η άφιξη, η στροφή και η έξοδος`;
     if (tA.length > 3) {
       // Many turns: each one in the race (the −5/+15), as the chart of the page, and the numbers of all of them.
       const cats = tA.map(t => String(t.wall));
       const s3 = [{ values: tA.map(t => t.inOut), color: K.race, main: true }];
       if (I.has.pb) s3.push({ values: tA.map((t, i) => tB[i] ? tB[i].inOut : NaN), color: K.pb, dash: 'dash', width: 4, dots: false });
       if (I.has.ref) s3.push({ values: tA.map((t, i) => tC[i] ? tC[i].inOut : NaN), color: K.ref, dash: 'dot', width: 4, dots: false });
-      const chart = slLine({ w: 1180, h: 560, fs: 26, cats, series: s3, xTitle: 'τοίχος (' + I.uu.trim() + ')', every: Math.max(1, Math.ceil(cats.length / 10)), ticks: 4, dotsMax: 24 });
+      const chart = slLine({ w: 1180, h: 560, fs: 26, cats, series: s3, xTitle: _t('τοίχος (') + I.uu.trim() + ')', every: Math.max(1, Math.ceil(cats.length / 10)), ticks: 4, dotsMax: 24 });
       const timed = tA.filter(t => ok(t.inOut));
       const best = timed.length ? timed.reduce((p0, q0) => q0.inOut < p0.inOut ? q0 : p0) : null, worst = timed.length ? timed.reduce((p0, q0) => q0.inOut > p0.inOut ? q0 : p0) : null;
-      const tiles = [['Μέσος όρος', `${F(mean)}<small> s</small>`, slVs(I, mean, avg(tB, 'inOut'), avg(tC, 'inOut'), 'lower', v => F(v))],
-        best ? ['Η καλύτερη', `${F(best.inOut)}<small> s</small>`, `στα ${best.wall}${I.u}`] : null, worst ? ['Η πιο αργή', `${F(worst.inOut)}<small> s</small>`, `στα ${worst.wall}${I.u}`] : null,
-        ['Έξοδος · δελφινισμοί', `${F(avg(tA, 'bd'))}<small>${I.u}</small> · ${F(avg(tA, 'kicks'), 1)}`, 'μέσοι όροι']].filter(q => q)
+      const tiles = [[_t('Μέσος όρος'), `${F(mean)}<small> s</small>`, slVs(I, mean, avg(tB, 'inOut'), avg(tC, 'inOut'), 'lower', v => F(v))],
+        best ? [_t('Η καλύτερη'), `${F(best.inOut)}<small> s</small>`, _l`στα ${best.wall}${I.u}`] : null, worst ? [_t('Η πιο αργή'), `${F(worst.inOut)}<small> s</small>`, _l`στα ${worst.wall}${I.u}`] : null,
+        [_t('Έξοδος · δελφινισμοί'), `${F(avg(tA, 'bd'))}<small>${I.u}</small> · ${F(avg(tA, 'kicks'), 1)}`, _t('μέσοι όροι')]].filter(q => q)
         .map(([l, v, s0]) => `<div class="tl"><div class="lab">${l}</div><div class="val">${v}</div><div class="sub">${s0}</div></div>`).join('');
       return slFrame('v', I, title, sub, `<div class="pc"><div class="pc-l">${chart}${slLegend(I)}</div><div class="pc-r">${tiles}</div></div>`, n, N, 'pcp');
     }
@@ -3000,7 +3043,7 @@ var SwimV2 = (function () {
         <div class="tr-t"><div>${F(t.inOut)}<small> s</small></div>${cmp}</div>
         <div class="tr-x"><span>${ok(t.bd) ? F(t.bd) + '<small>' + I.u + '</small>' : '–'}</span><span>${ok(t.kicks) ? F(t.kicks, 0) : '–'}</span><span>${ok(t.uw) ? F(t.uw) + '<small> s</small>' : '–'}</span></div></div>`;
     };
-    const head = `<div class="tr h"><div>τοίχος</div><div class="tr-hb"><span><i class="in"></i>−5 → τοίχος</span><span><i class="out"></i>τοίχος → +15</span></div><div>−5 / +15</div><div class="tr-x"><span>έξοδος</span><span>δελφ.</span><span>υποβρύχια</span></div></div>`;
+    const head = _l`<div class="tr h"><div>τοίχος</div><div class="tr-hb"><span><i class="in"></i>−5 → τοίχος</span><span><i class="out"></i>τοίχος → +15</span></div><div>−5 / +15</div><div class="tr-x"><span>έξοδος</span><span>δελφ.</span><span>υποβρύχια</span></div></div>`;
     return slFrame('v', I, title, sub, `<div class="trs${tA.length > 3 ? ' c4' : ''}">${head}${tA.map(row).join('')}</div>` + foot, n, N, 'trp');
   }
 
@@ -3015,20 +3058,20 @@ var SwimV2 = (function () {
         pb: tOf(x.pb, e) - tOf(x.pb, s0), ref: tOf(x.ref, e) - tOf(x.ref, s0) });
     }
     const size = rows.length <= 4 ? ' xl' : rows.length <= 6 ? '' : ' sm';
-    const tbl = `<table class="spl${size}"><thead><tr><th>${step}άρι</th><th>Χρόνος</th><th>Ενδιάμεσος</th>${step === 50 ? '<th>25 + 25</th>' : ''}<th>m/s</th><th>Χεριές</th><th>ΔΑΚ</th>${I.has.pb ? `<th>Δ ${esc(I.pbShort)}</th>` : ''}${I.has.ref ? '<th>Δ Αναφ.</th>' : ''}</tr></thead><tbody>
+    const tbl = _l`<table class="spl${size}"><thead><tr><th>${step}άρι</th><th>Χρόνος</th><th>Ενδιάμεσος</th>${step === 50 ? '<th>25 + 25</th>' : ''}<th>m/s</th><th>Χεριές</th><th>ΔΑΚ</th>${I.has.pb ? _l`<th>Δ ${esc(I.pbShort)}</th>` : ''}${I.has.ref ? _t('<th>Δ Αναφ.</th>') : ''}</tr></thead><tbody>
       ${rows.map(r => `<tr><td class="l">${r.s0}–${r.e}</td><td class="c">${T(r.cum)}</td><td class="b">${T(r.split)}</td>${step === 50 ? `<td>${r.halves.every(ok) ? `${F(r.halves[0])} + ${F(r.halves[1])}` : '–'}</td>` : ''}<td>${F(r.v)}</td><td>${ok(r.strokes) ? F(r.strokes, 0) : '–'}</td><td>${F(r.dak)}</td>${I.has.pb ? `<td>${sChip(r.split - r.pb, 'lower') || '–'}</td>` : ''}${I.has.ref ? `<td>${sChip(r.split - r.ref, 'lower') || '–'}</td>` : ''}</tr>`).join('')}
       </tbody></table>`;
-    return slFrame('v', I, 'Περάσματα', `Ο χρόνος, ο ενδιάμεσος και η ταχύτητα ανά ${step}${I.u}`, tbl, n, N, 'spp');
+    return slFrame('v', I, _t('Περάσματα'), _l`Ο χρόνος, ο ενδιάμεσος και η ταχύτητα ανά ${step}${I.u}`, tbl, n, N, 'spp');
   }
 
   function vLegs(x, I, R, n, N) {
     const a = x.race, legs = a.legs || [];
     const cl = I.has.ref && x.ref.legs ? x.ref.legs : I.has.pb && x.pb.legs ? x.pb.legs : null;
-    const cname = I.has.ref ? 'Αναφ.' : esc(I.pbShort);
-    const tiles = legs.map((l, i) => `<div class="tl"><div class="lab">Σκέλος ${i + 1} · ${esc(STYLE_NAME[l.style] || '')}</div>${(I.swimmers || [])[i] ? `<div class="who">${esc(I.swimmers[i])}</div>` : ''}
+    const cname = I.has.ref ? _t('Αναφ.') : esc(I.pbShort);
+    const tiles = legs.map((l, i) => _l`<div class="tl"><div class="lab">Σκέλος ${i + 1} · ${esc(STYLE_NAME[l.style] || '')}</div>${(I.swimmers || [])[i] ? `<div class="who">${esc(I.swimmers[i])}</div>` : ''}
       <div class="val">${T(l.split)}</div>${cl && ok(cl[i].split) ? `<div class="sub">${cname} ${T(cl[i].split)} ${sChip(l.split - cl[i].split, 'lower')}</div>` : ''}
-      <div class="more"><span><em>${i > 0 ? 'αλλαγή' : 'βατήρας'}</em>${i > 0 ? (ok(l.ex) ? F(l.ex) + ' s' : '–') : (ok(l.reaction) ? F(l.reaction) + ' s' : '–')}</span><span><em>ΔΑΚ</em>${F(l.dak)}</span><span><em>κολύμβηση</em>${F(l.vClean)} m/s</span></div></div>`).join('');
-    return slFrame('v', I, 'Τα σκέλη', 'Ο χρόνος κάθε σκέλους, η αλλαγή, ο ΔΑΚ και η ταχύτητα της κολύμβησης', `<div class="tl4 fill">${tiles}</div>`, n, N, 'lgp');
+      <div class="more"><span><em>${i > 0 ? _t('αλλαγή') : _t('βατήρας')}</em>${i > 0 ? (ok(l.ex) ? F(l.ex) + ' s' : '–') : (ok(l.reaction) ? F(l.reaction) + ' s' : '–')}</span><span><em>ΔΑΚ</em>${F(l.dak)}</span><span><em>κολύμβηση</em>${F(l.vClean)} m/s</span></div></div>`).join('');
+    return slFrame('v', I, _t('Τα σκέλη'), _t('Ο χρόνος κάθε σκέλους, η αλλαγή, ο ΔΑΚ και η ταχύτητα της κολύμβησης'), `<div class="tl4 fill">${tiles}</div>`, n, N, 'lgp');
   }
 
   function vStyles(x, I, R, n, N) {
@@ -3036,10 +3079,10 @@ var SwimV2 = (function () {
     const tiles = [0, 1, 2, 3].map(i => {
       const s0 = i * step, e = s0 + step, t = m => tOf(m, e) - tOf(m, s0);
       const bl = a.blocks.filter(bk => bk.from >= s0 - 1e-9 && bk.to <= e + 1e-9);
-      return `<div class="tl"><div class="lab">${esc(STYLE_NAME[IM_ORDER[i]])} · ${s0}–${e}${I.u}</div><div class="val">${T(t(a))}</div>${slVs(I, t(a), t(x.pb), t(x.ref), 'lower', v => T(v))}
+      return _l`<div class="tl"><div class="lab">${esc(STYLE_NAME[IM_ORDER[i]])} · ${s0}–${e}${I.u}</div><div class="val">${T(t(a))}</div>${slVs(I, t(a), t(x.pb), t(x.ref), 'lower', v => T(v))}
         <div class="more"><span><em>ΔΑΚ</em>${F(avg(bl, 'dak'))}</span><span><em>συχνότητα</em>${F(avg(bl, 'sr'), 1)}</span><span><em>μήκος κύκλου</em>${F(avg(bl, 'sl'))} μ.</span></div></div>`;
     }).join('');
-    return slFrame('v', I, 'Ανά στυλ', 'Ο χρόνος, ο ΔΑΚ, η συχνότητα και το μήκος κύκλου κάθε στυλ της μικτής', `<div class="tl4 fill">${tiles}</div>`, n, N, 'lgp');
+    return slFrame('v', I, _t('Ανά στυλ'), _t('Ο χρόνος, ο ΔΑΚ, η συχνότητα και το μήκος κύκλου κάθε στυλ της μικτής'), `<div class="tl4 fill">${tiles}</div>`, n, N, 'lgp');
   }
 
   // ---- (2.33.0) a relay as the races of its legs (16:9 and 4:5)
@@ -3055,7 +3098,7 @@ var SwimV2 = (function () {
   const sEx = (t, short) => {
     if (!ok(t)) return '';
     const z = exZone(t);
-    const say = !short ? exVerdict(t) : z === 0 ? 'άκυρη' : z === 1 ? `${F(0.10 - t)} κάτω · ρίσκο` : z === 2 ? 'στη ζώνη' : `+${F(t - 0.20)} πάνω`;
+    const say = !short ? exVerdict(t) : z === 0 ? _t('άκυρη') : z === 1 ? _l`${F(0.10 - t)} κάτω · ρίσκο` : z === 2 ? _t('στη ζώνη') : _l`+${F(t - 0.20)} πάνω`;
     return `<span class="xz z${z}">${say}</span>`;
   };
 
@@ -3063,10 +3106,10 @@ var SwimV2 = (function () {
   function slDial(v, z, values, S, id) {
     const W = Math.round(S * 0.86), H = Math.round(S * 0.6), cx = W / 2, cy = Math.round(S * 0.4);
     const d = dakDial({ S, cx, cy, value: v, zones: z, values, tick: Math.round(S * 0.044), id });
-    const zone = d.zone >= 0 ? DAK_ZONE[d.zone] : 'ΧΩΡΙΣ ΖΩΝΕΣ', zc = d.zone >= 0 ? d.color : '#8CA0B6';
+    const zone = d.zone >= 0 ? DAK_ZONE[d.zone] : _t('ΧΩΡΙΣ ΖΩΝΕΣ'), zc = d.zone >= 0 ? d.color : '#8CA0B6';
     const f = q => (S * q).toFixed(1);
     return `<svg class="sdl" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">${d.svg}` +
-      `<text x="${cx}" y="${f(0.29)}" text-anchor="middle" font-size="${f(0.04)}" font-weight="800" letter-spacing="${f(0.014)}" fill="#7CC8D6">ΔΑΚ</text>` +
+      _l`<text x="${cx}" y="${f(0.29)}" text-anchor="middle" font-size="${f(0.04)}" font-weight="800" letter-spacing="${f(0.014)}" fill="#7CC8D6">ΔΑΚ</text>` +
       `<text x="${cx}" y="${f(0.45)}" text-anchor="middle" font-size="${f(0.15)}" font-weight="600" fill="#FFFFFF" class="sdv">${ok(v) ? F(v) : '–'}</text>` +
       `<rect x="${(cx - S * 0.14).toFixed(1)}" y="${f(0.485)}" width="${f(0.28)}" height="${f(0.062)}" rx="${f(0.031)}" fill="${zc}" fill-opacity="${d.zone >= 0 ? 0.2 : 0.1}"/>` +
       `<text x="${cx}" y="${f(0.529)}" text-anchor="middle" font-size="${f(0.036)}" font-weight="800" letter-spacing="${f(0.01)}" fill="${zc}">${zone}</text></svg>`;
@@ -3096,17 +3139,17 @@ var SwimV2 = (function () {
     const a = x.race, b = x.pb, c = x.ref;
     const subs = [];
     if (I.has.pb) subs.push(`<span>${esc(I.pbShort)} ${T(b.final)} ${sChip(a.final - b.final, 'lower')}</span>`);
-    if (I.has.ref) subs.push(`<span>Αναφ. ${T(c.final)} ${sChip(a.final - c.final, 'lower')}</span>`);
-    if (!subs.length && ok(a.final)) subs.push(`<span>μέση ταχύτητα ${F(I.D * a.k / a.final)} m/s</span>`);
-    const head = `<div class="ov-top"><span class="kick">ΑΝΑΛΥΣΗ ΑΓΩΝΑ · RACE ANALYSIS</span>${I.round ? `<span class="pill">${esc(upper(I.round))}</span>` : ''}</div>
+    if (I.has.ref) subs.push(_l`<span>Αναφ. ${T(c.final)} ${sChip(a.final - c.final, 'lower')}</span>`);
+    if (!subs.length && ok(a.final)) subs.push(_l`<span>μέση ταχύτητα ${F(I.D * a.k / a.final)} m/s</span>`);
+    const head = _l`<div class="ov-top"><span class="kick">ΑΝΑΛΥΣΗ ΑΓΩΝΑ · RACE ANALYSIS</span>${I.round ? `<span class="pill">${esc(upper(I.round))}</span>` : ''}</div>
       <div class="ov-main rlm"><div class="ov-who"><div class="ov-ev">${esc(I.title)}${I.kind ? ` <span>${esc(I.kind)}</span>` : ''}</div><div class="ov-name">${esc(I.who)}</div>
         <div class="ov-meta">${I.meta.map(esc).join(' · ')}</div></div>
         <div class="ov-time"><div class="lab">Τελικός χρόνος</div><div class="big">${T(a.final)}</div><div class="ov-subs">${subs.join('')}</div></div></div>`;
     const tiles = a.legs.map((l, i) => {
       const ex = i > 0 ? exTimeOf(x, i) : NaN;
-      return `<div class="tl"><div class="lab">${sDot(i)}Σκέλος ${i + 1} · ${esc(STYLE_NAME[l.style])}</div><div class="who">${esc(legName(x, I, i)) || '&nbsp;'}</div>
-        <div class="val">${T(l.split)}</div><div class="sub">${i === 0 ? 'από το σήμα' : 'από την επαφή'} · σωρευτικός ${T(l.cum)}</div>
-        <div class="more"><span><em>${i > 0 ? 'αλλαγή' : 'βατήρας'}</em>${i > 0 ? (ok(ex) ? `<b class="xv z${exZone(ex)}">${F(ex)} s</b>` : '–') : (ok(l.reaction) ? F(l.reaction) + ' s' : '–')}</span>
+      return _l`<div class="tl"><div class="lab">${sDot(i)}Σκέλος ${i + 1} · ${esc(STYLE_NAME[l.style])}</div><div class="who">${esc(legName(x, I, i)) || '&nbsp;'}</div>
+        <div class="val">${T(l.split)}</div><div class="sub">${i === 0 ? _t('από το σήμα') : _t('από την επαφή')} · σωρευτικός ${T(l.cum)}</div>
+        <div class="more"><span><em>${i > 0 ? _t('αλλαγή') : _t('βατήρας')}</em>${i > 0 ? (ok(ex) ? `<b class="xv z${exZone(ex)}">${F(ex)} s</b>` : '–') : (ok(l.reaction) ? F(l.reaction) + ' s' : '–')}</span>
           <span><em>ΔΑΚ</em><b>${F(l.dak)}${sZone(legZonesOf(x, i), l.dak)}</b></span></div></div>`;
     }).join('');
     return slFrame('v', I, '', '', head + `<div class="tl4 fill rlo">${tiles}</div>`, n, N, 'ov rlv');
@@ -3120,47 +3163,47 @@ var SwimV2 = (function () {
     const prev = first ? '' : legName(x, I, i - 1);
     const t = (lab, v, unit, sub, cls) => `<div class="tl${cls ? ' ' + cls : ''}"><div class="lab">${lab}</div><div class="val">${v}${unit ? `<small> ${unit}</small>` : ''}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
     const ex = first ? NaN : exTimeOf(x, i);
-    const tiles = [first ? t('Βατήρας', F(s.block), 's', 'από το σήμα ως τα πόδια') : t('Αλλαγή', F(ex), 's', sEx(ex, true)),
-      t('15' + IL.u, F(s.t15), 's', first ? 'από το σήμα' : 'από την επαφή'),
-      t('Έξοδος', ok(s.bd) ? F(s.bd, 1) : '–', ok(s.bd) ? IL.uu.trim() : '', ok(s.kicks) ? `${F(s.kicks, 0)} δελφινισμοί` : ''),
-      t(i === 3 ? 'Τερματισμός' : 'Άφιξη', F(am.finish.last5), 's', `τελευταία 5${IL.u} ως την ${i === 3 ? 'επαφή' : 'αλλαγή'}`)];
+    const tiles = [first ? t(_t('Βατήρας'), F(s.block), 's', _t('από το σήμα ως τα πόδια')) : t(_t('Αλλαγή'), F(ex), 's', sEx(ex, true)),
+      t('15' + IL.u, F(s.t15), 's', first ? _t('από το σήμα') : _t('από την επαφή')),
+      t(_t('Έξοδος'), ok(s.bd) ? F(s.bd, 1) : '–', ok(s.bd) ? IL.uu.trim() : '', ok(s.kicks) ? _l`${F(s.kicks, 0)} δελφινισμοί` : ''),
+      t(i === 3 ? _t('Τερματισμός') : _t('Άφιξη'), F(am.finish.last5), 's', _l`τελευταία 5${IL.u} ως την ${i === 3 ? _t('επαφή') : _t('αλλαγή')}`)];
     const turns = realTurns(am);
-    const strip = am.blocks.map(bk => `<div class="st"><div class="st-l">${bk.from}–${bk.to}${IL.u}</div><div class="st-v">${T(bk.time)}</div><div class="st-d">ΔΑΚ ${F(bk.dak)}</div></div>`).join('') +
-      (turns.length === 1 ? turns.map(tn => `<div class="st t"><div class="st-l">Στροφή ${tn.wall}${IL.u}</div><div class="st-v">${F(tn.inOut)}</div><div class="st-d">−5 / +15 s</div></div>`).join('')
-        : turns.length > 1 ? `<div class="st t"><div class="st-l">Στροφές (${turns.length})</div><div class="st-v">${F(avg(turns, 'inOut'))}</div><div class="st-d">−5 / +15 s · μ.ο.</div></div>` : '');
-    const swim = `<div class="lg-sw"><span><em>συχνότητα</em>${F(am.avg.sr, 1)}</span><span><em>μήκος κύκλου</em>${F(am.avg.sl)}<small> μ.</small></span><span><em>κολύμβηση</em>${F(am.avg.vClean)}<small> m/s</small></span></div>`;
+    const strip = am.blocks.map(bk => _l`<div class="st"><div class="st-l">${bk.from}–${bk.to}${IL.u}</div><div class="st-v">${T(bk.time)}</div><div class="st-d">ΔΑΚ ${F(bk.dak)}</div></div>`).join('') +
+      (turns.length === 1 ? turns.map(tn => _l`<div class="st t"><div class="st-l">Στροφή ${tn.wall}${IL.u}</div><div class="st-v">${F(tn.inOut)}</div><div class="st-d">−5 / +15 s</div></div>`).join('')
+        : turns.length > 1 ? _l`<div class="st t"><div class="st-l">Στροφές (${turns.length})</div><div class="st-v">${F(avg(turns, 'inOut'))}</div><div class="st-d">−5 / +15 s · μ.ο.</div></div>` : '');
+    const swim = _l`<div class="lg-sw"><span><em>συχνότητα</em>${F(am.avg.sr, 1)}</span><span><em>μήκος κύκλου</em>${F(am.avg.sl)}<small> μ.</small></span><span><em>κολύμβηση</em>${F(am.avg.vClean)}<small> m/s</small></span></div>`;
     // The swimming as three more parts of the strip (the slide).
-    const swimSt = `<div class="st w"><div class="st-l">Συχνότητα</div><div class="st-v">${F(am.avg.sr, 1)}</div><div class="st-d">κύκλοι / λεπτό</div></div>` +
-      `<div class="st w"><div class="st-l">Μήκος κύκλου</div><div class="st-v">${F(am.avg.sl)}</div><div class="st-d">μέτρα</div></div>` +
-      `<div class="st w"><div class="st-l">Κολύμβηση</div><div class="st-v">${F(am.avg.vClean)}</div><div class="st-d">m/s</div></div>`;
+    const swimSt = _l`<div class="st w"><div class="st-l">Συχνότητα</div><div class="st-v">${F(am.avg.sr, 1)}</div><div class="st-d">κύκλοι / λεπτό</div></div>` +
+      _l`<div class="st w"><div class="st-l">Μήκος κύκλου</div><div class="st-v">${F(am.avg.sl)}</div><div class="st-d">μέτρα</div></div>` +
+      _l`<div class="st w"><div class="st-l">Κολύμβηση</div><div class="st-v">${F(am.avg.vClean)}</div><div class="st-d">m/s</div></div>`;
     const name = legName(x, I, i);
     return { L, am, IL, l, s, first, prev, tiles, strip, swim, swimSt, name,
-      title: `Σκέλος ${i + 1}${name ? ' · ' + name : ''}`,
-      sub: `${IL.title} · ${first ? 'από το σήμα εκκίνησης' : `από την επαφή ${prev ? 'του ' + esc(prev) : 'του προηγούμενου'} (το σήμα του σκέλους)`}`,
-      time: `<div class="lg-t"><div class="lab">${sDot(i)}Χρόνος σκέλους</div><div class="big${T(l.split).length > 6 ? ' long' : ''}">${T(l.split)}</div><div class="sub">σωρευτικός ${T(l.cum)}<br>${F(IL.D * am.k / l.split)} m/s</div></div>`,
+      title: _l`Σκέλος ${i + 1}${name ? ' · ' + name : ''}`,
+      sub: `${IL.title} · ${first ? _t('από το σήμα εκκίνησης') : _l`από την επαφή ${prev ? _l`του ${esc(prev)}` : _t('του προηγούμενου')} (το σήμα του σκέλους)`}`,
+      time: _l`<div class="lg-t"><div class="lab">${sDot(i)}Χρόνος σκέλους</div><div class="big${T(l.split).length > 6 ? ' long' : ''}">${T(l.split)}</div><div class="sub">σωρευτικός ${T(l.cum)}<br>${F(IL.D * am.k / l.split)} m/s</div></div>`,
       dial: S => slDial(l.dak, legZonesOf(x, i), am.blocks.map(bk => bk.dak), S, 'lg' + i + '_' + S),
-      zoneNote: (() => { const z = legZonesOf(x, i); return z ? `ζώνες ${IL.title.toLowerCase()}${z.n > 0 ? ` · ${z.n} αναλύσεις μας` : ''}` : 'χωρίς ζώνες ακόμη για το ' + IL.title.toLowerCase(); })() };
+      zoneNote: (() => { const z = legZonesOf(x, i); return z ? _l`ζώνες ${IL.title.toLowerCase()}${z.n > 0 ? _l` · ${z.n} αναλύσεις μας` : ''}` : _t('χωρίς ζώνες ακόμη για το ') + IL.title.toLowerCase(); })() };
   }
 
   /** (16:9) Leg i as its own race: its time, its start or exchange and its track to the 15, its 50s, its dial of the ΔΑΚ, its swimming. */
   function vLeg(x, I, i, n, N) {
     const P = legParts(x, I, i);
     const body = `<div class="lg"><div class="lg-top">${P.time}<div class="tl4">${P.tiles.join('')}</div><div class="lg-r">${P.dial(380)}<div class="lg-dc">${esc(P.zoneNote)}</div></div></div>
-      <div class="trk">${slStartTrack(P.s, P.IL, 1728, 24, P.first ? 'Βατήρας' : 'Αλλαγή')}</div><div class="strip">${P.strip}${P.swimSt}</div></div>`;
+      <div class="trk">${slStartTrack(P.s, P.IL, 1728, 24, P.first ? _t('Βατήρας') : _t('Αλλαγή'))}</div><div class="strip">${P.strip}${P.swimSt}</div></div>`;
     return slFrame('v', I, P.title, P.sub, body, n, N, 'lgs');
   }
 
   /** The two frames of exchange i (the touch, the feet off the block): {{SNAP:id}}, put in by Kinovea. */
   function exPhotos(x, I, xc, i) {
     const t = xc.t, l = xc.l;
-    const ph = (id, color, cap, note) => `<div class="xph"><div class="im">${id ? `<img src="{{SNAP:${esc(id)}}}" alt="">` : '<span>χωρίς στιγμιότυπο</span>'}</div>
+    const ph = (id, color, cap, note) => `<div class="xph"><div class="im">${id ? `<img src="{{SNAP:${esc(id)}}}" alt="">` : _t('<span>χωρίς στιγμιότυπο</span>')}</div>
       <div class="cap"><i style="background:${color}"></i>${cap}${note ? ` <em>${note}</em>` : ''}</div></div>`;
-    return ph(xc.e.touchSnap, '#00C8FF', `Επαφή · ${T(xc.touch)}`, `πέρασμα ${l.from}${I.u} · το σήμα του σκέλους ${i + 1}`) +
-      ph(xc.e.offSnap, '#FF8040', `Πόδια φεύγουν · ${ok(t) ? S(t) + ' s' : '–'}`, ok(t) ? (t < 0 ? 'πριν από την επαφή' : 'μετά την επαφή') : '');
+    return ph(xc.e.touchSnap, '#00C8FF', _l`Επαφή · ${T(xc.touch)}`, _l`πέρασμα ${l.from}${I.u} · το σήμα του σκέλους ${i + 1}`) +
+      ph(xc.e.offSnap, '#FF8040', _l`Πόδια φεύγουν · ${ok(t) ? S(t) + ' s' : '–'}`, ok(t) ? (t < 0 ? _t('πριν από την επαφή') : _t('μετά την επαφή')) : '');
   }
 
   /** The names of an exchange on the dark: the one who arrives → the next one, with their colours. */
-  const exNames = (x, I, i) => `${sDot(i - 1)}${esc(legName(x, I, i - 1) || 'Σκέλος ' + i)} <span class="arr">→</span> ${sDot(i)}${esc(legName(x, I, i) || 'Σκέλος ' + (i + 1))}`;
+  const exNames = (x, I, i) => `${sDot(i - 1)}${esc(legName(x, I, i - 1) || _t('Σκέλος ') + i)} <span class="arr">→</span> ${sDot(i)}${esc(legName(x, I, i) || _t('Σκέλος ') + (i + 1))}`;
 
   /** (16:9) Exchange i (1–3): its time on the scale of its zones, what is known of it, its two frames side by side. */
   function vExchange(x, I, i, n, N) {
@@ -3168,7 +3211,7 @@ var SwimV2 = (function () {
     const more = [xc.extra, xc.out].filter(q => q).join(' · ');
     const body = `<div class="xs-top"><div class="xs-t"><div class="big">${ok(t) ? F(t) : '–'}<small> s</small></div>${sEx(t)}</div>
       <div class="xs-r">${slExScale(t, 1220, 28)}${more ? `<div class="xs-x">${more}</div>` : ''}</div></div><div class="xph2">${exPhotos(x, I, xc, i)}</div>`;
-    return slFrame('v', I, `Αλλαγή ${i} → ${i + 1} · ${xc.l.from}${I.u}`, `<span class="xs-n">${exNames(x, I, i)}</span> · επαφή → πόδια φεύγουν (επιτρέπεται ως −0.03 s) · ζώνη-στόχος 0.10–0.20 s`, body, n, N, 'xsl');
+    return slFrame('v', I, _l`Αλλαγή ${i} → ${i + 1} · ${xc.l.from}${I.u}`, _l`<span class="xs-n">${exNames(x, I, i)}</span> · επαφή → πόδια φεύγουν (επιτρέπεται ως −0.03 s) · ζώνη-στόχος 0.10–0.20 s`, body, n, N, 'xsl');
   }
 
   /** (4:5) The four swimmers of the team: the time of each leg, its exchange (the block of the first), its ΔΑΚ with its zone. */
@@ -3176,12 +3219,12 @@ var SwimV2 = (function () {
     const a = x.race;
     const rows = a.legs.map((l, i) => {
       const ex = i > 0 ? exTimeOf(x, i) : NaN;
-      return `<div class="srt-r"><div class="srt-h"><span>${sDot(i)}Σκέλος ${i + 1} · ${esc(STYLE_NAME[l.style])}</span><b>${esc(legName(x, I, i)) || '&nbsp;'}</b></div>
+      return _l`<div class="srt-r"><div class="srt-h"><span>${sDot(i)}Σκέλος ${i + 1} · ${esc(STYLE_NAME[l.style])}</span><b>${esc(legName(x, I, i)) || '&nbsp;'}</b></div>
         <div class="srt-v">${T(l.split)}</div>
-        <div class="srt-x"><span><em>${i > 0 ? 'αλλαγή' : 'βατήρας'}</em>${i > 0 ? (ok(ex) ? `<b class="xv z${exZone(ex)}">${F(ex)} s</b>` : '–') : (ok(l.reaction) ? F(l.reaction) + ' s' : '–')}</span>
+        <div class="srt-x"><span><em>${i > 0 ? _t('αλλαγή') : _t('βατήρας')}</em>${i > 0 ? (ok(ex) ? `<b class="xv z${exZone(ex)}">${F(ex)} s</b>` : '–') : (ok(l.reaction) ? F(l.reaction) + ' s' : '–')}</span>
           <span><em>ΔΑΚ</em><b>${F(l.dak)}</b>${sZone(legZonesOf(x, i), l.dak)}</span></div></div>`;
     }).join('');
-    return slFrame('s', I, 'Οι κολυμβητές', 'Ο χρόνος κάθε σκέλους από την επαφή του προηγούμενου, η αλλαγή και ο ΔΑΚ με τη ζώνη του', `<div class="srt">${rows}</div>`, n, N, 'srtp');
+    return slFrame('s', I, _t('Οι κολυμβητές'), _t('Ο χρόνος κάθε σκέλους από την επαφή του προηγούμενου, η αλλαγή και ο ΔΑΚ με τη ζώνη του'), `<div class="srt">${rows}</div>`, n, N, 'srtp');
   }
 
   /** (4:5) Leg i as its own race: its time and its dial, its start or exchange, the 15, the breakout, its arrival, its 50s, its swimming. */
@@ -3197,7 +3240,7 @@ var SwimV2 = (function () {
     const xc = exchangeOf(x, I, i), t = xc.t;
     const body = `<div class="sxs-top"><div class="xs-t"><div class="big">${ok(t) ? F(t) : '–'}<small> s</small></div>${sEx(t)}</div>${slExScale(t, 560, 24)}</div>
       <div class="xph1">${exPhotos(x, I, xc, i)}</div>`;
-    return slFrame('s', I, `Αλλαγή ${i} → ${i + 1} · ${xc.l.from}${I.u}`, `<span class="xs-n">${exNames(x, I, i)}</span>`, body, n, N, 'sxsp');
+    return slFrame('s', I, _l`Αλλαγή ${i} → ${i + 1} · ${xc.l.from}${I.u}`, `<span class="xs-n">${exNames(x, I, i)}</span>`, body, n, N, 'sxsp');
   }
 
   /**
@@ -3228,7 +3271,7 @@ var SwimV2 = (function () {
   function sCover(x, I, n, N) {
     const a = x.race, d = x.details || {};
     const where = [d.competition, (d.meta || []).find(m0 => /^\d{1,2}\.\d{1,2}\.\d{4}$/.test(m0)) || ''].filter(q => q).map(esc).join(' · ');
-    return `<section class="sl s cover">
+    return _l`<section class="sl s cover">
       <div class="sl-strip"></div>
       <div class="cv-top"><img class="cv-logo" src="{{LOGO}}" alt=""><div class="cv-kick">ΑΝΑΛΥΣΗ ΑΓΩΝΑ<br><span>RACE ANALYSIS</span></div></div>
       <div class="cv-frame"><div class="cv-img"></div>${I.round ? `<span class="pill">${esc(upper(I.round))}${(d.meta || []).find(m0 => /^Διαδρομή/.test(m0)) ? ' · ' + esc(upper((d.meta || []).find(m0 => /^Διαδρομή/.test(m0)))) : ''}</span>` : ''}</div>
@@ -3255,11 +3298,11 @@ var SwimV2 = (function () {
     const vs = rows.map(r => r.v).filter(ok), vmax = Math.max.apply(null, vs), vmin = Math.min.apply(null, vs);
     const list = rows;
     const big = list.length <= 4 ? ' big' : list.length <= 5 ? '' : ' sm';
-    const body = `<div class="ss${big}">${list.map(r => `<div class="ss-r"><div class="ss-d">${r.e}<small>${I.u}</small></div>
+    const body = `<div class="ss${big}">${list.map(r => _l`<div class="ss-r"><div class="ss-d">${r.e}<small>${I.u}</small></div>
       <div class="ss-m"><div class="ss-v">${T(r.split)}${r.halves.length && r.halves.every(ok) ? `<em>${F(r.halves[0])} + ${F(r.halves[1])}</em>` : ''}</div>
         <div class="ss-bar"><span class="tr0"><i style="width:${ok(r.v) ? (35 + 65 * (r.v - vmin) / Math.max(1e-9, vmax - vmin)).toFixed(1) : 0}%"></i></span><span class="vv">${F(r.v)} <small>m/s</small></span></div></div>
       <div class="ss-c"><small>σύνολο</small>${T(r.cum)}</div></div>`).join('')}</div>`;
-    return slFrame('s', I, 'Περάσματα', `Ο ενδιάμεσος κάθε ${step}${I.u}${rows.some(r => r.halves.length) ? ' (τα δύο 25άρια)' : ''}, η ταχύτητά του και ο χρόνος ως εκεί`, body, n, N, 'ssp');
+    return slFrame('s', I, _t('Περάσματα'), _l`Ο ενδιάμεσος κάθε ${step}${I.u}${rows.some(r => r.halves.length) ? _t(' (τα δύο 25άρια)') : ''}, η ταχύτητά του και ο χρόνος ως εκεί`, body, n, N, 'ssp');
   }
 
   function sSpeed(x, I, n, N) {
@@ -3269,22 +3312,22 @@ var SwimV2 = (function () {
     const rows = a.rows;
     const cats = rows.map(r => String(r.d));
     const mean = I.D * a.k / a.final;
-    const chart = slLine({ w: 936, h: 640, fs: 26, cats, series: [{ values: rows.map(r => r.vel), color: K.race, main: true, width: 5 }], ref: { value: mean, label: 'μέση' },
-      xTitle: 'απόσταση (' + I.uu.trim() + ')', every: Math.max(1, Math.ceil(cats.length / 7)), end: false });
+    const chart = slLine({ w: 936, h: 640, fs: 26, cats, series: [{ values: rows.map(r => r.vel), color: K.race, main: true, width: 5 }], ref: { value: mean, label: _t('μέση') },
+      xTitle: _t('απόσταση (') + I.uu.trim() + ')', every: Math.max(1, Math.ceil(cats.length / 7)), end: false });
     const s15 = a.rows.find(r => r.prevD === 0);
-    const tiles = [['Μέση ταχύτητα', `${F(mean)}<small> m/s</small>`, `${I.D}${I.u} σε ${T(a.final)}`], ['Κολύμβηση', `${F(a.avg.vClean)}<small> m/s</small>`, 'χωρίς εκκίνηση, στροφές, τερματισμό'],
-      s15 && ok(s15.vel) ? ['Εκκίνηση', `${F(s15.vel)}<small> m/s</small>`, `0–${s15.d}${I.u} σε ${F(s15.seg)} s`] : null].filter(q => q)
+    const tiles = [[_t('Μέση ταχύτητα'), `${F(mean)}<small> m/s</small>`, _l`${I.D}${I.u} σε ${T(a.final)}`], [_t('Κολύμβηση'), `${F(a.avg.vClean)}<small> m/s</small>`, _t('χωρίς εκκίνηση, στροφές, τερματισμό')],
+      s15 && ok(s15.vel) ? [_t('Εκκίνηση'), `${F(s15.vel)}<small> m/s</small>`, _l`0–${s15.d}${I.u} σε ${F(s15.seg)} s`] : null].filter(q => q)
       .map(([l, val, s0]) => `<div class="tl"><div class="lab">${l}</div><div class="val">${val}</div><div class="sub">${s0}</div></div>`).join('');
-    return slFrame('s', I, 'Ταχύτητα', `Η ταχύτητα κάθε τμήματος (m/s) από το σήμα ως τον τερματισμό· οι κορυφές: η εκκίνηση και η ώθηση από κάθε τοίχο`,
+    return slFrame('s', I, _t('Ταχύτητα'), _l`Η ταχύτητα κάθε τμήματος (m/s) από το σήμα ως τον τερματισμό· οι κορυφές: η εκκίνηση και η ώθηση από κάθε τοίχο`,
       `<div class="chw">${chart}</div><div class="tl3">${tiles}</div>`, n, N, 'spd');
   }
 
   function sStart(x, I, n, N) {
     const s = x.race.start;
     const t = (lab, v, unit, nd, sub) => ok(v) ? `<div class="tl"><div class="lab">${lab}</div><div class="val">${F(v, nd)}<small> ${unit}</small></div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>` : '';
-    const tiles = [t('Βατήρας', s.block, 's', 2, 'από το σήμα ως τα πόδια'), t('Είσοδος', s.entryDist, 'μ.', 2, ok(s.entryT) ? `στα ${F(s.entryT)} s` : ''), t('Δελφινισμοί', s.kicks, '', 0, 'υποβρύχια'),
-      t('Έξοδος', s.bd, 'μ.', 2, ok(s.bt) ? `στα ${F(s.bt)} s` : ''), t('15' + I.u, s.t15, 's', 2, 'από το σήμα'), t('Έξοδος → 15' + I.u, s.bo15Vel, 'm/s', 2, 'ταχύτητα')].join('');
-    return slFrame('s', I, 'Εκκίνηση', `Από το σήμα ως τα 15${I.u}`, `<div class="trk">${slStartTrack(s, I, 936, 24)}</div><div class="tl6">${tiles}</div>`, n, N, 'sst');
+    const tiles = [t(_t('Βατήρας'), s.block, 's', 2, _t('από το σήμα ως τα πόδια')), t(_t('Είσοδος'), s.entryDist, _t('μ.'), 2, ok(s.entryT) ? _l`στα ${F(s.entryT)} s` : ''), t(_t('Δελφινισμοί'), s.kicks, '', 0, _t('υποβρύχια')),
+      t(_t('Έξοδος'), s.bd, _t('μ.'), 2, ok(s.bt) ? _l`στα ${F(s.bt)} s` : ''), t('15' + I.u, s.t15, 's', 2, _t('από το σήμα')), t(_t('Έξοδος → 15') + I.u, s.bo15Vel, 'm/s', 2, _t('ταχύτητα'))].join('');
+    return slFrame('s', I, _t('Εκκίνηση'), _l`Από το σήμα ως τα 15${I.u}`, `<div class="trk">${slStartTrack(s, I, 936, 24)}</div><div class="tl6">${tiles}</div>`, n, N, 'sst');
   }
 
   function sTurns(x, I, n, N) {
@@ -3292,37 +3335,37 @@ var SwimV2 = (function () {
     const mean = avg(tA, 'inOut');
     if (tA.length > 4) {
       const cats = tA.map(t => String(t.wall));
-      const chart = slLine({ w: 936, h: 620, fs: 26, cats, series: [{ values: tA.map(t => t.inOut), color: K.race, main: true, width: 5 }], ref: { value: mean, label: 'μ.ο.' },
-        xTitle: 'τοίχος (' + I.uu.trim() + ')', every: Math.max(1, Math.ceil(cats.length / 7)), end: false, dotsMax: 24 });
+      const chart = slLine({ w: 936, h: 620, fs: 26, cats, series: [{ values: tA.map(t => t.inOut), color: K.race, main: true, width: 5 }], ref: { value: mean, label: _t('μ.ο.') },
+        xTitle: _t('τοίχος (') + I.uu.trim() + ')', every: Math.max(1, Math.ceil(cats.length / 7)), end: false, dotsMax: 24 });
       const timed = tA.filter(t => ok(t.inOut));
       const best = timed.length ? timed.reduce((p0, q0) => q0.inOut < p0.inOut ? q0 : p0) : null;
-      const tiles = [['Μέσος όρος', `${F(mean)}<small> s</small>`, `${tA.length} στροφές`], best ? ['Η καλύτερη', `${F(best.inOut)}<small> s</small>`, `στα ${best.wall}${I.u}`] : null,
-        ['Έξοδος', `${F(avg(tA, 'bd'))}<small>${I.u}</small>`, `${F(avg(tA, 'kicks'), 1)} δελφινισμοί`]].filter(q => q)
+      const tiles = [[_t('Μέσος όρος'), `${F(mean)}<small> s</small>`, _l`${tA.length} στροφές`], best ? [_t('Η καλύτερη'), `${F(best.inOut)}<small> s</small>`, _l`στα ${best.wall}${I.u}`] : null,
+        [_t('Έξοδος'), `${F(avg(tA, 'bd'))}<small>${I.u}</small>`, _l`${F(avg(tA, 'kicks'), 1)} δελφινισμοί`]].filter(q => q)
         .map(([l, v, s0]) => `<div class="tl"><div class="lab">${l}</div><div class="val">${v}</div><div class="sub">${s0}</div></div>`).join('');
-      return slFrame('s', I, 'Στροφές', `Ο χρόνος από 5${I.u} πριν ως 15${I.u} μετά από κάθε τοίχο`, `<div class="chw">${chart}</div><div class="tl3">${tiles}</div>`, n, N, 'spd');
+      return slFrame('s', I, _t('Στροφές'), _l`Ο χρόνος από 5${I.u} πριν ως 15${I.u} μετά από κάθε τοίχο`, `<div class="chw">${chart}</div><div class="tl3">${tiles}</div>`, n, N, 'spd');
     }
-    const body = `<div class="stn${tA.length <= 3 ? ' big' : ''}">${tA.map((t, i) => `<div class="stn-r"><div class="stn-h"><span>Στροφή ${i + 1}</span><em>${t.wall}${I.u}</em></div>
+    const body = _l`<div class="stn${tA.length <= 3 ? ' big' : ''}">${tA.map((t, i) => _l`<div class="stn-r"><div class="stn-h"><span>Στροφή ${i + 1}</span><em>${t.wall}${I.u}</em></div>
       <div class="stn-v">${F(t.inOut)}<small> s</small><em>−5 → +15${I.u}</em></div>
       <div class="stn-x"><span><b>${ok(t.bd) ? F(t.bd) : '–'}</b><small>${I.u}</small> έξοδος</span><span><b>${ok(t.kicks) ? F(t.kicks, 0) : '–'}</b> δελφινισμοί</span><span><b>${ok(t.uw) ? F(t.uw) : '–'}</b><small> s</small> υποβρύχια</span></div></div>`).join('')}</div>
       <div class="stn-m">Μέσος όρος <b>${F(mean)} s</b></div>`;
-    return slFrame('s', I, 'Στροφές', `Από 5${I.u} πριν ως 15${I.u} μετά τον τοίχο`, body, n, N, 'stt');
+    return slFrame('s', I, _t('Στροφές'), _l`Από 5${I.u} πριν ως 15${I.u} μετά τον τοίχο`, body, n, N, 'stt');
   }
 
   function sStrokes(x, I, n, N) {
     const a = x.race, gs = slGroups(a.blocks, 8);
-    const cols = [['Χεριές', gp => ok(gp.strokes) ? F(gp.strokes, 0) : '–'], ['Συχνότητα', gp => F(gp.sr, 1)], ['Μήκος κύκλου', gp => F(gp.sl)]];
-    const tbl = `<div class="sstw"><table class="sst2"><thead><tr><th>${gs.length && gs[0].n > 1 ? 'τμήμα' : '50άρι'}</th>${cols.map(([h0]) => `<th>${h0}</th>`).join('')}</tr></thead><tbody>
+    const cols = [[_t('Χεριές'), gp => ok(gp.strokes) ? F(gp.strokes, 0) : '–'], [_t('Συχνότητα'), gp => F(gp.sr, 1)], [_t('Μήκος κύκλου'), gp => F(gp.sl)]];
+    const tbl = `<div class="sstw"><table class="sst2"><thead><tr><th>${gs.length && gs[0].n > 1 ? _t('τμήμα') : _t('50άρι')}</th>${cols.map(([h0]) => `<th>${h0}</th>`).join('')}</tr></thead><tbody>
       ${gs.map(gp => `<tr><td class="l">${gp.from}–${gp.to}</td>${cols.map(([, f]) => `<td>${f(gp)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-    const tiles = [['Συχνότητα', `${F(a.avg.sr, 1)}<small> κύκλ./λ.</small>`], ['Μήκος κύκλου', `${F(a.avg.sl)}<small> μ.</small>`], ['Ταχύτητα', `${F(a.avg.vClean)}<small> m/s</small>`]]
-      .map(([l, v]) => `<div class="tl"><div class="lab">${l}</div><div class="val">${v}</div><div class="sub">μ.ο. καθαρής κολύμβησης</div></div>`).join('');
-    return slFrame('s', I, 'Χεριές', 'Συχνότητα (κύκλοι το λεπτό) και μήκος κύκλου (μέτρα ανά κύκλο χεριών): ταχύτητα = συχνότητα × μήκος κύκλου', `<div class="tl3">${tiles}</div>` + tbl, n, N, 'ssk');
+    const tiles = [[_t('Συχνότητα'), _l`${F(a.avg.sr, 1)}<small> κύκλ./λ.</small>`], [_t('Μήκος κύκλου'), _l`${F(a.avg.sl)}<small> μ.</small>`], [_t('Ταχύτητα'), `${F(a.avg.vClean)}<small> m/s</small>`]]
+      .map(([l, v]) => _l`<div class="tl"><div class="lab">${l}</div><div class="val">${v}</div><div class="sub">μ.ο. καθαρής κολύμβησης</div></div>`).join('');
+    return slFrame('s', I, _t('Χεριές'), _t('Συχνότητα (κύκλοι το λεπτό) και μήκος κύκλου (μέτρα ανά κύκλο χεριών): ταχύτητα = συχνότητα × μήκος κύκλου'), `<div class="tl3">${tiles}</div>` + tbl, n, N, 'ssk');
   }
 
   function sDak(x, I, n, N) {
     const a = x.race;
-    const body = `<div class="sdk"><div><div class="lab">ΔΑΚ · μ.ο. 50άρι</div><div class="dk-big">${F(a.avg.dak)}</div></div><div class="dk-key"><span><i style="background:#2F6FD8"></i>χεριές ανά 10 μ.</span><span><i style="background:#F08A3E"></i>δευτερόλεπτα ανά 10 μ.</span></div></div>
+    const body = _l`<div class="sdk"><div><div class="lab">ΔΑΚ · μ.ο. 50άρι</div><div class="dk-big">${F(a.avg.dak)}</div></div><div class="dk-key"><span><i style="background:#2F6FD8"></i>χεριές ανά 10 μ.</span><span><i style="background:#F08A3E"></i>δευτερόλεπτα ανά 10 μ.</span></div></div>
       <div class="chw">${slDakBars(x, I, 936, 640, 28, false)}</div>`;
-    return slFrame('s', I, 'ΔΑΚ', 'Ο δείκτης της ΚΟΕ: χεριές + δευτερόλεπτα ανά 10 μ. κάθε 50άρι · όσο μικρότερος, τόσο πιο αποδοτική η κολύμβηση', body, n, N, 'sdkp');
+    return slFrame('s', I, _t('ΔΑΚ'), _t('Ο δείκτης της ΚΟΕ: χεριές + δευτερόλεπτα ανά 10 μ. κάθε 50άρι · όσο μικρότερος, τόσο πιο αποδοτική η κολύμβηση'), body, n, N, 'sdkp');
   }
 
   /**
@@ -3333,10 +3376,10 @@ var SwimV2 = (function () {
   function slides(x, opts) {
     opts = opts || {};
     const I = info(x);
-    footText = 'Kinovea Swim · Ανάλυση αγώνα' + (I.competition ? ' · ' + I.competition : '');
+    footText = _t('Kinovea Swim · Ανάλυση αγώνα') + (I.competition ? ' · ' + I.competition : '');
     const R = recommendations(x);
     const title = [I.title, I.who, I.competition].filter(s0 => s0).join(' · ');
-    const wrap = (video, social) => `<!doctype html><html lang="el"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${SLIDE_CSS}</style></head><body>${video.join('\n')}\n${social.join('\n')}</body></html>`;
+    const wrap = (video, social) => `<!doctype html><html lang="${inEnglish() ? 'en' : 'el'}"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${SLIDE_CSS}</style></head><body>${video.join('\n')}\n${social.join('\n')}</body></html>`;
     // (2.33.0) A relay: each leg as its own race, each exchange with its two frames.
     const rl = relaySlides(x, I, R, opts);
     if (rl) return { html: wrap(rl.video, rl.social), video: rl.video.length, social: rl.social.length, kinds: rl.kinds };
@@ -3814,5 +3857,792 @@ var SwimV2 = (function () {
   .nt0 { font-size: 10.6px; color: ${C.dim}; padding: 8px 4px; }
   `;
 
-  return { document, slides, fromScript, analyse, recommendations, blank, aligned, num, ok, fmt: { F, S, T } };
+  // ---------------------------------------------------------------------------------------------------------------------------
+  // (2.34.0) The English of the texts (the key: the Greek as written, a template with {0}, {1}… in the place of its values)
+  // ---------------------------------------------------------------------------------------------------------------------------
+  const SWIM_V2_EN = /*EN*/{
+    "πιο γρήγορα": "faster",
+    "πιο αργά": "slower",
+    "Πτήση": "Flight",
+    "Υποβρύχια φάση": "Underwater phase",
+    "Κολύμβηση": "Swimming",
+    "<text x=\"{0}\" y=\"104\" class=\"ax\" text-anchor=\"middle\">{1} μ.</text>": "<text x=\"{0}\" y=\"104\" class=\"ax\" text-anchor=\"middle\">{1} m</text>",
+    "Βατήρας": "Block",
+    "Είσοδος κεφαλιού": "Head entry",
+    "Είσοδος": "Entry",
+    " μ.": " m",
+    "Έξοδος": "Breakout",
+    "15 μ.": "15 m",
+    "σήμα → είσοδος": "signal → entry",
+    "είσοδος → έξοδος": "entry → breakout",
+    "έξοδος → 15 μ. ⚠": "breakout → 15 m ⚠",
+    "έξοδος → 15 μ.": "breakout → 15 m",
+    "<text x=\"{0}\" y=\"50\" class=\"ax\" text-anchor=\"middle\">{1} δελφινισμοί</text>": "<text x=\"{0}\" y=\"50\" class=\"ax\" text-anchor=\"middle\">{1} dolphin kicks</text>",
+    "Προσέγγιση": "Approach",
+    "Στροφή · υποβρύχια φάση": "Turn · underwater phase",
+    "τοίχος": "wall",
+    "−5 μ.": "−5 m",
+    "Τοίχος": "Wall",
+    " s από −5": " s from −5",
+    " δελφ.": " kicks",
+    "+15 μ.": "+15 m",
+    " s από τοίχο": " s from the wall",
+    "<text x=\"{0}\" y=\"116\" class=\"ax\" text-anchor=\"middle\">στροφή {1} s · υποβρύχια {2} s{3}</text>": "<text x=\"{0}\" y=\"116\" class=\"ax\" text-anchor=\"middle\">turn {1} s · underwater {2} s{3}</text>",
+    "<text x=\"{0}\" y=\"{1}\" class=\"hd{2}\" text-anchor=\"middle\">ΔΑΚ {3}</text>": "<text x=\"{0}\" y=\"{1}\" class=\"hd{2}\" text-anchor=\"middle\">SPI {3}</text>",
+    "ένας δελφινισμός": "one dolphin kick",
+    " δελφινισμοί": " dolphin kicks",
+    "ΔΑΚ": "SPI",
+    "αναφορά": "reference",
+    "ρεκόρ ομάδας": "team record",
+    "ΑΡ": "PB",
+    "την αναφορά": "the reference",
+    "το ": "the ",
+    "της αναφοράς": "the reference",
+    "του ": "the ",
+    "στην αναφορά": "to the reference",
+    "στο ": "to the ",
+    "Η αναφορά": "The reference",
+    "Το ": "The ",
+    "μήκος κύκλου {0} μ. ({1} {2}, {3})": "distance per cycle {0} m ({1} {2}, {3})",
+    "συχνότητα {0} ({1} {2}, {3})": "stroke rate {0} ({1} {2}, {3})",
+    "Και τα δύο είναι χαμηλότερα: {0}, {1}": "Both are lower: {0}, {1}",
+    ", με το μεγαλύτερο μέρος στο μήκος κύκλου.": ", most of it in the distance per cycle.",
+    ", με το μεγαλύτερο μέρος στη συχνότητα.": ", most of it in the stroke rate.",
+    "μικρότερο μήκος κύκλου": "shorter distance per cycle",
+    "χαμηλότερη συχνότητα": "lower stroke rate",
+    "μικρότερο μήκος κύκλου και χαμηλότερη συχνότητα": "shorter distance per cycle and lower stroke rate",
+    "Το {0} είναι μικρότερο, και η {1} δεν το καλύπτει.": "The {0} is shorter, and the {1} does not make up for it.",
+    "Η {0} είναι χαμηλότερη, και το {1} δεν την καλύπτει.": "The {0} is lower, and the {1} does not make up for it.",
+    "Η ταχύτητα δεν είναι χαμηλότερη: {0}, {1}.": "The speed is not lower: {0}, {1}.",
+    "ίδια ή μεγαλύτερη ταχύτητα": "the same or a higher speed",
+    "−5/+15 κατά μ.ο. <b>{0} s</b> ({1} {2}": "−5/+15 on average <b>{0} s</b> ({1} {2}",
+    "{0} s σε κάθε στροφή κατά μ.ο.": "{0} s per turn on average",
+    "στροφή {0}": "turn {0}",
+    "η μεγαλύτερη διαφορά στα {0}{1} ({2}): <b>{3} s</b> από {4}": "the biggest difference at {0}{1} ({2}): <b>{3} s</b> against {4}",
+    "εκεί: στροφή {0} s · έξοδος στα {1}{2}": "there: turn {0} s · breakout at {1}{2}",
+    "σύγκρ.": "comp.",
+    "Η μεγαλύτερη διαφορά είναι στα {0}{1} ({2}): ": "The biggest difference is at {0}{1} ({2}): ",
+    "εκεί η στροφή από την επαφή ως την ώθηση κρατά {0} s περισσότερο.": "there the turn, from the touch to the push-off, takes {0} s longer.",
+    "εκεί ο χρόνος χάνεται κυρίως μετά την ώθηση, στην υποβρύχια φάση και ως τα +15.": "there the time is lost mostly after the push-off, in the underwater phase and up to +15.",
+    "Αλλαγές στυλ": "Stroke changes",
+    "Στροφές και αλλαγές στυλ": "Turns and stroke changes",
+    "Στροφές ({0})": "Turns ({0})",
+    "πιο αργή περιστροφή στα {0}{1}": "slower rotation at {0}{1}",
+    "μετά την ώθηση, κυρίως στα {0}{1}": "after the push-off, mostly at {0}{1}",
+    "έξοδος στα <b>{0}{1}</b>{2}": "breakout at <b>{0}{1}</b>{2}",
+    " με {0} δελφινισμούς": " with {0} dolphin kicks",
+    "−5 → τοίχος {0} s · τοίχος → +15 {1} s": "−5 → wall {0} s · wall → +15 {1} s",
+    "οι στροφές του τέλους είναι <b>{0} s</b> πιο αργές από τις πρώτες": "the last turns are <b>{0} s</b> slower than the first ones",
+    " Η διαφορά είναι κυρίως μετά τον τοίχο (τοίχος → +15 {0} s, −5 → τοίχος {1} s κατά μ.ο.): η ώθηση, η υποβρύχια φάση και η κολύμβηση ως τα +15.": " The difference is mostly after the wall (wall → +15 {0} s, −5 → wall {1} s on average): the push-off, the underwater phase and the swimming up to +15.",
+    " Η διαφορά είναι κυρίως πριν από τον τοίχο (−5 → τοίχος {0} s, τοίχος → +15 {1} s κατά μ.ο.): η προσέγγιση και η επαφή.": " The difference is mostly before the wall (−5 → wall {0} s, wall → +15 {1} s on average): the approach and the touch.",
+    " Η έξοδος γίνεται {0}{1} {2} από {3}": " The breakout comes {0}{1} {2} than for {3}",
+    "νωρίτερα": "earlier",
+    "αργότερα": "later",
+    ", με {0} δελφινισμούς ({1}).": ", with {0} dolphin kicks ({1}).",
+    " Οι στροφές του τέλους είναι {0} s πιο αργές από τις πρώτες.": " The last turns are {0} s slower than the first ones.",
+    "Η σύγκριση έχει μόνο τον χρόνο −5/+15: {0} ταχύτητα.": "The comparison has only the −5/+15 time: {0} speed.",
+    "μετά τον τοίχο": "after the wall",
+    ", με πιο κοντινή έξοδο": ", with an earlier breakout",
+    "στην προσέγγιση του τοίχου": "in the approach to the wall",
+    "Στροφή": "Turn",
+    "15{0} σε <b>{1} s</b> ({2} {3}": "15{0} in <b>{1} s</b> ({2} {3}",
+    "ώθηση από τον τοίχο": "push-off from the wall",
+    "βατήρας": "block",
+    " · είσοδος στα {0}{1}": " · entry at {0}{1}",
+    ", {0} δελφινισμοί": ", {0} dolphin kicks",
+    "στην ώθηση από τον τοίχο": "in the push-off from the wall",
+    "στον βατήρα": "on the block",
+    "η ώθηση": "the push-off",
+    "ο βατήρας": "the block",
+    "η είσοδος": "the entry",
+    "η έξοδος": "the breakout",
+    "Η μεγαλύτερη διαφορά είναι στην υποβρύχια φάση: βγαίνει από το νερό {0}{1} νωρίτερα ({2} έναντι {3}{4})": "The biggest difference is in the underwater phase: the breakout comes {0}{1} earlier ({2} against {3}{4})",
+    "έξοδος {0}{1} νωρίτερα": "breakout {0}{1} earlier",
+    "Η διαφορά ξεκινά {0}: {1} s έναντι {2} s.": "The difference starts {0}: {1} s against {2} s.",
+    "πιο αργή ώθηση από τον τοίχο": "slower push-off from the wall",
+    "περισσότερος χρόνος στον βατήρα": "more time on the block",
+    "Μπαίνει στο νερό {0}{1} πιο κοντά ({2} έναντι {3}{4}).": "The entry into the water is {0}{1} shorter ({2} against {3}{4}).",
+    "πιο κοντινή είσοδος στο νερό": "shorter entry into the water",
+    " και ": " and ",
+    "{0} είναι κοντά {1}: η διαφορά μαζεύεται στη διαδρομή ως τα 15{2}": "{0} — close {1}: the difference builds up on the way to 15{2}",
+    " (έξοδος → 15: {0} έναντι {1} m/s)": " (breakout → 15: {0} against {1} m/s)",
+    "στη διαδρομή ως τα 15": "on the way to 15",
+    "{0} έχει μόνο τον χρόνο στα 15{1}: δεν φαίνεται σε ποιο κομμάτι της εκκίνησης είναι η διαφορά ({2} ταχύτητα ως τα 15{3})": "{0} has only the time at 15{1}: it does not show in which part of the start the difference is ({2} speed up to 15{3})",
+    "ως τα 15": "up to 15",
+    "Εκκίνηση": "Start",
+    "ΔΑΚ κατά μ.ο. <b>{0}</b>": "Mean SPI <b>{0}</b>",
+    "ταχύτητα κολύμβησης <b>{0} m/s</b>": "swimming speed <b>{0} m/s</b>",
+    "μήκος κύκλου {0} μ. · συχνότητα {1} · tempo {2} s/κύκλο": "distance per cycle {0} m · stroke rate {1} · tempo {2} s/cycle",
+    "κολύμβηση (χωρίς εκκίνηση, στροφές, τερματισμό) <b>{0} s</b> από {1}": "swimming (without the start, the turns and the finish) <b>{0} s</b> vs {1}",
+    "Η ταχύτητα της κολύμβησης είναι {0} από {1}.": "The swimming speed is {0} relative to {1}.",
+    "Η καθαρή κολύμβηση είναι {0} s πιο αργή.": "The clean swimming is {0} s slower.",
+    " Ο ΔΑΚ είναι {0} ({1} {2}): {3}.": " The SPI is {0} ({1} {2}): {3}.",
+    "περισσότερες χεριές και δευτερόλεπτα για την ίδια απόσταση": "more strokes and seconds for the same distance",
+    "ίδια περίπου αποδοτικότητα": "about the same efficiency",
+    "Κολύμβηση και ΔΑΚ": "Swimming and SPI",
+    "πιο αργή κολύμβηση": "slower swimming",
+    "ΔΑΚ 1ου μισού <b>{0}</b> → 2ου μισού <b>{1}</b> ({2})": "SPI 1st half <b>{0}</b> → 2nd half <b>{1}</b> ({2})",
+    "από τις χεριές {0} και από τον χρόνο {1} ανά 10 μ.": "from the strokes {0} and from the time {1} per 10 m",
+    "ο υψηλότερος ΔΑΚ στο 50άρι {0}–{1}{2} ({3})": "the highest SPI in the 50 {0}–{1}{2} ({3})",
+    "Η ίδια απόσταση κοστίζει περισσότερο στο 2ο μισό": "The same distance costs more in the 2nd half",
+    ", κυρίως σε χεριές ({0} ανά 10 μ.): ο κύκλος μικραίνει.": ", mostly in strokes ({0} per 10 m): the cycle gets shorter.",
+    ", κυρίως σε χρόνο ({0} s ανά 10 μ.): η ταχύτητα πέφτει περισσότερο από όσο αλλάζουν οι χεριές.": ", mostly in time ({0} s per 10 m): the speed drops more than the strokes change.",
+    " Στην αναφορά ο ΔΑΚ αλλάζει {0}.": " In the reference the SPI changes {0}.",
+    "ΔΑΚ στο 2ο μισό": "SPI in the 2nd half",
+    "ΔΑΚ {0} στο 2ο μισό": "SPI {0} in the 2nd half",
+    " (χεριές)": " (strokes)",
+    " (χρόνος)": " (time)",
+    "1ο 50άρι <b>{0}</b>, μ.ο. των υπολοίπων {1}": "1st 50 <b>{0}</b>, mean of the others {1}",
+    "2ο μισό {0} s από το 1ο": "2nd half {0} s vs the 1st",
+    "Το 1ο 50άρι είναι {0} s πιο γρήγορο από τον μέσο όρο των υπολοίπων, ενώ {1} {2} s: ο αθλητής ξεκινά αναλογικά πιο γρήγορα.": "The 1st 50 is {0} s faster than the mean of the others ({2} s compared {1}): the athlete starts relatively faster.",
+    " Το 2ο μισό είναι {0} s από το 1ο ({1} {2}).": " The 2nd half is {0} s vs the 1st ({1} {2}).",
+    "αναλογικά πιο γρήγορο 1ο 50άρι": "relatively faster 1st 50",
+    "Το 2ο μισό είναι {0} s από το 1ο, {1} {2}: στο 2ο μισό ο αθλητής χάνει {3} s περισσότερα.": "The 2nd half is {0} s vs the 1st (compared {1}: {2}): in the 2nd half the athlete loses {3} s more.",
+    "{0} s περισσότερα στο 2ο μισό": "{0} s more in the 2nd half",
+    "Τα δύο τελευταία 50άρια είναι {0} s πιο αργά από {1} κατά μ.ο., τα μεσαία {2} s: η διαφορά μεγαλώνει στο τέλος.": "The last two 50s are {0} s slower than {1} on average, the middle ones {2} s: the difference grows at the end.",
+    "η διαφορά μεγαλώνει στο τελευταίο 100άρι": "the difference grows in the last 100",
+    "Το 2ο μισό είναι {0} s πιο αργό από το 1ο ({1} του χρόνου).": "The 2nd half is {0} s slower than the 1st ({1} of the time).",
+    "πιο αργό 2ο μισό": "slower 2nd half",
+    "Ρυθμός αγώνα": "Race pace",
+    "τελευταία 5{0} σε <b>{1} s</b> ({2} {3}": "last 5{0} in <b>{1} s</b> ({2} {3}",
+    "τελευταία χεριά → επαφή {0} s": "last stroke → touch {0} s",
+    "Από την τελευταία χεριά ως την επαφή περνούν {0} s ({1} {2}): η διαφορά είναι κυρίως εκεί, στο κομμάτι χωρίς χεριά ως τον τοίχο.": "From the last stroke to the touch {0} s pass ({1} {2}): the difference is mostly there, in the part without a stroke to the wall.",
+    "Από την τελευταία χεριά ως την επαφή {0} s, όσο περίπου {1} ({2}): η διαφορά είναι στην ταχύτητα των τελευταίων μέτρων.": "From the last stroke to the touch {0} s, about as much as {1} ({2}): the difference is in the speed of the last metres.",
+    "{0} δεν έχει τον χρόνο της τελευταίας χεριάς: φαίνεται μόνο η ταχύτητα των τελευταίων 5{1}, {2}": "{0} does not have the time of the last stroke: only the speed of the last 5{1} shows, {2}",
+    "Τερματισμός": "Finish",
+    "τελευταία χεριά → επαφή": "last stroke → touch",
+    "πιο αργά τελευταία μέτρα": "slower last metres",
+    "τελευταία 5": "last 5",
+    "Η συχνότητα πέφτει {0} από την αρχή ως το τέλος.": "The stroke rate drops {0} from the beginning to the end.",
+    " Το μήκος κύκλου {0} ({1} → {2} μ.)": " The distance per cycle {0} ({1} → {2} m)",
+    "μένει ίδιο ή μεγαλώνει": "stays the same or gets longer",
+    "μικραίνει κι αυτό": "gets shorter too",
+    " και η ταχύτητα πηγαίνει από {0} σε {1} m/s": " and the speed goes from {0} to {1} m/s",
+    ": η πτώση της ταχύτητας έρχεται από τη συχνότητα.": ": the drop of the speed comes from the stroke rate.",
+    " Στην αναφορά: {0} → {1}.": " In the reference: {0} → {1}.",
+    "Συχνότητα στο τέλος": "Stroke rate at the end",
+    "συχνότητα στην αρχή <b>{0}</b> → στο τέλος <b>{1}</b> κύκλοι/λεπτό ({2})": "stroke rate at the beginning <b>{0}</b> → at the end <b>{1}</b> cycles/min ({2})",
+    "tempo {0} → {1} s/κύκλο": "tempo {0} → {1} s/cycle",
+    "συχνότητα {0} στο τέλος": "stroke rate {0} at the end",
+    "επαφή → πόδια φεύγουν <b>{0} s</b>": "touch → feet off <b>{0} s</b>",
+    "15{0} από την επαφή σε {1} s": "15{0} from the touch in {1} s",
+    "Αλλαγή {0} → {1}": "Exchange {0} → {1}",
+    "Από την επαφή του {0}ου ως το ξεκίνημα του {1}ου περνούν {2} s. Στις γρήγορες αλλαγές είναι 0.10–0.20 s: εδώ περίπου {3} s παραπάνω.": "From the touch of swimmer {0} to the start of swimmer {1}, {2} s pass. In fast exchanges it is 0.10–0.20 s: here about {3} s more.",
+    "αλλαγή {0} s": "exchange {0} s",
+    "Στροφές": "Turns",
+    "τον καλύτερο χρόνο της ομάδας": "the team's best time",
+    "το ατομικό ρεκόρ": "the personal best",
+    "{0} s από την αναφορά ({1})": "{0} s vs the reference ({1})",
+    "<b>{0}: {1}</b>, {2} s από {3}{4}.": "<b>{0}: {1}</b>, {2} s vs {3}{4}.",
+    "Νέος καλύτερος χρόνος ομάδας": "New best team time",
+    "Νέο ατομικό ρεκόρ": "New personal best",
+    "<b>{0}</b>: {1} s από {2} ({3}){4}.": "<b>{0}</b>: {1} s vs {2} ({3}){4}.",
+    "<b>{0}</b>, μέση ταχύτητα {1} m/s.": "<b>{0}</b>, average speed {1} m/s.",
+    "καλύτερος από": "better than",
+    "χειρότερος από": "worse than",
+    "ίδιος με": "the same as",
+    "τον καλύτερο αγώνα της ομάδας": "the team's best race",
+    "το ΑΡ": "the PB",
+    "καλύτερος και από την αναφορά ({0})": "better than the reference too ({0})",
+    "{0} από την αναφορά ({1})": "{0} vs the reference ({1})",
+    "ίδιος με την αναφορά ({0})": "the same as the reference ({0})",
+    "<b>ΔΑΚ {0}</b>": "<b>SPI {0}</b>",
+    " Ανεβαίνει {0} στο 2ο μισό.": " It rises {0} in the 2nd half.",
+    " Σταθερός σε όλο τον αγώνα.": " Steady through the whole race.",
+    "Ο ΔΑΚ θέλει τις χεριές του αγώνα (στα 15 → τοίχος κάθε μήκους): δεν μετρήθηκαν όλες.": "The SPI needs the strokes of the race (from 15 to the wall of each length): not all of them were measured.",
+    "<b>Η πιο αδύνατη φάση: {0}, {1}</b> {2}": "<b>The weakest phase: {0}, {1}</b> {2}",
+    "από την αναφορά": "vs the reference",
+    "από το ": "vs the ",
+    "· χάνει {0}&nbsp;s.": "; it loses {0}&nbsp;s.",
+    "· {0} χάνει τα περισσότερα ({1}&nbsp;s).": "; the most time is lost {0} ({1}&nbsp;s).",
+    "Σε όλες τις φάσεις ο αγώνας είναι κοντά στις συγκρίσεις του.": "In every phase the race is close to its comparisons.",
+    "Χωρίς ΑΡ και αναφορά τα ευρήματα βγαίνουν μόνο από τον ίδιο τον αγώνα (ΔΑΚ, ρυθμός, συχνότητα).": "Without a PB and a reference the findings come only from the race itself (SPI, pace, stroke rate).",
+    "μ.": "m",
+    "Μικτή": "Medley",
+    "Μικτή Ατομική": "Individual Medley",
+    "Ομάδα": "Team",
+    "Αθλητής": "Athlete",
+    "Ομαδικό": "Relay",
+    "Ρεκόρ ομάδας": "Team record",
+    "Ατομικό ρεκόρ": "Personal best",
+    "Ρεκ. ομάδας": "Team rec.",
+    "Αναφορά": "Reference",
+    "<span>Αναφ. {0} {1}</span>": "<span>Ref. {0} {1}</span>",
+    "<span>μέση ταχύτητα {0} m/s</span>": "<span>average speed {0} m/s</span>",
+    "<div class=\"band{0}\"{1}>\n      <div class=\"band-top\"><span class=\"kicker\">ΑΝΑΛΥΣΗ ΑΓΩΝΑ · RACE ANALYSIS</span>{2}</div>\n      <div class=\"band-main\">\n        <div class=\"who\">\n          <div class=\"event\">{3}{4}</div>\n          <div class=\"name\">{5}</div>\n          <div class=\"meta\">{6}</div>\n        </div>\n        <div class=\"hero\">\n          <div class=\"hero-lab\">Τελικός χρόνος</div>\n          <div class=\"hero-time\">{7}</div>\n          <div class=\"hero-sub\">{8}</div>\n        </div>\n      </div>\n    </div>": "<div class=\"band{0}\"{1}>\n      <div class=\"band-top\"><span class=\"kicker\">RACE ANALYSIS</span>{2}</div>\n      <div class=\"band-main\">\n        <div class=\"who\">\n          <div class=\"event\">{3}{4}</div>\n          <div class=\"name\">{5}</div>\n          <div class=\"meta\">{6}</div>\n        </div>\n        <div class=\"hero\">\n          <div class=\"hero-lab\">Final time</div>\n          <div class=\"hero-time\">{7}</div>\n          <div class=\"hero-sub\">{8}</div>\n        </div>\n      </div>\n    </div>",
+    "Kinovea Swim · Ανάλυση αγώνα": "Kinovea Swim · Race analysis",
+    "<div class=\"pf\"><span>{0}</span><span>Σελίδα {1} από {2}</span></div>": "<div class=\"pf\"><span>{0}</span><span>Page {1} of {2}</span></div>",
+    "<div class=\"warn\">⚠ {0}: πιο αργά από την κολύμβηση μετά (χάνει ταχύτητα στην έξοδο ή η απόσταση εξόδου μετρήθηκε πιο μακριά).</div>": "<div class=\"warn\">⚠ {0}: slower than the swimming after it (it loses speed at the breakout, or the breakout distance was measured too far).</div>",
+    "<div class=\"t-d\"><span>{0} {1}</span><span>Αναφ. {2}</span></div>": "<div class=\"t-d\"><span>{0} {1}</span><span>Ref. {2}</span></div>",
+    "Αυτός ο αγώνας": "This race",
+    "Σκέλος ": "Leg ",
+    "ΔΑΚ (μ.ο. 50άρι)": "SPI (mean per 50)",
+    "Εκκίνηση 15": "Start 15",
+    "Στροφή −5/+15 (μ.ο.)": "Turn −5/+15 (mean)",
+    "Αλλαγές (μ.ο.)": "Exchanges (mean)",
+    "Ταχύτητα κολύμβησης": "Swimming speed",
+    "Μήκος κύκλου": "Distance per cycle",
+    "Συχνότητα · tempo": "Stroke rate · tempo",
+    " κύκλ./λ.": " cyc./min",
+    "Τερματισμός 5": "Finish 5",
+    "<div class=\"nt0\">Δεν υπάρχουν ακόμη δείκτες: λείπουν οι χρόνοι των σημείων ελέγχου.</div>": "<div class=\"nt0\">There are no indicators yet: the times of the checkpoints are missing.</div>",
+    "<table class=\"sc\"><thead><tr><th>Δείκτης</th><th>Αγώνας</th><th class=\"bh\">← χειρότερα · καλύτερα →</th><th>{0}</th><th>Αναφ.</th></tr></thead><tbody>\n      {1}\n    </tbody></table>": "<table class=\"sc\"><thead><tr><th>Indicator</th><th>Race</th><th class=\"bh\">← worse · better →</th><th>{0}</th><th>Ref.</th></tr></thead><tbody>\n      {1}\n    </tbody></table>",
+    "<div class=\"pod-z none\">ΧΩΡΙΣ ΖΩΝΕΣ</div>": "<div class=\"pod-z none\">NO ZONES</div>",
+    "ΜΕΣΟΣ ΟΡΟΣ · {0} × 50": "MEAN · {0} × 50",
+    "ΟΛΟ ΤΟ 50": "THE WHOLE 50",
+    "Αναφ.": "Ref.",
+    "<div class=\"pod\">{0}<div class=\"pod-r\"><div class=\"pod-t\">ΔΑΚ</div><div class=\"pod-v\">{1}</div>{2}</div>": "<div class=\"pod\">{0}<div class=\"pod-r\"><div class=\"pod-t\">SPI</div><div class=\"pod-v\">{1}</div>{2}</div>",
+    "χωρίς ΑΡ και αναφορά για σύγκριση": "no PB and no reference to compare with",
+    "<div class=\"pds-c\" style=\"left: {0}px\"><div class=\"pds-r\"><div class=\"pod-t\">ΔΑΚ</div><div class=\"pod-v pds-v\">{1}</div>{2}</div>\n        <div class=\"pds-t\">{3}ΣΚΕΛΟΣ {4}{5}{6}</div>\n        <div class=\"pds-n\">{7}</div></div>": "<div class=\"pds-c\" style=\"left: {0}px\"><div class=\"pds-r\"><div class=\"pod-t\">SPI</div><div class=\"pod-v pds-v\">{1}</div>{2}</div>\n        <div class=\"pds-t\">{3}LEG {4}{5}{6}</div>\n        <div class=\"pds-n\">{7}</div></div>",
+    "<div class=\"hc dak\"><div class=\"hc-lab\">ΔΑΚ · ο βασικός δείκτης</div><div class=\"hc-val\">{0}</div>\n        <div class=\"hc-sub\">{1}</div>\n        <div class=\"hc-x\">χεριές + δευτερόλεπτα ανά 10 μ. · όσο μικρότερος τόσο καλύτερα</div></div>": "<div class=\"hc dak\"><div class=\"hc-lab\">SPI · the main index</div><div class=\"hc-val\">{0}</div>\n        <div class=\"hc-sub\">{1}</div>\n        <div class=\"hc-x\">strokes + seconds per 10 m · the lower the better</div></div>",
+    "<div class=\"hc dak\"><div class=\"hc-lab\">ΔΑΚ · ο βασικός δείκτης</div><div class=\"hc-val\">–</div>\n        <div class=\"hc-sub\">θέλει τις χεριές από τα 15 ως τον τοίχο κάθε μήκους</div><div class=\"hc-x\">χεριές + δευτερόλεπτα ανά 10 μ.</div></div>": "<div class=\"hc dak\"><div class=\"hc-lab\">SPI · the main index</div><div class=\"hc-val\">–</div>\n        <div class=\"hc-sub\">it needs the strokes from 15 m to the wall of each length</div><div class=\"hc-x\">strokes + seconds per 10 m</div></div>",
+    "Νέο ρεκόρ ομάδας": "New team record",
+    "Από το ": "vs the ",
+    "από την αναφορά {0} s ({1})": "vs the reference {0} s ({1})",
+    "<div class=\"hc\"><div class=\"hc-lab\">Από την αναφορά</div><div class=\"hc-val\">{0}<span class=\"hc-u\"> s</span></div>\n        <div class=\"hc-sub\">{1} → {2}</div><div class=\"hc-x\">{3}</div></div>": "<div class=\"hc\"><div class=\"hc-lab\">vs the reference</div><div class=\"hc-val\">{0}<span class=\"hc-u\"> s</span></div>\n        <div class=\"hc-sub\">{1} → {2}</div><div class=\"hc-x\">{3}</div></div>",
+    "<div class=\"hc\"><div class=\"hc-lab\">Μέση ταχύτητα</div><div class=\"hc-val\">{0}<span class=\"hc-u\"> m/s</span></div>\n        <div class=\"hc-sub\">{1} στα {2}{3}</div><div class=\"hc-x\">χωρίς ΑΡ και αναφορά στην ανάλυση</div></div>": "<div class=\"hc\"><div class=\"hc-lab\">Average speed</div><div class=\"hc-val\">{0}<span class=\"hc-u\"> m/s</span></div>\n        <div class=\"hc-sub\">{1} over {2}{3}</div><div class=\"hc-x\">no PB and no reference in the analysis</div></div>",
+    "<div class=\"hc aim\"><div class=\"hc-lab\">Η πιο αδύνατη φάση</div><div class=\"hc-val hc-word{0}\">{1} <span class=\"hc-pct\">{2}</span></div>\n        <div class=\"hc-sub\">{3}</div>\n        <div class=\"hc-x\">ταχύτητα {4} · σελίδα 2</div></div>": "<div class=\"hc aim\"><div class=\"hc-lab\">The weakest phase</div><div class=\"hc-val hc-word{0}\">{1} <span class=\"hc-pct\">{2}</span></div>\n        <div class=\"hc-sub\">{3}</div>\n        <div class=\"hc-x\">speed {4} · page 2</div></div>",
+    "απέναντι στην αναφορά": "against the reference",
+    "απέναντι στη σύγκριση": "against the comparison",
+    "<div class=\"hc aim\"><div class=\"hc-lab\">Κολύμβηση</div><div class=\"hc-val\">{0}<span class=\"hc-u\"> m/s</span></div>\n        <div class=\"hc-sub\">συχνότητα {1} · μήκος κύκλου {2} μ.</div><div class=\"hc-x\">καθαρή κολύμβηση (χωρίς εκκίνηση, στροφές, τερματισμό)</div></div>": "<div class=\"hc aim\"><div class=\"hc-lab\">Swimming</div><div class=\"hc-val\">{0}<span class=\"hc-u\"> m/s</span></div>\n        <div class=\"hc-sub\">stroke rate {1} · distance per cycle {2} m</div><div class=\"hc-x\">clean swimming (without the start, the turns and the finish)</div></div>",
+    "<b>Αναφορά</b>: {0}": "<b>Reference</b>: {0}",
+    "ο αγώνας σύγκρισης": "the race compared with",
+    "Χωρίς ρεκόρ ομάδας και αναφορά στην ανάλυση: οι δείκτες χωρίς σύγκριση.": "No team record and no reference in the analysis: the indicators without a comparison.",
+    "Χωρίς ΑΡ και αναφορά στην ανάλυση: οι δείκτες χωρίς σύγκριση.": "No PB and no reference in the analysis: the indicators without a comparison.",
+    "Ο αγώνας ανά τμήμα": "The race by segment",
+    "Ο αγώνας ανά 50άρι": "The race by 50",
+    "Ο χρόνος και η ταχύτητα κάθε τμήματος.": "The time and the speed of each segment.",
+    "Ο χρόνος και ο ΔΑΚ κάθε 50άρι (ο ΔΑΚ συγκρίνεται μόνο μέσα στο ίδιο στυλ).": "The time and the SPI of each 50 (the SPI is compared only within the same stroke).",
+    "Ο χρόνος και ο ΔΑΚ κάθε 50άρι· μπλε: ΔΑΚ καλύτερος από τον μέσο όρο του αγώνα, πορτοκαλί: χειρότερος.": "The time and the SPI of each 50 · blue: SPI better than the race mean, orange: worse.",
+    "<span class=\"kk\"><span class=\"k a\"></span>αγώνας{0}{1}</span>": "<span class=\"kk\"><span class=\"k a\"></span>race{0}{1}</span>",
+    " <span class=\"k r\"></span>αναφορά": " <span class=\"k r\"></span>reference",
+    "το ρεκόρ της ομάδας": "the team record",
+    "το ατομικό ρεκόρ (ΑΡ)": "the personal best (PB)",
+    "Οι δείκτες του αγώνα": "The indicators of the race",
+    " Κάθε δείκτης δίπλα στο ": " Each indicator beside ",
+    "· μπλε: καλύτερα, πορτοκαλί: χειρότερα.": " · blue: better, orange: worse.",
+    " Οι δείκτες του αγώνα.": " The indicators of the race.",
+    "Τα 3 βασικά μηνύματα": "The 3 key messages",
+    "τη σύγκριση": "the comparison",
+    "<div class=\"aim-card map\"><div class=\"ac-head\"><div class=\"ac-lab\">Υστέρηση ανά φάση</div>\n      <div class=\"ac-txt\">Η ταχύτητα κάθε φάσης απέναντι στ{0}· η γραμμή: ίδια ταχύτητα.</div></div>\n      <div class=\"ac-bars\">{1}</div>\n      {2}</div>": "<div class=\"aim-card map\"><div class=\"ac-head\"><div class=\"ac-lab\">Gap by phase</div>\n      <div class=\"ac-txt\">The speed of each phase against {0} · the line: the same speed.</div></div>\n      <div class=\"ac-bars\">{1}</div>\n      {2}</div>",
+    "<div class=\"ac-lab ac-sub\">Πού χάνεται ο χρόνος</div>{0}": "<div class=\"ac-lab ac-sub\">Where the time is lost</div>{0}",
+    "<span class=\"rc-g l\">{0} · χάνει {1} s</span>": "<span class=\"rc-g l\">{0} · loses {1} s</span>",
+    "<span class=\"rc-g l\">χάνει {0} s{1}</span>": "<span class=\"rc-g l\">loses {0} s{1}</span>",
+    " στο 2ο μισό": " in the 2nd half",
+    "συχνότητα": "stroke rate",
+    "ρυθμός": "pace",
+    "<div class=\"rc\">\n      <div class=\"rc-h\"><span class=\"rc-n\">{0}</span><span class=\"rc-t\">{1}</span>{2}</div>\n      <div class=\"rc-b\"><div class=\"rc-col\"><div class=\"rc-l\">Τι δείχνουν τα νούμερα</div><ul>{3}</ul></div>\n        <div class=\"rc-col\"><div class=\"rc-l\">Τι σημαίνει</div><div class=\"rc-a\">{4}</div></div></div>\n    </div>": "<div class=\"rc\">\n      <div class=\"rc-h\"><span class=\"rc-n\">{0}</span><span class=\"rc-t\">{1}</span>{2}</div>\n      <div class=\"rc-b\"><div class=\"rc-col\"><div class=\"rc-l\">What the numbers show</div><ul>{3}</ul></div>\n        <div class=\"rc-col\"><div class=\"rc-l\">What it means</div><div class=\"rc-a\">{4}</div></div></div>\n    </div>",
+    "Με σειρά υστέρησης: πόσο % πιο αργή είναι κάθε φάση από {0} στην ίδια απόσταση, πόσος χρόνος χάνεται εκεί και τι σημαίνει.": "In order of the gap: how many % slower each phase is than {0} over the same distance, how much time is lost there and what it means.",
+    "Από τα νούμερα του ίδιου του αγώνα.": "From the numbers of the race itself.",
+    "Τι δείχνει η σύγκριση ανά φάση": "What the comparison by phase shows",
+    "Σύγκριση ανά φάση": "Comparison by phase",
+    "από την αναφορά <b>{0} s</b> ({1})": "vs the reference <b>{0} s</b> ({1})",
+    "από {0} <b>{1} s</b> ({2})": "vs {0} <b>{1} s</b> ({2})",
+    "<b>{0}</b>, μέση ταχύτητα {1} m/s. Χωρίς ΑΡ και αναφορά: ό,τι δείχνει ο ίδιος ο αγώνας.": "<b>{0}</b>, average speed {1} m/s. No PB and no reference: what the race itself shows.",
+    "χωρίς εκκίνηση, στροφές, τερματισμό": "without the start, the turns and the finish",
+    "−5 ως +15 κάθε τοίχου": "−5 to +15 of each wall",
+    "Αλλαγές": "Exchanges",
+    "−5 ως +15 κάθε αλλαγής": "−5 to +15 of each exchange",
+    "τελευταία 5{0}": "last 5{0}",
+    "<div class=\"share-n\">Το μερίδιο κάθε φάσης στον χρόνο που χάνεται{0}.</div>": "<div class=\"share-n\">The share of each phase in the time lost{0}.</div>",
+    " (όπου υπάρχει σύγκριση)": " (where there is a comparison)",
+    "Πού βρίσκεται η διαφορά": "Where the difference is",
+    "Κάθε φάση απέναντι {0}: όλες μαζί είναι όλος ο αγώνας, άρα και όλη η διαφορά.": "Each phase compared {0}: all of them together are the whole race, and so the whole difference.",
+    "<div class=\"box\"><table class=\"tbl\"><thead><tr><th>Φάση</th><th>Αγώνας</th><th>{0}</th><th>Διαφορά</th><th>Ταχύτητα</th></tr></thead><tbody>\n        {1}\n        <tr class=\"tot\"><td class=\"l\"><b>Αγώνας</b></td><td><b>{2}</b></td><td>{3}</td><td>{4}</td><td></td></tr>\n        </tbody></table>{5}</div>": "<div class=\"box\"><table class=\"tbl\"><thead><tr><th>Phase</th><th>Race</th><th>{0}</th><th>Difference</th><th>Speed</th></tr></thead><tbody>\n        {1}\n        <tr class=\"tot\"><td class=\"l\"><b>Race</b></td><td><b>{2}</b></td><td>{3}</td><td>{4}</td><td></td></tr>\n        </tbody></table>{5}</div>",
+    "<b>Τα σκέλη:</b> {0}": "<b>The legs:</b> {0}",
+    "{0}ο {1}": "leg {0} {1}",
+    ". Τη μεγαλύτερη διαφορά από {0} την έχει το {1}ο σκέλος.": ". The biggest difference from {0} is in leg {1}.",
+    "<b>Τα δύο μισά:</b> {0} και {1} ({2} s στο 2ο).": "<b>The two halves:</b> {0} and {1} ({2} s in the 2nd).",
+    " Από {0}: {1} s στο 1ο μισό, {2} s στο 2ο": " Against {0}: {1} s in the 1st half, {2} s in the 2nd",
+    ": η διαφορά μεγαλώνει στο 2ο μισό.": ": the difference grows in the 2nd half.",
+    ": η διαφορά είναι κυρίως στο 1ο μισό.": ": the difference is mostly in the 1st half.",
+    ": η διαφορά μοιράζεται στα δύο μισά.": ": the difference is shared by the two halves.",
+    "αναφ.": "ref.",
+    "<b>Η κολύμβηση:</b> {0} m/s ({1} {2}, {3}).": "<b>The swimming:</b> {0} m/s ({1} {2}, {3}).",
+    " ΔΑΚ {0} ({1}).": " SPI {0} ({1}).",
+    "<b>Η κολύμβηση:</b> {0} m/s, συχνότητα {1}, μήκος κύκλου {2} μ.": "<b>The swimming:</b> {0} m/s, stroke rate {1}, distance per cycle {2} m",
+    ", ΔΑΚ {0}.": ", SPI {0}.",
+    "Πώς πήγε ο αγώνας": "How the race went",
+    "<b>{0}: {1} s</b> ({2} ταχύτητα)": "<b>{0}: {1} s</b> ({2} speed)",
+    "Όλες οι φάσεις είναι ίδιες ή καλύτερες από": "All the phases are the same as or better than",
+    "Ίδια ή καλύτερα από": "The same as or better than",
+    "Από τη διαφορά των {0} s, τα {1} s ({2}%) είναι {3}.": "Of the difference of {0} s, {1} s ({2}%) is {3}.",
+    "στις αλλαγές": "in the exchanges",
+    "Συνοπτικά": "In short",
+    "Με τη σειρά του χρόνου που χάνεται: τι δείχνουν τα νούμερα, για να αποφασίσει ο προπονητής τι θα αλλάξει.": "In order of the time lost: what the numbers show, so that the coach decides what to change.",
+    "Συμπέρασμα": "Conclusion",
+    "Τι έδειξε ο αγώνας": "What the race showed",
+    "Όλη η κούρσα με μια ματιά: από τα νούμερα των προηγούμενων σελίδων.": "The whole race at a glance: from the numbers of the previous pages.",
+    "<li>Χωρίς ζώνες: οι ζώνες ενός αγωνίσματος βγαίνουν από 10 αναλύσεις μας και πάνω.</li>": "<li>No zones: the zones of an event come from 10 or more of our analyses.</li>",
+    "<li>Ζώνη <b>{0}</b> (μ.ο. {1}){2}: ELITE ως {3} · ΥΨΗΛΟ ως {4} · ": "<li>Zone <b>{0}</b> (mean {1}){2}: ELITE up to {3} · HIGH up to {4} · ",
+    " από {0} αναλύσεις μας στο αγώνισμα": " from {0} of our analyses in the event",
+    "ΜΕΤΡΙΟ ως {0}.</li>": "MEDIUM up to {0}.</li>",
+    "<li>Χωρίς ζώνες: οι ζώνες ενός σκέλους βγαίνουν από 10 αναλύσεις μας και πάνω στο ατομικό αγώνισμα του σκέλους (π.χ. {0}).</li>": "<li>No zones: the zones of a leg come from 10 or more of our analyses in the individual event of the leg (e.g. {0}).</li>",
+    "ELITE ως {0} · ΥΨΗΛΟ ως {1} · ΜΕΤΡΙΟ ως {2}": "ELITE up to {0} · HIGH up to {1} · MEDIUM up to {2}",
+    "<li>Οι ζώνες των σκελών από τις αναλύσεις μας στο ατομικό {0}{1}: {2}.</li>": "<li>The zones of the legs from our analyses in the individual {0}{1}: {2}.</li>",
+    "<li>Οι ζώνες κάθε σκέλους από τις αναλύσεις μας στο ατομικό αγώνισμά του (ELITE / ΥΨΗΛΟ / ΜΕΤΡΙΟ ως): ": "<li>The zones of each leg from our analyses in its individual event (ELITE / HIGH / MEDIUM up to): ",
+    "<span class=\"dzc none\">χωρίς ζώνες</span>": "<span class=\"dzc none\">no zones</span>",
+    "Στο 1ο 50άρι": "In the 1st 50",
+    "Στο 50άρι {0}–{1}{2}": "In the 50 {0}–{1}{2}",
+    "<li>{0}: (<b>{1}</b> χεριές + <b>{2}</b> s) ÷ {3} = <b>{4}</b>.</li>": "<li>{0}: (<b>{1}</b> strokes + <b>{2}</b> s) ÷ {3} = <b>{4}</b>.</li>",
+    "<div class=\"ins dakx\"><div class=\"ins-t\">Πώς βγαίνει ο ΔΑΚ</div><ul>\n      <li>ΔΑΚ = (χεριές + δευτερόλεπτα από τα 15{0} ως τον τοίχο) ÷ μέτρα του παραθύρου ÷ 10{1}.</li>\n      {2}\n      <li>Όσο μικρότερος, τόσο λιγότερες χεριές και λιγότερος χρόνος για την ίδια απόσταση: πιο αποδοτικό κολύμπι.</li>{3}</ul></div>": "<div class=\"ins dakx\"><div class=\"ins-t\">How the SPI is worked out</div><ul>\n      <li>SPI = (strokes + seconds from 15{0} to the wall) ÷ metres of the window ÷ 10{1}.</li>\n      {2}\n      <li>The lower it is, the fewer strokes and the less time for the same distance: more efficient swimming.</li>{3}</ul></div>",
+    ", σε κάθε μήκος του 50άρι": ", in each length of the 50",
+    "Ο βασικός δείκτης του αγώνα": "The main index of the race",
+    ", δίπλα ": ", next ",
+    "Χεριές στο παράθυρο": "Strokes in the window",
+    "Χρόνος στο παράθυρο": "Time in the window",
+    "Χεριές ανά 10 μ.": "Strokes per 10 m",
+    "Δευτερόλεπτα ανά 10 μ.": "Seconds per 10 m",
+    "Από τι αποτελείται": "What it is made of",
+    "Το μέρος των χεριών και το μέρος του χρόνου": "The part of the strokes and the part of the time",
+    "ΔΑΚ: ο βασικός δείκτης": "SPI: the main index",
+    "Ο ΔΑΚ κάθε 50άρι": "The SPI of each 50",
+    " δίπλα ": " next ",
+    "· σε κάθε στυλ συγκρίνεται με το ίδιο στυλ.": " · each stroke is compared with the same stroke.",
+    " Κάθε σκέλος με τη ζώνη του, από το ατομικό αγώνισμα του σκέλους.": " Each leg with its zone, from the individual event of the leg.",
+    "ΔΑΚ · Σκέλος {0}": "SPI · Leg {0}",
+    "ΔΑΚ · ": "SPI · ",
+    "ΔΑΚ μ.ο.": "Mean SPI",
+    "Καλύτερο 50άρι": "Best 50",
+    "Χειρότερο 50άρι": "Worst 50",
+    "2ο μισό − 1ο": "2nd half − 1st",
+    "λείπει ΔΑΚ κάποιου 50άρι": "the SPI of a 50 is missing",
+    "ανεβαίνει στο 2ο μισό": "rises in the 2nd half",
+    "σταθερός": "steady",
+    "50άρι (": "50s (",
+    "Από τι αποτελείται ο ΔΑΚ": "What the SPI is made of",
+    "Σε κάθε 50άρι: χεριές ανά 10 μ. και δευτερόλεπτα ανά 10 μ.· έτσι φαίνεται αν ανεβαίνει από τις χεριές ή από τον χρόνο.": "In each 50: strokes per 10 m and seconds per 10 m · this shows whether it rises from the strokes or from the time.",
+    "<li>Η μεγαλύτερη διαφορά από την αναφορά στο <b>{0}</b>: {1} έναντι {2} ({3}).</li>": "<li>The biggest difference from the reference in <b>{0}</b>: {1} against {2} ({3}).</li>",
+    "<li>{0}: κάθε στυλ έχει τη δική του κλίμακα ΔΑΚ (π.χ. το πρόσθιο έχει λιγότερες χεριές).</li>": "<li>{0}: each stroke has its own SPI scale (e.g. breaststroke has fewer strokes).</li>",
+    "<li>1ο μισό <b>{0}</b> → 2ο μισό <b>{1}</b> ({2})": "<li>1st half <b>{0}</b> → 2nd half <b>{1}</b> ({2})",
+    ": από τις χεριές {0}, από τον χρόνο {1} ανά 10 μ.": ": from the strokes {0}, from the time {1} per 10 m",
+    "<li>Το καλύτερο 50άρι στα {0}–{1}{2} ({3}), το χειρότερο στα {4}–{5}{6} ({7}).</li>": "<li>The best 50 at {0}–{1}{2} ({3}), the worst at {4}–{5}{6} ({7}).</li>",
+    "<li>Χωρίς ΔΑΚ τα 50άρια όπου λείπουν χεριές ή χρόνοι ({0}).</li>": "<li>No SPI for the 50s where strokes or times are missing ({0}).</li>",
+    "<li>ΔΑΚ = (χεριές + δευτερόλεπτα από τα 15{0} ως τον τοίχο) ÷ μέτρα/10· {1} ({2} + {3}) ÷ {4} = {5}.</li>": "<li>SPI = (strokes + seconds from 15{0} to the wall) ÷ metres/10 · {1} ({2} + {3}) ÷ {4} = {5}.</li>",
+    "<div class=\"ins\"><div class=\"ins-t\">Τι λέει ο ΔΑΚ</div><ul>{0}</ul></div>": "<div class=\"ins\"><div class=\"ins-t\">What the SPI says</div><ul>{0}</ul></div>",
+    "<table class=\"tbl{0}\"><thead><tr><th>{1}</th>{2}<th>ΔΑΚ</th><th>Δ {3}</th><th>Δ Αναφ.</th><th>Χεριές<br>παραθύρου</th><th>Χρόνος<br>παραθύρου</th><th>Ταχύτητα<br>m/s</th><th>Συχνότητα</th><th>Μήκος<br>κύκλου</th></tr></thead><tbody>\n      {4}\n      <tr class=\"tot\"><td class=\"l\">Μ.ο.</td>{5}<td class=\"dk\"><b>{6}</b></td><td>{7}</td><td>{8}</td><td></td><td></td><td>{9}</td><td>{10}</td><td>{11}</td></tr>\n    </tbody></table>": "<table class=\"tbl{0}\"><thead><tr><th>{1}</th>{2}<th>SPI</th><th>Δ {3}</th><th>Δ Ref.</th><th>Strokes<br>in window</th><th>Time<br>in window</th><th>Speed<br>m/s</th><th>Stroke rate</th><th>Distance<br>per cycle</th></tr></thead><tbody>\n      {4}\n      <tr class=\"tot\"><td class=\"l\">Mean</td>{5}<td class=\"dk\"><b>{6}</b></td><td>{7}</td><td>{8}</td><td></td><td></td><td>{9}</td><td>{10}</td><td>{11}</td></tr>\n    </tbody></table>",
+    "100άρι": "100",
+    "50άρι": "50",
+    "<th>Στυλ</th>": "<th>Stroke</th>",
+    "Εκκίνηση 0–15": "Start 0–15",
+    "Σκέλος {0}": "Leg {0}",
+    "Κολύμβηση · {0}": "Swimming · {0}",
+    "Κολύμβηση {0}–{1}{2}": "Swimming {0}–{1}{2}",
+    "Κολύμβηση στα {0}–{1}{2}": "Swimming at {0}–{1}{2}",
+    "Στροφή {0}{1}": "Turn {0}{1}",
+    "Διαφορά κάθε φάσης από το ": "Difference of each phase vs the ",
+    " (μπάρες)": " (bars)",
+    " και από την αναφορά (δεξιά).": " and vs the reference (right).",
+    "Διαφορά κάθε φάσης από την αναφορά.": "Difference of each phase vs the reference.",
+    "Πού κερδήθηκε και πού χάθηκε χρόνος": "Where time was gained and where it was lost",
+    "<table class=\"tbl{0}\"><thead><tr><th>Φάση</th><th>Αγώνας</th><th>{1}</th><th>Αναφορά</th><th>Δ {2}</th><th>Δ Αναφ.</th><th>Καλύτερη</th></tr></thead><tbody>\n      {3}\n      <tr class=\"tot\"><td class=\"l\">Σύνολο</td><td><b>{4}</b></td><td>{5}</td><td>{6}</td><td>{7}</td><td>{8}</td><td><b>{9}</b></td></tr>\n    </tbody></table>": "<table class=\"tbl{0}\"><thead><tr><th>Phase</th><th>Race</th><th>{1}</th><th>Reference</th><th>Δ {2}</th><th>Δ Ref.</th><th>Best</th></tr></thead><tbody>\n      {3}\n      <tr class=\"tot\"><td class=\"l\">Total</td><td><b>{4}</b></td><td>{5}</td><td>{6}</td><td>{7}</td><td>{8}</td><td><b>{9}</b></td></tr>\n    </tbody></table>",
+    "Σύνθεση του χρόνου": "Make-up of the time",
+    "Πού πήγε ο χρόνος: εκκίνηση (0–15), καθαρή κολύμβηση, στροφές (−5/+15)": "Where the time went: start (0–15), clean swimming, turns (−5/+15)",
+    ", αλλαγές": ", exchanges",
+    " και τερματισμός (τελευταία 5).": " and finish (last 5).",
+    "<div class=\"ins\"><div class=\"ins-t\">Ο χρόνος με τις καλύτερες φάσεις</div><ul><li>{0}</li></ul></div>": "<div class=\"ins\"><div class=\"ins-t\">The time with the best phases</div><ul><li>{0}</li></ul></div>",
+    "Με την καλύτερη κάθε φάσης από αυτόν τον αγώνα και το {0}: <b>{1}</b> ({2} s), ο χρόνος που {3} ήδη δείξει ότι μπορεί.": "With the best of each phase from this race and the {0}: <b>{1}</b> ({2} s), the time {3} already shown to be possible.",
+    "η ομάδα έχει": "the team has",
+    "ο αθλητής έχει": "the athlete has",
+    "Σε κάθε φάση αυτός ο αγώνας ήταν καλύτερος από το {0}": "In every phase this race was better than the {0}",
+    "· το επόμενο βήμα είναι οι φάσεις με τη μεγαλύτερη διαφορά από την αναφορά.": " · the next step is the phases with the biggest difference from the reference.",
+    "Σύνθεση και φάσεις": "Make-up and phases",
+    "Καμπύλη ταχύτητας": "Speed curve",
+    "Μέση ταχύτητα κάθε τμήματος· τα τμήματα εκκίνησης, στροφής και τερματισμού περιέχουν πτήση, υποβρύχια φάση ή γλίστρημα.": "Average speed of each segment · the segments of the start, the turns and the finish contain flight, underwater phase or glide.",
+    "τμήμα (": "segment (",
+    "Πτώση ταχύτητας": "Speed drop",
+    "από το πιο γρήγορο τμήμα στο τελευταίο": "from the fastest segment to the last one",
+    "1ο 50άρι": "1st 50",
+    "2ο 50άρι": "2nd 50",
+    "Διαφορά 2ου − 1ου": "Difference 2nd − 1st",
+    "Μέγιστη ταχύτητα": "Top speed",
+    "Τελευταίο τμήμα": "Last segment",
+    "Τελευταία 5": "Last 5",
+    "Εκκίνηση (0–15), καθαρή κολύμβηση, στροφές (−5/+15) και τερματισμός (τελευταία 5).": "Start (0–15), clean swimming, turns (−5/+15) and finish (last 5).",
+    "Ρυθμός, ταχύτητα, σύνθεση": "Pace, speed, make-up",
+    "Ταχύτητα και σύνθεση": "Speed and make-up",
+    "Ρυθμός ανά 50άρι": "Pace per 50",
+    "Ο χρόνος κάθε 50άρι": "The time of each 50",
+    "Ο χρόνος κάθε 50άρι· η διακεκομμένη γραμμή είναι ο μέσος όρος από το 2ο 50άρι.": "The time of each 50 · the dashed line is the mean from the 2nd 50 on.",
+    "μ.ο.": "mean",
+    "Διαφορά από ": "Difference from ",
+    " ανά 50άρι": " per 50",
+    "Απόκλιση από τον μέσο όρο": "Deviation from the mean",
+    "Κάτω από το μηδέν πιο γρήγορα (μπλε), πάνω πιο αργά (πορτοκαλί).": "Below zero faster (blue), above slower (orange).",
+    "Αρνητικός": "Negative",
+    "Σταθερός, δυνατό τέλος": "Even, strong finish",
+    "Σταθερός": "Even",
+    "Θετικός": "Positive",
+    "2ο μισό {0} s": "2nd half {0} s",
+    "λείπει χρόνος 50άρι": "a 50 time is missing",
+    "Διακύμανση 50άρι": "Variation of the 50s",
+    "τυπική απόκλιση {0} s": "standard deviation {0} s",
+    "Πιο γρήγορο / αργό": "Fastest / slowest",
+    "στα {0} και {1}{2}": "at {0} and {1}{2}",
+    "Τελευταίο 100άρι": "Last 100",
+    "<table class=\"tbl{0}\"><thead><tr><th>{1}</th><th>Αγώνας</th><th>Κατανομή</th><th>Διαφορά</th></tr></thead><tbody>\n        {2}</tbody></table>": "<table class=\"tbl{0}\"><thead><tr><th>{1}</th><th>Race</th><th>Split as</th><th>Difference</th></tr></thead><tbody>\n        {2}</tbody></table>",
+    "Ο ίδιος χρόνος με την κατανομή ": "The same time with the distribution of ",
+    "Ο σημερινός χρόνος ({0}) μοιρασμένος στα 50άρια όπως τον μοιράζει ": "Today's time ({0}) split over the 50s the way ",
+    "η αναφορά": "the reference",
+    ": μπλε όπου ": " splits it: blue where ",
+    "η αναφορά πηγαίνει": "the reference goes",
+    " πηγαίνει": " goes",
+    " αναλογικά πιο γρήγορα, πορτοκαλί όπου πιο συγκρατημένα.": " relatively faster, orange where more steadily.",
+    "Χρόνοι ανά σκέλος": "Times per leg",
+    "Χρόνοι ανά στυλ": "Times per stroke",
+    "Χρόνοι ανά 100": "Times per 100",
+    "Σκέλος": "Leg",
+    "Στυλ": "Stroke",
+    "<div class=\"box\"><table class=\"tbl\"><thead><tr><th>{0}</th><th>Χρόνος</th><th>Σωρευτικός</th><th>{1}</th><th>Δ {2}</th><th>Αναφ.</th><th>Δ Αναφ.</th></tr></thead><tbody>\n          {3}\n          </tbody></table></div>": "<div class=\"box\"><table class=\"tbl\"><thead><tr><th>{0}</th><th>Time</th><th>Cumulative</th><th>{1}</th><th>Δ {2}</th><th>Ref.</th><th>Δ Ref.</th></tr></thead><tbody>\n          {3}\n          </tbody></table></div>",
+    "<table class=\"tbl sm\"><thead><tr><th>{0}</th><th>Χρόνος</th><th>Σωρευτικός</th><th>Δ {1}</th><th>Δ Αναφ.</th></tr></thead><tbody>\n          {2}</tbody></table>": "<table class=\"tbl sm\"><thead><tr><th>{0}</th><th>Time</th><th>Cumulative</th><th>Δ {1}</th><th>Δ Ref.</th></tr></thead><tbody>\n          {2}</tbody></table>",
+    "Ταχύτητα (m/s)": "Speed (m/s)",
+    "Συχνότητα (κύκλοι/λεπτό)": "Stroke rate (cycles/min)",
+    "Μήκος κύκλου (μ.)": "Distance per cycle (m)",
+    "1ο 25άρι (15–25)": "1st 25 (15–25)",
+    "2ο 25άρι (25–45)": "2nd 25 (25–45)",
+    "Χεριές ανά 25άρι": "Strokes per 25",
+    "Σε κάθε 50άρι: 1ο 25άρι = 15→25, 2ο 25άρι = 25→45 (καθαρή κολύμβηση). Ταχύτητα = συχνότητα × μήκος κύκλου.": "In each 50: 1st 25 = 15→25, 2nd 25 = 25→45 (clean swimming). Speed = stroke rate × distance per cycle.",
+    "Ανά 50άρι: 1ο και 2ο 25άρι": "Per 50: 1st and 2nd 25",
+    "<div class=\"box\"><table class=\"tbl sm\"><thead><tr><th rowspan=\"2\">50άρι</th><th rowspan=\"2\">Χρόνος</th><th colspan=\"4\" class=\"g1\">1ο 25άρι · 15→25</th><th colspan=\"4\" class=\"g2\">2ο 25άρι · 25→45</th><th rowspan=\"2\">ΔΑΚ</th></tr>\n        <tr><th class=\"g1\">m/s</th><th class=\"g1\">κύκλ./λ.</th><th class=\"g1\">tempo</th><th class=\"g1\">μήκος</th><th class=\"g2\">m/s</th><th class=\"g2\">κύκλ./λ.</th><th class=\"g2\">tempo</th><th class=\"g2\">μήκος</th></tr></thead><tbody>\n        {0}\n        </tbody></table></div>": "<div class=\"box\"><table class=\"tbl sm\"><thead><tr><th rowspan=\"2\">50</th><th rowspan=\"2\">Time</th><th colspan=\"4\" class=\"g1\">1st 25 · 15→25</th><th colspan=\"4\" class=\"g2\">2nd 25 · 25→45</th><th rowspan=\"2\">SPI</th></tr>\n        <tr><th class=\"g1\">m/s</th><th class=\"g1\">cyc./min</th><th class=\"g1\">tempo</th><th class=\"g1\">dist.</th><th class=\"g2\">m/s</th><th class=\"g2\">cyc./min</th><th class=\"g2\">tempo</th><th class=\"g2\">dist.</th></tr></thead><tbody>\n        {0}\n        </tbody></table></div>",
+    "Ταχύτητα, συχνότητα και μήκος κύκλου": "Speed, stroke rate and distance per cycle",
+    "Στην καθαρή κολύμβηση (15 μετά τον τοίχο ως 5 πριν τον επόμενο)": "In the clean swimming (15 after the wall to 5 before the next one)",
+    ", σε κάθε μήκος": ", in each length",
+    ": ταχύτητα = συχνότητα × μήκος κύκλου.": ": speed = stroke rate × distance per cycle.",
+    "Οι χεριές ανά τμήμα": "The strokes per segment",
+    "<div class=\"box\"><table class=\"tbl{0}\"><thead><tr><th>Τμήμα</th>{1}<th>Χρόνος</th><th>Ταχύτητα<br>m/s</th><th>Χεριές</th><th>Συχνότητα</th><th>Tempo<br>s/κύκλο</th><th>Μήκος<br>κύκλου</th><th>SI<br>m²/s</th><th>Δ ταχ.<br>{2}</th></tr></thead><tbody>\n        {3}\n        </tbody></table></div>": "<div class=\"box\"><table class=\"tbl{0}\"><thead><tr><th>Segment</th>{1}<th>Time</th><th>Speed<br>m/s</th><th>Strokes</th><th>Stroke rate</th><th>Tempo<br>s/cycle</th><th>Distance<br>per cycle</th><th>SI<br>m²/s</th><th>Δ speed<br>{2}</th></tr></thead><tbody>\n        {3}\n        </tbody></table></div>",
+    "Χεριές ανά 50άρι": "Strokes per 50",
+    "Στην καθαρή κολύμβηση κάθε 50άρι. Ταχύτητα = συχνότητα × μήκος κύκλου.": "In the clean swimming of each 50. Speed = stroke rate × distance per cycle.",
+    "Μέσοι όροι ανά σκέλος": "Means per leg",
+    "Μέσοι όροι ανά {0}{1}": "Means per {0}{1}",
+    "<div class=\"box\"><table class=\"tbl\"><thead><tr><th>Μέρος</th><th>Ταχύτητα m/s</th><th>Συχνότητα</th><th>Tempo s/κύκλο</th><th>Μήκος κύκλου</th><th>SI</th><th>ΔΑΚ</th></tr></thead><tbody>\n        {0}\n        </tbody></table></div>": "<div class=\"box\"><table class=\"tbl\"><thead><tr><th>Part</th><th>Speed m/s</th><th>Stroke rate</th><th>Tempo s/cycle</th><th>Distance per cycle</th><th>SI</th><th>SPI</th></tr></thead><tbody>\n        {0}\n        </tbody></table></div>",
+    " · Σκέλος ": " · Leg ",
+    "Χεριές: συχνότητα, tempo, μήκος κύκλου": "Strokes: stroke rate, tempo, distance per cycle",
+    "Αντίδραση (πρώτη κίνηση)": "Reaction (first movement)",
+    "Ώθηση από τον τοίχο": "Push-off from the wall",
+    "Χρόνος στον βατήρα": "Time on the block",
+    "Πτήση ως την είσοδο": "Flight to the entry",
+    "Απόσταση εισόδου (κεφάλι)": "Entry distance (head)",
+    "Απόσταση εισόδου (χέρια)": "Entry distance (hands)",
+    "Ταχύτητα εισόδου (κεφάλι)": "Entry speed (head)",
+    "Ταχύτητα εισόδου (χέρια)": "Entry speed (hands)",
+    "Δελφινισμός στο υποβρύχιο": "Underwater dolphin kick",
+    "Υποβρύχιοι δελφινισμοί": "Underwater dolphin kicks",
+    "Χρόνος ως την έξοδο": "Time to the breakout",
+    "Απόσταση εξόδου (κεφάλι)": "Breakout distance (head)",
+    "Ταχύτητα είσοδος → έξοδος": "Speed entry → breakout",
+    "Ταχύτητα έξοδος → 15 ⚠": "Speed breakout → 15 ⚠",
+    "Ταχύτητα έξοδος → 15": "Speed breakout → 15",
+    "Χρόνος 15": "Time at 15",
+    "<table class=\"tbl sm\"><thead><tr><th>Εκκίνηση</th><th>Αγώνας</th><th>{0}</th><th>Αναφορά</th><th>Δ {1}</th><th>Δ Αναφ.</th></tr></thead><tbody>\n      {2}\n    </tbody></table>": "<table class=\"tbl sm\"><thead><tr><th>Start</th><th>Race</th><th>{0}</th><th>Reference</th><th>Δ {1}</th><th>Δ Ref.</th></tr></thead><tbody>\n      {2}\n    </tbody></table>",
+    "Τελ. χεριά → επαφή": "Last stroke → touch",
+    "Ταχύτητα τελ. 5": "Speed last 5",
+    "Τελευταία {0}": "Last {0}",
+    "Εκκίνηση (1ο σκέλος)": "Start (1st leg)",
+    "Από το σήμα ως τα 15: χρόνοι από το σήμα, αποστάσεις από τον τοίχο της εκκίνησης.": "From the signal to 15: times from the signal, distances from the start wall.",
+    " μ.<": " m<",
+    "Έξοδος → 15": "Breakout → 15",
+    "Στροφή στα {0}{1}": "Turn at {0}{1}",
+    "Από 5 πριν ως 15 μετά τον τοίχο.": "From 5 before to 15 after the wall.",
+    "Έξοδος → +15": "Breakout → +15",
+    "{0} δελφ.": "{0} kicks",
+    "τελευταία χεριά → πόδια φεύγουν": "last stroke → feet off",
+    "επαφή → πόδια φεύγουν": "touch → feet off",
+    "Απόσταση εξόδου": "Breakout distance",
+    "Τοίχος → +15": "Wall → +15",
+    "Υποβρύχια": "Underwater",
+    "Ως τα 15": "To 15",
+    "Η εκκίνηση σε φάσεις": "The start in phases",
+    "Ο χρόνος ως τα 15 στις φάσεις της εκκίνησης": "The time to 15 in the phases of the start",
+    "Τερματισμός (4ο σκέλος)": "Finish (4th leg)",
+    "Τα τελευταία μέτρα ως την επαφή.": "The last metres to the touch.",
+    "Εκκίνηση, στροφή, τερματισμός": "Start, turn, finish",
+    "Εκκίνηση και τερματισμός": "Start and finish",
+    "Από 5 πριν ως 15 μετά τον τοίχο, με τα γεγονότα στη σειρά που γίνονται. Στροφή: τελευταία χεριά → πόδια φεύγουν (τούμπα) ή επαφή → πόδια φεύγουν (ανοιχτή).": "From 5 before to 15 after the wall, with the events in the order they happen. Turn: last stroke → feet off (flip turn) or touch → feet off (open turn).",
+    "Τούμπα": "Flip",
+    "Ανοιχτή": "Open",
+    "<div class=\"box\"><table class=\"tbl{0}\"><thead><tr><th>Τοίχος</th>{1}<th>−5 →<br>τοίχος</th><th>Στροφή</th><th>Υποβρύχια</th><th>Δελφ.</th><th>Έξοδος</th><th>Τοίχος<br>→ +15</th><th>−5/+15</th><th>Δ {2}</th><th>Δ Αναφ.</th></tr></thead><tbody>\n        {3}\n        <tr class=\"tot\"><td class=\"l\">Μ.ο.</td>{4}<td>{5}</td><td>{6}</td><td>{7}</td><td>{8}</td><td>{9}</td><td>{10}</td><td><b>{11}</b></td><td>{12}</td><td>{13}</td></tr>\n        </tbody></table></div>": "<div class=\"box\"><table class=\"tbl{0}\"><thead><tr><th>Wall</th>{1}<th>−5 →<br>wall</th><th>Turn</th><th>Underwater</th><th>Kicks</th><th>Breakout</th><th>Wall<br>→ +15</th><th>−5/+15</th><th>Δ {2}</th><th>Δ Ref.</th></tr></thead><tbody>\n        {3}\n        <tr class=\"tot\"><td class=\"l\">Mean</td>{4}<td>{5}</td><td>{6}</td><td>{7}</td><td>{8}</td><td>{9}</td><td>{10}</td><td><b>{11}</b></td><td>{12}</td><td>{13}</td></tr>\n        </tbody></table></div>",
+    "<th>Είδος</th>": "<th>Type</th>",
+    "<div class=\"box\"><table class=\"tbl\"><thead><tr><th>Μέρος</th><th>Στροφές</th><th>−5 → τοίχος</th><th>Στροφή</th><th>Δελφ.</th><th>Έξοδος</th><th>Τοίχος → +15</th><th>−5/+15</th><th>Δ {0}</th><th>Δ Αναφ.</th></tr></thead><tbody>\n        {1}\n        <tr class=\"tot\"><td class=\"l\">Όλες</td><td>{2}</td><td>{3}</td><td>{4}</td><td>{5}</td><td>{6}</td><td>{7}</td><td><b>{8}</b></td><td>{9}</td><td>{10}</td></tr>\n        </tbody></table></div>": "<div class=\"box\"><table class=\"tbl\"><thead><tr><th>Part</th><th>Turns</th><th>−5 → wall</th><th>Turn</th><th>Kicks</th><th>Breakout</th><th>Wall → +15</th><th>−5/+15</th><th>Δ {0}</th><th>Δ Ref.</th></tr></thead><tbody>\n        {1}\n        <tr class=\"tot\"><td class=\"l\">All</td><td>{2}</td><td>{3}</td><td>{4}</td><td>{5}</td><td>{6}</td><td>{7}</td><td><b>{8}</b></td><td>{9}</td><td>{10}</td></tr>\n        </tbody></table></div>",
+    "Έξοδος → +15 στη στροφή ": "Breakout → +15 at the turn ",
+    "Έξοδος → +15 στις στροφές ": "Breakout → +15 at the turns ",
+    "τοίχος (": "wall (",
+    "Απόσταση εξόδου (": "Breakout distance (",
+    "Οι στροφές μέσα στον αγώνα": "The turns through the race",
+    "Πώς αλλάζουν από στροφή σε στροφή: ο χρόνος −5/+15": "How they change from turn to turn: the −5/+15 time",
+    " και η απόσταση εξόδου.": " and the breakout distance.",
+    "Η μέση στροφή του αγώνα": "The mean turn of the race",
+    "Οι μέσοι όροι των {0} στροφών: −5/+15 σε {1} s{2}.": "The means of the {0} turns: −5/+15 in {1} s{2}.",
+    "Ανά στυλ": "By stroke",
+    "Ο χρόνος κάθε {0}{1} της μικτής": "The time of each {0}{1} of the medley",
+    " και η διαφορά του από {0}.": " and its difference compared {0}.",
+    "ΔΑΚ {0}": "SPI {0}",
+    " (αναφ. {0})": " (ref. {0})",
+    "Πώς μοιράζεται ο χρόνος στα στυλ": "How the time is shared among the strokes",
+    " ανά στυλ": " by stroke",
+    "Κολύμβηση ανά στυλ": "Swimming by stroke",
+    "Στην καθαρή κολύμβηση κάθε στυλ.": "In the clean swimming of each stroke.",
+    "<div class=\"box\"><table class=\"tbl\"><thead><tr><th>Στυλ</th><th>Χρόνος</th><th>Ταχύτητα m/s</th><th>Δ ταχ. {0}</th><th>Δ ταχ. Αναφ.</th><th>Συχνότητα</th><th>Tempo</th><th>Μήκος κύκλου</th><th>ΔΑΚ</th></tr></thead><tbody>\n      {1}\n    </tbody></table></div>": "<div class=\"box\"><table class=\"tbl\"><thead><tr><th>Stroke</th><th>Time</th><th>Speed m/s</th><th>Δ speed {0}</th><th>Δ speed Ref.</th><th>Stroke rate</th><th>Tempo</th><th>Distance per cycle</th><th>SPI</th></tr></thead><tbody>\n      {1}\n    </tbody></table></div>",
+    "Μικτή: ανά στυλ": "Medley: by stroke",
+    "Τα σκέλη": "The legs",
+    "Ο χρόνος κάθε σκέλους (από την επαφή του προηγούμενου), ο ΔΑΚ και η κολύμβησή του": "The time of each leg (from the touch of the one before), its SPI and its swimming",
+    "στο ρεκόρ της ομάδας": "to the team record",
+    "<div class=\"box\"><table class=\"tbl sm\"><thead><tr><th>Σκέλος</th><th>Στυλ</th><th>Χρόνος</th><th>Σωρευτικός</th>{0}<th>ΔΑΚ</th><th>Συχνότητα</th><th>Μήκος<br>κύκλου</th></tr></thead><tbody>\n      {1}\n      <tr class=\"tot\"><td class=\"l\">Ομάδα</td><td></td><td><b>{2}</b></td><td></td>{3}<td class=\"dk\"><b>{4}</b></td><td>{5}</td><td>{6}</td></tr>\n    </tbody></table></div>": "<div class=\"box\"><table class=\"tbl sm\"><thead><tr><th>Leg</th><th>Stroke</th><th>Time</th><th>Cumulative</th>{0}<th>SPI</th><th>Stroke rate</th><th>Distance<br>per cycle</th></tr></thead><tbody>\n      {1}\n      <tr class=\"tot\"><td class=\"l\">Team</td><td></td><td><b>{2}</b></td><td></td>{3}<td class=\"dk\"><b>{4}</b></td><td>{5}</td><td>{6}</td></tr>\n    </tbody></table></div>",
+    "<th>{0}</th><th>Δ {1}</th>": "<th>{0}</th><th>Δ {1}</th>",
+    "Κάθε σκέλος σε σχέση με ": "Each leg compared with ",
+    "Οι αλλαγές": "The exchanges",
+    "Επαφή του κολυμβητή που φτάνει → τα πόδια του επόμενου φεύγουν από τον βατήρα (επιτρέπεται ως −0.03 s). Ζώνη-στόχος 0.10–0.20 s.": "Touch of the incoming swimmer → the feet of the next one leave the block (allowed down to −0.03 s). Target zone 0.10–0.20 s.",
+    "<div class=\"box\"><table class=\"tbl\"><thead><tr><th>Αλλαγή</th><th>Επαφή → πόδια<br>φεύγουν</th><th>{0}</th><th>Αναφορά</th><th>15 από<br>την επαφή</th><th>Έξοδος</th><th>Δελφ.</th><th>Πάνω από 0.20 s</th></tr></thead><tbody>\n      {1}\n      <tr class=\"tot\"><td class=\"l\">Σύνολο πάνω από 0.20</td><td colspan=\"7\" class=\"l\"><b>{2} s</b>{3}</td></tr>\n    </tbody></table></div>": "<div class=\"box\"><table class=\"tbl\"><thead><tr><th>Exchange</th><th>Touch → feet<br>off</th><th>{0}</th><th>Reference</th><th>15 from<br>the touch</th><th>Breakout</th><th>Kicks</th><th>Over 0.20 s</th></tr></thead><tbody>\n      {1}\n      <tr class=\"tot\"><td class=\"l\">Total over 0.20</td><td colspan=\"7\" class=\"l\"><b>{2} s</b>{3}</td></tr>\n    </tbody></table></div>",
+    "<span class=\"chip g\">στη ζώνη</span>": "<span class=\"chip g\">in the zone</span>",
+    " · 1ο σκέλος: αντίδραση {0} s": " · 1st leg: reaction {0} s",
+    "Σκέλη και αλλαγές": "Legs and exchanges",
+    "άκυρη: πριν από το −0.03": "invalid: before −0.03",
+    "{0} s κάτω από τη ζώνη · ρίσκο": "{0} s below the zone · risky",
+    "στη ζώνη 0.10–0.20": "in the zone 0.10–0.20",
+    "{0} s πάνω από τη ζώνη{1}": "{0} s above the zone{1}",
+    " · αργή": " · slow",
+    "επίσημη ": "official ",
+    "είσοδος {0} s{1}{2}": "entry {0} s{1}{2}",
+    " (πτήση {0})": " (flight {0})",
+    "είσοδος {0}{1}": "entry {0}{1}",
+    "έξοδος {0}": "breakout {0}",
+    "15{0} από την επαφή {1} s": "15{0} from the touch {1} s",
+    "Οι κολυμβητές": "The swimmers",
+    "Η σειρά της ομάδας και ο χρόνος κάθε σκέλους (από την επαφή του προηγούμενου).": "The order of the team and the time of each leg (from the touch of the one before).",
+    "<th>ΔΑΚ</th><th>Συχνότητα</th><th>Μήκος<br>κύκλου</th>": "<th>SPI</th><th>Stroke rate</th><th>Distance<br>per cycle</th>",
+    "<div class=\"box\"><table class=\"tbl sm\"><thead><tr><th>Σκέλος</th><th style=\"text-align:left\">Κολυμβητής</th>{0}<th>Χρόνος</th><th>Σωρευτικός</th>{1}<th>Αλλαγή<br>(βίντεο)</th><th>Αλλαγή<br>(επίσημη)</th></tr></thead><tbody>\n      {2}\n      <tr class=\"tot\"><td class=\"l\">Ομάδα</td><td></td>{3}<td><b>{4}</b></td><td></td>{5}<td colspan=\"2\" class=\"l\">πάνω από 0.20: <b>{6} s</b></td></tr>\n    </tbody></table></div>": "<div class=\"box\"><table class=\"tbl sm\"><thead><tr><th>Leg</th><th style=\"text-align:left\">Swimmer</th>{0}<th>Time</th><th>Cumulative</th>{1}<th>Exchange<br>(video)</th><th>Exchange<br>(official)</th></tr></thead><tbody>\n      {2}\n      <tr class=\"tot\"><td class=\"l\">Team</td><td></td>{3}<td><b>{4}</b></td><td></td>{5}<td colspan=\"2\" class=\"l\">over 0.20: <b>{6} s</b></td></tr>\n    </tbody></table></div>",
+    "<th style=\"text-align:left\">Στυλ</th>": "<th style=\"text-align:left\">Stroke</th>",
+    "αντ. ": "react. ",
+    " Τα καρέ του βίντεο κάθε αλλαγής στη σελίδα της, μετά από αυτή.": " The video frames of each exchange on its own page, after this one.",
+    "<div class=\"xs\"><div class=\"xc-t\">Αλλαγή {0} → {1} <small>· {2}{3}</small></div>\n        {4}\n        <div class=\"xc-v\">{5}<small> s</small></div>\n        {6}\n        {7}{8}</div>": "<div class=\"xs\"><div class=\"xc-t\">Exchange {0} → {1} <small>· {2}{3}</small></div>\n        {4}\n        <div class=\"xc-v\">{5}<small> s</small></div>\n        {6}\n        {7}{8}</div>",
+    "Οι αλλαγές της σκυτάλης": "The exchanges of the relay",
+    "<div class=\"sec\"><div class=\"sec-t\">Αλλαγή {0} → {1} <span class=\"sec-u\">· {2}{3}</span></div><div class=\"sec-s\">Επαφή → πόδια φεύγουν (επιτρέπεται ως −0.03 s) · ζώνη-στόχος 0.10–0.20 s · τα δύο καρέ του βίντεο σε όλο το πλάτος.</div></div>": "<div class=\"sec\"><div class=\"sec-t\">Exchange {0} → {1} <span class=\"sec-u\">· {2}{3}</span></div><div class=\"sec-s\">Touch → feet off (allowed down to −0.03 s) · target zone 0.10–0.20 s · the two video frames across the whole width.</div></div>",
+    "<div class=\"im none\">χωρίς στιγμιότυπο</div>": "<div class=\"im none\">no snapshot</div>",
+    "Επαφή · {0}": "Touch · {0}",
+    "(πέρασμα {0}{1} · το σήμα του σκέλους {2})": "(split {0}{1} · the signal of the leg {2})",
+    "Πόδια φεύγουν · {0}": "Feet off · {0}",
+    "πριν από την επαφή": "before the touch",
+    "μετά την επαφή": "after the touch",
+    "Η εκκίνηση στη σκυτάλη και στο ατομικό ρεκόρ": "The start in the relay and in the personal best",
+    "Κάθε κολυμβητής με το ατομικό του ρεκόρ στο ίδιο αγώνισμα ({0}{1}), ": "Each swimmer with their personal best in the same event ({0}{1}), ",
+    ", το στυλ του σκέλους του": ", the stroke of their leg",
+    "από τις αναλύσεις του και όχι μεταγενέστερο. Στα σκέλη 2–4 η εκκίνηση μετρά από την επαφή του προηγούμενου, στο ατομικό από το σήμα. Η βουτιά: από τα πόδια που φεύγουν από τον βατήρα ως τα 15{0}": "from their analyses and not later than the race. In legs 2–4 the start counts from the touch of the swimmer before, in the individual race from the signal. The dive: from the feet leaving the block to 15{0}",
+    "<div class=\"rs-key\"><i style=\"background:#00C8FF\"></i>αντίδραση (σήμα → πόδια) ή αλλαγή (επαφή → πόδια) <i style=\"background:{0};margin-left:12px\"></i>βουτιά: πόδια φεύγουν → 15{1} <span style=\"margin-left:12px\">δεξιά: ως τα 15{2} (s)</span></div>": "<div class=\"rs-key\"><i style=\"background:#00C8FF\"></i>reaction (signal → feet) or exchange (touch → feet) <i style=\"background:{0};margin-left:12px\"></i>dive: feet off → 15{1} <span style=\"margin-left:12px\">right: to 15{2} (s)</span></div>",
+    "<span class=\"rs-lab\" style=\"left:0\">αλλαγή {0}</span>": "<span class=\"rs-lab\" style=\"left:0\">exchange {0}</span>",
+    "ατομικό ρεκόρ: {0} <b>{1}</b>{2}": "personal best: {0} <b>{1}</b>{2}",
+    "Χωρίς ατομικό ρεκόρ στο {0} στις αναλύσεις του: μόνο η σκυτάλη.": "No personal best in the {0} in their analyses: only the relay.",
+    "Ο κολυμβητής δεν είναι από το KOE App: μόνο η σκυτάλη.": "The swimmer is not from the KOE App: only the relay.",
+    "<span class=\"chip n\">ίδια</span>": "<span class=\"chip n\">the same</span>",
+    "<span class=\"chip l\">{0} s πιο αργή</span>": "<span class=\"chip l\">{0} s slower</span>",
+    "<span class=\"chip g\">{0} s πιο γρήγορη</span>": "<span class=\"chip g\">{0} s faster</span>",
+    "{0} Κανονική εκκίνηση (σήμα): ως τα 15{1} {2} το ατομικό του· αντίδραση {3}, βουτιά {4} s.": "{0} A normal start (signal): to 15{1} {2} their individual race · reaction {3}, dive {4} s.",
+    "όσο": "the same as",
+    "πιο αργή από": "slower than",
+    "πιο γρήγορη από": "faster than",
+    "<span class=\"chip g\">κερδίζει {0} s</span>": "<span class=\"chip g\">gains {0} s</span>",
+    "<span class=\"chip l\">χάνει {0} s</span>": "<span class=\"chip l\">loses {0} s</span>",
+    ", αλλά <b class=\"loss\">στη βουτιά χάνει {0} s</b> από το ατομικό του.": ", but <b class=\"loss\">loses {0} s in the dive</b> against their individual race.",
+    ", {0} από τη βουτιά.": ", {0} from the dive.",
+    "{0} ως τα 15{1}: {2} από την αλλαγή αντί για αντίδραση{3}": "{0} to 15{1}: {2} from the exchange instead of a reaction{3}",
+    "Δελφινισμοί": "Dolphin kicks",
+    "Πόδια → έξοδος (m/s)": "Feet → breakout (m/s)",
+    "Έξοδος → 15{0} (m/s)": "Breakout → 15{0} (m/s)",
+    "Σκέλος / ατομικό": "Leg / individual",
+    "<div class=\"rs\"><div class=\"rs-h\"><div class=\"rs-n\">{0} · {1}</div><div class=\"rs-pb\">{2}</div></div>\n        <div class=\"rs-b\"><div><div class=\"rs-row\"><span class=\"lab\">Σκυτάλη</span>{3}</div><div class=\"rs-row\"><span class=\"lab\">Ατομικό</span>{4}</div>\n          <div class=\"rs-txt\">{5}</div></div>\n        <table class=\"rs-tbl\"><thead><tr><th></th><th>Σκυτάλη</th><th>Ατομικό</th><th>Διαφ.</th></tr></thead><tbody>\n          {6}\n        </tbody></table></div></div>": "<div class=\"rs\"><div class=\"rs-h\"><div class=\"rs-n\">{0} · {1}</div><div class=\"rs-pb\">{2}</div></div>\n        <div class=\"rs-b\"><div><div class=\"rs-row\"><span class=\"lab\">Relay</span>{3}</div><div class=\"rs-row\"><span class=\"lab\">Individual</span>{4}</div>\n          <div class=\"rs-txt\">{5}</div></div>\n        <table class=\"rs-tbl\"><thead><tr><th></th><th>Relay</th><th>Individual</th><th>Diff.</th></tr></thead><tbody>\n          {6}\n        </tbody></table></div></div>",
+    "{0} από {1}": "{0} from {1}",
+    "χάνουν {0} {1}": "lose {0} in {1}",
+    "στις ": "in the ",
+    "<div class=\"rs-sum\"><b>Σκέλη {0}:</b> ως τα 15{1} {2} μαζί <b>{3} s</b> ": "<div class=\"rs-sum\"><b>Legs {0}:</b> to 15{1} they {2} together <b>{3} s</b> ",
+    "με ατομικό ρεκόρ": "with a personal best",
+    "κερδίζουν": "gain",
+    "χάνουν": "lose",
+    "{0} τα ατομικά τους· {1}{2}{3}.</div>": "{0} their individual races · {1}{2}{3}.</div>",
+    "από": "over",
+    "σε σχέση με": "compared with",
+    "τις αλλαγές": "the exchanges",
+    ", ενώ ": ", while they ",
+    "τις βουτιές": "the dives",
+    "Η εκκίνηση στη σκυτάλη": "The start in the relay",
+    "<div class=\"box\"><table class=\"tbl sm\"><thead><tr><th>Πέρασμα</th><th>Χρόνος</th><th>Τμήμα</th><th>m/s</th><th>Χεριές</th><th>Συχνότητα</th><th>Μήκος κύκλου</th><th>Δ {0}</th><th>Δ Αναφ.</th></tr></thead><tbody>\n        {1}\n        </tbody></table></div>": "<div class=\"box\"><table class=\"tbl sm\"><thead><tr><th>Split</th><th>Time</th><th>Segment</th><th>m/s</th><th>Strokes</th><th>Stroke rate</th><th>Distance per cycle</th><th>Δ {0}</th><th>Δ Ref.</th></tr></thead><tbody>\n        {1}\n        </tbody></table></div>",
+    "<div class=\"box\"><table class=\"tbl xs\"><thead><tr><th>Πέρασμα</th><th>Χρόνος</th><th>Τμήμα</th>{0}<th>Δ {1}</th><th>Δ Αναφ.</th></tr></thead><tbody>\n        {2}</tbody></table></div>": "<div class=\"box\"><table class=\"tbl xs\"><thead><tr><th>Split</th><th>Time</th><th>Segment</th>{0}<th>Δ {1}</th><th>Δ Ref.</th></tr></thead><tbody>\n        {2}</tbody></table></div>",
+    "<div class=\"box\"><table class=\"tbl xs\"><thead><tr><th>Μήκος</th><th>Σωρευτικός</th><th>Μήκος (s)</th><th>m/s 15–20</th><th>Συχν.</th><th>Δ {0}</th><th>Δ Αναφ.</th></tr></thead><tbody>\n      {1}</tbody></table></div>": "<div class=\"box\"><table class=\"tbl xs\"><thead><tr><th>Length</th><th>Cumulative</th><th>Length (s)</th><th>m/s 15–20</th><th>Rate</th><th>Δ {0}</th><th>Δ Ref.</th></tr></thead><tbody>\n      {1}</tbody></table></div>",
+    "Διαφορά χρόνου σε κάθε πέρασμα": "Time difference at each split",
+    "Πόσο μπροστά (κάτω από το μηδέν) ή πίσω (πάνω) ήταν ": "How far ahead (below zero) or behind (above) ",
+    "η ομάδα": "the team",
+    "ο αθλητής": "the athlete",
+    " σε κάθε σημείο του αγώνα.": " was at each point of the race.",
+    "απόσταση (": "distance (",
+    "ο βασικός δείκτης: (χεριές + δευτερόλεπτα από τα 15{0} ως τον τοίχο) ανά 10 μ., σε κάθε 50άρι· όσο μικρότερος, τόσο πιο αποδοτικό το κολύμπι.": "the main index: (strokes + seconds from 15{0} to the wall) per 10 m, in each 50 · the lower it is, the more efficient the swimming.",
+    "Καθαρή κολύμβηση": "Clean swimming",
+    "τα τμήματα χωρίς εκκίνηση, στροφές και τερματισμό: από 15 μετά τον τοίχο ως 5 πριν τον επόμενο.": "the segments without the start, the turns and the finish: from 15 after the wall to 5 before the next one.",
+    "Συχνότητα": "Stroke rate",
+    "κύκλοι χεριών ανά λεπτό (κύκλος = δύο χεριές στο ελεύθερο και στο ύπτιο, μία στην πεταλούδα και στο πρόσθιο).": "arm cycles per minute (a cycle = two strokes in freestyle and backstroke, one in butterfly and breaststroke).",
+    "δευτερόλεπτα ανά κύκλο χεριών (60 ÷ συχνότητα), όπως το δίνει ένα tempo trainer.": "seconds per arm cycle (60 ÷ stroke rate), as a tempo trainer gives it.",
+    "μέτρα ανά κύκλο χεριών· ταχύτητα = συχνότητα × μήκος κύκλου.": "metres per arm cycle · speed = stroke rate × distance per cycle.",
+    "δείκτης κολύμβησης = ταχύτητα × μήκος κύκλου· μεγαλύτερος = πιο αποδοτική κολύμβηση.": "swimming index = speed × distance per cycle · higher = more efficient swimming.",
+    "Στροφή −5/+15": "Turn −5/+15",
+    "ο χρόνος από 5 πριν ως 15 μετά τον τοίχο.": "the time from 5 before to 15 after the wall.",
+    "Αλλαγή": "Exchange",
+    "επαφή του κολυμβητή που φτάνει → πόδια του επόμενου φεύγουν (ως −0.03 s επιτρέπεται).": "touch of the incoming swimmer → the feet of the next one leave the block (down to −0.03 s is allowed).",
+    "πώς μοιράζεται ο χρόνος στα 50άρια: σταθερός, θετικός (πιο αργό 2ο μισό), αρνητικός (πιο γρήγορο 2ο μισό).": "how the time is shared among the 50s: even, positive (slower 2nd half), negative (faster 2nd half).",
+    "ο καλύτερος χρόνος της ομάδας, από αγώνα με ανάλυση.": "the team's best time, from a race with an analysis.",
+    "ατομικό ρεκόρ: ο καλύτερος χρόνος του αθλητή, από αγώνα με ανάλυση.": "personal best: the athlete's best time, from a race with an analysis.",
+    "ο αγώνας σύγκρισης που διαλέγει ο αναλυτής (π.χ. ένας τελικός).": "the race to compare with, chosen by the analyst (e.g. a final).",
+    "Επεξήγηση όρων": "Glossary",
+    "Ανά μήκος": "By length",
+    "Όλα τα περάσματα": "All the splits",
+    "Ο σωρευτικός χρόνος σε κάθε τοίχο, ο χρόνος του μήκους και η ταχύτητα της καθαρής κολύμβησης (15–20).": "The cumulative time at each wall, the time of the length and the speed of the clean swimming (15–20).",
+    "Ο χρόνος σε κάθε πέρασμα. Με απαλό πορτοκαλί τα τμήματα εκκίνησης, στροφής και τερματισμού.": "The time at each split. In light orange the segments of the start, the turns and the finish.",
+    "Περάσματα, σύγκριση, όροι": "Splits, comparison, terms",
+    "Περάσματα και φάσεις": "Splits and phases",
+    "Σύγκριση και όροι": "Comparison and terms",
+    "Περάσματα": "Splits",
+    "Πισίνα 50μ.": "50m pool",
+    "Πισίνα 25 γιάρδες": "25 yd pool",
+    "Πισίνα 25μ.": "25m pool",
+    "Πισίνα 25yd": "25yd pool",
+    "Διαδρομή ": "Lane ",
+    "<div class=\"ov-top\"><span class=\"kick\">ΑΝΑΛΥΣΗ ΑΓΩΝΑ · RACE ANALYSIS</span>{0}</div>\n      <div class=\"ov-main\"><div class=\"ov-who\"><div class=\"ov-ev\">{1}{2}</div><div class=\"ov-name\">{3}</div>\n        <div class=\"ov-meta\">{4}</div></div>\n        <div class=\"ov-time\"><div class=\"lab\">Τελικός χρόνος</div><div class=\"big\">{5}</div><div class=\"ov-subs\">{6}</div></div></div>": "<div class=\"ov-top\"><span class=\"kick\">RACE ANALYSIS</span>{0}</div>\n      <div class=\"ov-main\"><div class=\"ov-who\"><div class=\"ov-ev\">{1}{2}</div><div class=\"ov-name\">{3}</div>\n        <div class=\"ov-meta\">{4}</div></div>\n        <div class=\"ov-time\"><div class=\"lab\">Final time</div><div class=\"big\">{5}</div><div class=\"ov-subs\">{6}</div></div></div>",
+    "<div class=\"hc2 dak\"><div class=\"lab\">ΔΑΚ · ο βασικός δείκτης</div><div class=\"val\">{0}</div><div class=\"sub\">{1}</div></div>": "<div class=\"hc2 dak\"><div class=\"lab\">SPI · the main index</div><div class=\"val\">{0}</div><div class=\"sub\">{1}</div></div>",
+    "χεριές + δευτερόλεπτα ανά 10 μ.": "strokes + seconds per 10 m",
+    "<div class=\"hc2\"><div class=\"lab\">Από την αναφορά</div><div class=\"val\">{0}<small> s</small></div><div class=\"sub\">{1} → {2}</div></div>": "<div class=\"hc2\"><div class=\"lab\">vs the reference</div><div class=\"val\">{0}<small> s</small></div><div class=\"sub\">{1} → {2}</div></div>",
+    "<div class=\"hc2\"><div class=\"lab\">Μέση ταχύτητα</div><div class=\"val\">{0}<small> m/s</small></div><div class=\"sub\">{1} στα {2}{3}</div></div>": "<div class=\"hc2\"><div class=\"lab\">Average speed</div><div class=\"val\">{0}<small> m/s</small></div><div class=\"sub\">{1} over {2}{3}</div></div>",
+    "<div class=\"hc2 aim\"><div class=\"lab\">Η πιο αδύνατη φάση</div><div class=\"val word\">{0} <b>{1}</b></div><div class=\"sub\">{2}</div></div>": "<div class=\"hc2 aim\"><div class=\"lab\">The weakest phase</div><div class=\"val word\">{0} <b>{1}</b></div><div class=\"sub\">{2}</div></div>",
+    "<div class=\"hc2 aim\"><div class=\"lab\">Κολύμβηση</div><div class=\"val\">{0}<small> m/s</small></div><div class=\"sub\"><span>συχνότητα {1}</span><span>μήκος κύκλου {2} μ.</span></div></div>": "<div class=\"hc2 aim\"><div class=\"lab\">Swimming</div><div class=\"val\">{0}<small> m/s</small></div><div class=\"sub\"><span>stroke rate {1}</span><span>distance per cycle {2} m</span></div></div>",
+    "Ο αγώνας ανά τμήμα · ο χρόνος και η ταχύτητα": "The race by segment · the time and the speed",
+    "Ο αγώνας ανά {0} · χρόνος και ΔΑΚ{1}": "The race by {0} · time and SPI{1}",
+    "τμήμα": "segment",
+    " · μπλε καλύτερος, πορτοκαλί χειρότερος από τον μ.ο.": " · blue better, orange worse than the mean",
+    "<div class=\"st{0}\"><div class=\"st-l\">{1}–{2}</div><div class=\"st-v\">{3}</div><div class=\"st-d\">ΔΑΚ {4}</div></div>": "<div class=\"st{0}\"><div class=\"st-l\">{1}–{2}</div><div class=\"st-v\">{3}</div><div class=\"st-d\">SPI {4}</div></div>",
+    "<small>χάνει {0} s</small>": "<small>loses {0} s</small>",
+    "<div class=\"sl-sub2\">Πού χάνεται ο χρόνος</div><div class=\"mapw\">{0}</div>": "<div class=\"sl-sub2\">Where the time is lost</div><div class=\"mapw\">{0}</div>",
+    "Η ταχύτητα κάθε φάσης απέναντι στ{0} στην ίδια απόσταση · η λευκή γραμμή: ίδια ταχύτητα": "The speed of each phase against {0} over the same distance · the white line: the same speed",
+    "Τα δύο μισά": "The two halves",
+    "συχνότητα {0} · μήκος κύκλου {1} μ.": "stroke rate {0} · distance per cycle {1} m",
+    "μ.ο. 50άρι": "mean per 50",
+    "Χωρίς ΑΡ και αναφορά: ό,τι δείχνει ο ίδιος ο αγώνας": "No PB and no reference: what the race itself shows",
+    "στην εκκίνηση": "in the start",
+    "στην κολύμβηση": "in the swimming",
+    "στις στροφές": "in the turns",
+    "στον τερματισμό": "in the finish",
+    "<div class=\"sl-sub2\">Το μερίδιο κάθε φάσης στον χρόνο που χάνεται</div>{0}": "<div class=\"sl-sub2\">The share of each phase in the time lost</div>{0}",
+    "Πού βρίσκεται η διαφορά από {0}: εκκίνηση, κολύμβηση, στροφές, τερματισμός μαζί είναι όλος ο αγώνας": "Where the difference from {0} is: start, swimming, turns and finish together are the whole race",
+    "<div class=\"dk-l\"><div class=\"lab\">μ.ο. 50άρι</div><div class=\"dk-big\">{0}</div>{1}\n      {2}\n      <div class=\"dk-key\"><span><i style=\"background:#2F6FD8\"></i>χεριές ανά 10 μ.</span><span><i style=\"background:#F08A3E\"></i>δευτερόλεπτα ανά 10 μ.</span></div></div>": "<div class=\"dk-l\"><div class=\"lab\">mean per 50</div><div class=\"dk-big\">{0}</div>{1}\n      {2}\n      <div class=\"dk-key\"><span><i style=\"background:#2F6FD8\"></i>strokes per 10 m</span><span><i style=\"background:#F08A3E\"></i>seconds per 10 m</span></div></div>",
+    "<div class=\"dk-bw\"><div><span>καλύτερο</span><b>{0}</b><em>{1}–{2}{3}</em></div><div><span>χειρότερο</span><b>{4}</b><em>{5}–{6}{7}</em></div></div>": "<div class=\"dk-bw\"><div><span>best</span><b>{0}</b><em>{1}–{2}{3}</em></div><div><span>worst</span><b>{4}</b><em>{5}–{6}{7}</em></div></div>",
+    "ΔΑΚ · ο βασικός δείκτης": "SPI · the main index",
+    "Χεριές + δευτερόλεπτα ανά 10 μ. κάθε 50άρι, από τα 15 μ. ως τον τοίχο · όσο μικρότερος, τόσο καλύτερα": "Strokes + seconds per 10 m in each 50, from 15 m to the wall · the lower, the better",
+    "<div class=\"sl-sub2\">Πού κερδήθηκε και πού χάθηκε χρόνος · από {0} (μπλε κέρδος, πορτοκαλί απώλεια)</div>": "<div class=\"sl-sub2\">Where time was gained and where it was lost · vs {0} (blue gain, orange loss)</div>",
+    "Εκκίνηση 0–15{0}, καθαρή κολύμβηση, στροφές −5/+15{1}, τερματισμός (τελευταία 5{2})": "Start 0–15{0}, clean swimming, turns −5/+15{1}, finish (last 5{2})",
+    "Ταχύτητα ανά τμήμα": "Speed by segment",
+    "Η μέση ταχύτητα κάθε τμήματος (m/s), από την εκκίνηση ως τον τερματισμό": "The average speed of each segment (m/s), from the start to the finish",
+    " · η διακεκομμένη: ο μέσος όρος από το 2ο 50άρι": " · dashed: the mean from the 2nd 50 on",
+    "κύκλ./λ.": "cyc./min",
+    "Χεριές": "Strokes",
+    "Η καθαρή κολύμβηση: 15 μ. μετά τον τοίχο ως 5 μ. πριν τον επόμενο · ταχύτητα = συχνότητα × μήκος κύκλου": "The clean swimming: 15 m after the wall to 5 m before the next one · speed = stroke rate × distance per cycle",
+    "<div class=\"tl\"><div class=\"lab\">Δελφινισμοί</div><div class=\"val\">{0}</div>{1}</div>": "<div class=\"tl\"><div class=\"lab\">Dolphin kicks</div><div class=\"val\">{0}</div>{1}</div>",
+    "Τελευταία {0}{1}": "Last {0}{1}",
+    "<div class=\"trk\">{0}</div><div class=\"tl5\">{1}</div><div class=\"sl-sub2\">Τερματισμός</div><div class=\"tl4\">{2}</div>": "<div class=\"trk\">{0}</div><div class=\"tl5\">{1}</div><div class=\"sl-sub2\">Finish</div><div class=\"tl4\">{2}</div>",
+    "Από το σήμα ως τα 15{0}: οι χρόνοι από το σήμα, οι αποστάσεις από τον τοίχο": "From the signal to 15{0}: the times from the signal, the distances from the wall",
+    "<div class=\"tr-m\"><span>Μέσος όρος <b>{0} s</b></span>{1}</div>": "<div class=\"tr-m\"><span>Mean <b>{0} s</b></span>{1}</div>",
+    "Από 5{0} πριν ως 15{1} μετά τον τοίχο: η άφιξη, η στροφή και η έξοδος": "From 5{0} before to 15{1} after the wall: the approach, the turn and the breakout",
+    "Μέσος όρος": "Mean",
+    "Η καλύτερη": "The best",
+    "στα {0}{1}": "at {0}{1}",
+    "Η πιο αργή": "The slowest",
+    "Έξοδος · δελφινισμοί": "Breakout · dolphin kicks",
+    "μέσοι όροι": "means",
+    "<div class=\"tr h\"><div>τοίχος</div><div class=\"tr-hb\"><span><i class=\"in\"></i>−5 → τοίχος</span><span><i class=\"out\"></i>τοίχος → +15</span></div><div>−5 / +15</div><div class=\"tr-x\"><span>έξοδος</span><span>δελφ.</span><span>υποβρύχια</span></div></div>": "<div class=\"tr h\"><div>wall</div><div class=\"tr-hb\"><span><i class=\"in\"></i>−5 → wall</span><span><i class=\"out\"></i>wall → +15</span></div><div>−5 / +15</div><div class=\"tr-x\"><span>breakout</span><span>kicks</span><span>underwater</span></div></div>",
+    "<table class=\"spl{0}\"><thead><tr><th>{1}άρι</th><th>Χρόνος</th><th>Ενδιάμεσος</th>{2}<th>m/s</th><th>Χεριές</th><th>ΔΑΚ</th>{3}{4}</tr></thead><tbody>\n      {5}\n      </tbody></table>": "<table class=\"spl{0}\"><thead><tr><th>{1}</th><th>Time</th><th>Split</th>{2}<th>m/s</th><th>Strokes</th><th>SPI</th>{3}{4}</tr></thead><tbody>\n      {5}\n      </tbody></table>",
+    "<th>Δ {0}</th>": "<th>Δ {0}</th>",
+    "<th>Δ Αναφ.</th>": "<th>Δ Ref.</th>",
+    "Ο χρόνος, ο ενδιάμεσος και η ταχύτητα ανά {0}{1}": "The time, the split and the speed per {0}{1}",
+    "<div class=\"tl\"><div class=\"lab\">Σκέλος {0} · {1}</div>{2}\n      <div class=\"val\">{3}</div>{4}\n      <div class=\"more\"><span><em>{5}</em>{6}</span><span><em>ΔΑΚ</em>{7}</span><span><em>κολύμβηση</em>{8} m/s</span></div></div>": "<div class=\"tl\"><div class=\"lab\">Leg {0} · {1}</div>{2}\n      <div class=\"val\">{3}</div>{4}\n      <div class=\"more\"><span><em>{5}</em>{6}</span><span><em>SPI</em>{7}</span><span><em>swimming</em>{8} m/s</span></div></div>",
+    "αλλαγή": "exchange",
+    "Ο χρόνος κάθε σκέλους, η αλλαγή, ο ΔΑΚ και η ταχύτητα της κολύμβησης": "The time of each leg, the exchange, the SPI and the swimming speed",
+    "<div class=\"tl\"><div class=\"lab\">{0} · {1}–{2}{3}</div><div class=\"val\">{4}</div>{5}\n        <div class=\"more\"><span><em>ΔΑΚ</em>{6}</span><span><em>συχνότητα</em>{7}</span><span><em>μήκος κύκλου</em>{8} μ.</span></div></div>": "<div class=\"tl\"><div class=\"lab\">{0} · {1}–{2}{3}</div><div class=\"val\">{4}</div>{5}\n        <div class=\"more\"><span><em>SPI</em>{6}</span><span><em>stroke rate</em>{7}</span><span><em>distance per cycle</em>{8} m</span></div></div>",
+    "Ο χρόνος, ο ΔΑΚ, η συχνότητα και το μήκος κύκλου κάθε στυλ της μικτής": "The time, the SPI, the stroke rate and the distance per cycle of each stroke of the medley",
+    "άκυρη": "invalid",
+    "{0} κάτω · ρίσκο": "{0} below · risky",
+    "στη ζώνη": "in the zone",
+    "+{0} πάνω": "+{0} above",
+    "ΧΩΡΙΣ ΖΩΝΕΣ": "NO ZONES",
+    "<text x=\"{0}\" y=\"{1}\" text-anchor=\"middle\" font-size=\"{2}\" font-weight=\"800\" letter-spacing=\"{3}\" fill=\"#7CC8D6\">ΔΑΚ</text>": "<text x=\"{0}\" y=\"{1}\" text-anchor=\"middle\" font-size=\"{2}\" font-weight=\"800\" letter-spacing=\"{3}\" fill=\"#7CC8D6\">SPI</text>",
+    "<div class=\"ov-top\"><span class=\"kick\">ΑΝΑΛΥΣΗ ΑΓΩΝΑ · RACE ANALYSIS</span>{0}</div>\n      <div class=\"ov-main rlm\"><div class=\"ov-who\"><div class=\"ov-ev\">{1}{2}</div><div class=\"ov-name\">{3}</div>\n        <div class=\"ov-meta\">{4}</div></div>\n        <div class=\"ov-time\"><div class=\"lab\">Τελικός χρόνος</div><div class=\"big\">{5}</div><div class=\"ov-subs\">{6}</div></div></div>": "<div class=\"ov-top\"><span class=\"kick\">RACE ANALYSIS</span>{0}</div>\n      <div class=\"ov-main rlm\"><div class=\"ov-who\"><div class=\"ov-ev\">{1}{2}</div><div class=\"ov-name\">{3}</div>\n        <div class=\"ov-meta\">{4}</div></div>\n        <div class=\"ov-time\"><div class=\"lab\">Final time</div><div class=\"big\">{5}</div><div class=\"ov-subs\">{6}</div></div></div>",
+    "<div class=\"tl\"><div class=\"lab\">{0}Σκέλος {1} · {2}</div><div class=\"who\">{3}</div>\n        <div class=\"val\">{4}</div><div class=\"sub\">{5} · σωρευτικός {6}</div>\n        <div class=\"more\"><span><em>{7}</em>{8}</span>\n          <span><em>ΔΑΚ</em><b>{9}{10}</b></span></div></div>": "<div class=\"tl\"><div class=\"lab\">{0}Leg {1} · {2}</div><div class=\"who\">{3}</div>\n        <div class=\"val\">{4}</div><div class=\"sub\">{5} · cumulative {6}</div>\n        <div class=\"more\"><span><em>{7}</em>{8}</span>\n          <span><em>SPI</em><b>{9}{10}</b></span></div></div>",
+    "από το σήμα": "from the signal",
+    "από την επαφή": "from the touch",
+    "από το σήμα ως τα πόδια": "from the signal to the feet",
+    "{0} δελφινισμοί": "{0} dolphin kicks",
+    "Άφιξη": "Arrival",
+    "τελευταία 5{0} ως την {1}": "last 5{0} to the {1}",
+    "επαφή": "touch",
+    "<div class=\"st\"><div class=\"st-l\">{0}–{1}{2}</div><div class=\"st-v\">{3}</div><div class=\"st-d\">ΔΑΚ {4}</div></div>": "<div class=\"st\"><div class=\"st-l\">{0}–{1}{2}</div><div class=\"st-v\">{3}</div><div class=\"st-d\">SPI {4}</div></div>",
+    "<div class=\"st t\"><div class=\"st-l\">Στροφή {0}{1}</div><div class=\"st-v\">{2}</div><div class=\"st-d\">−5 / +15 s</div></div>": "<div class=\"st t\"><div class=\"st-l\">Turn {0}{1}</div><div class=\"st-v\">{2}</div><div class=\"st-d\">−5 / +15 s</div></div>",
+    "<div class=\"st t\"><div class=\"st-l\">Στροφές ({0})</div><div class=\"st-v\">{1}</div><div class=\"st-d\">−5 / +15 s · μ.ο.</div></div>": "<div class=\"st t\"><div class=\"st-l\">Turns ({0})</div><div class=\"st-v\">{1}</div><div class=\"st-d\">−5 / +15 s · mean</div></div>",
+    "<div class=\"lg-sw\"><span><em>συχνότητα</em>{0}</span><span><em>μήκος κύκλου</em>{1}<small> μ.</small></span><span><em>κολύμβηση</em>{2}<small> m/s</small></span></div>": "<div class=\"lg-sw\"><span><em>stroke rate</em>{0}</span><span><em>distance per cycle</em>{1}<small> m</small></span><span><em>swimming</em>{2}<small> m/s</small></span></div>",
+    "<div class=\"st w\"><div class=\"st-l\">Συχνότητα</div><div class=\"st-v\">{0}</div><div class=\"st-d\">κύκλοι / λεπτό</div></div>": "<div class=\"st w\"><div class=\"st-l\">Stroke rate</div><div class=\"st-v\">{0}</div><div class=\"st-d\">cycles / min</div></div>",
+    "<div class=\"st w\"><div class=\"st-l\">Μήκος κύκλου</div><div class=\"st-v\">{0}</div><div class=\"st-d\">μέτρα</div></div>": "<div class=\"st w\"><div class=\"st-l\">Distance per cycle</div><div class=\"st-v\">{0}</div><div class=\"st-d\">metres</div></div>",
+    "<div class=\"st w\"><div class=\"st-l\">Κολύμβηση</div><div class=\"st-v\">{0}</div><div class=\"st-d\">m/s</div></div>": "<div class=\"st w\"><div class=\"st-l\">Swimming</div><div class=\"st-v\">{0}</div><div class=\"st-d\">m/s</div></div>",
+    "Σκέλος {0}{1}": "Leg {0}{1}",
+    "από το σήμα εκκίνησης": "from the start signal",
+    "από την επαφή {0} (το σήμα του σκέλους)": "from the touch {0} (the signal of the leg)",
+    "του προηγούμενου": "of the swimmer before",
+    "<div class=\"lg-t\"><div class=\"lab\">{0}Χρόνος σκέλους</div><div class=\"big{1}\">{2}</div><div class=\"sub\">σωρευτικός {3}<br>{4} m/s</div></div>": "<div class=\"lg-t\"><div class=\"lab\">{0}Leg time</div><div class=\"big{1}\">{2}</div><div class=\"sub\">cumulative {3}<br>{4} m/s</div></div>",
+    "ζώνες {0}{1}": "zones {0}{1}",
+    " · {0} αναλύσεις μας": " · {0} of our analyses",
+    "χωρίς ζώνες ακόμη για το ": "no zones yet for the ",
+    "<span>χωρίς στιγμιότυπο</span>": "<span>no snapshot</span>",
+    "πέρασμα {0}{1} · το σήμα του σκέλους {2}": "split {0}{1} · the signal of the leg {2}",
+    "Αλλαγή {0} → {1} · {2}{3}": "Exchange {0} → {1} · {2}{3}",
+    "<span class=\"xs-n\">{0}</span> · επαφή → πόδια φεύγουν (επιτρέπεται ως −0.03 s) · ζώνη-στόχος 0.10–0.20 s": "<span class=\"xs-n\">{0}</span> · touch → feet off (allowed down to −0.03 s) · target zone 0.10–0.20 s",
+    "<div class=\"srt-r\"><div class=\"srt-h\"><span>{0}Σκέλος {1} · {2}</span><b>{3}</b></div>\n        <div class=\"srt-v\">{4}</div>\n        <div class=\"srt-x\"><span><em>{5}</em>{6}</span>\n          <span><em>ΔΑΚ</em><b>{7}</b>{8}</span></div></div>": "<div class=\"srt-r\"><div class=\"srt-h\"><span>{0}Leg {1} · {2}</span><b>{3}</b></div>\n        <div class=\"srt-v\">{4}</div>\n        <div class=\"srt-x\"><span><em>{5}</em>{6}</span>\n          <span><em>SPI</em><b>{7}</b>{8}</span></div></div>",
+    "Ο χρόνος κάθε σκέλους από την επαφή του προηγούμενου, η αλλαγή και ο ΔΑΚ με τη ζώνη του": "The time of each leg from the touch of the one before, the exchange and the SPI with its zone",
+    "<section class=\"sl s cover\">\n      <div class=\"sl-strip\"></div>\n      <div class=\"cv-top\"><img class=\"cv-logo\" src=\"{{LOGO}}\" alt=\"\"><div class=\"cv-kick\">ΑΝΑΛΥΣΗ ΑΓΩΝΑ<br><span>RACE ANALYSIS</span></div></div>\n      <div class=\"cv-frame\"><div class=\"cv-img\"></div>{0}</div>\n      <div class=\"cv-ev\">{1}{2}</div>\n      <div class=\"cv-name\">{3}</div>\n      {4}\n      <div class=\"cv-time\"><div class=\"lab\">Τελικός χρόνος</div><div class=\"big\">{5}</div></div>\n      <div class=\"cv-where\">{6}</div>\n      <div class=\"sl-ft\"><span>{7}</span><span class=\"sl-n\">{8} / {9}</span></div>\n    </section>": "<section class=\"sl s cover\">\n      <div class=\"sl-strip\"></div>\n      <div class=\"cv-top\"><img class=\"cv-logo\" src=\"{{LOGO}}\" alt=\"\"><div class=\"cv-kick\">RACE ANALYSIS<br><span>KINOVEA SWIM</span></div></div>\n      <div class=\"cv-frame\"><div class=\"cv-img\"></div>{0}</div>\n      <div class=\"cv-ev\">{1}{2}</div>\n      <div class=\"cv-name\">{3}</div>\n      {4}\n      <div class=\"cv-time\"><div class=\"lab\">Final time</div><div class=\"big\">{5}</div></div>\n      <div class=\"cv-where\">{6}</div>\n      <div class=\"sl-ft\"><span>{7}</span><span class=\"sl-n\">{8} / {9}</span></div>\n    </section>",
+    "<div class=\"ss-r\"><div class=\"ss-d\">{0}<small>{1}</small></div>\n      <div class=\"ss-m\"><div class=\"ss-v\">{2}{3}</div>\n        <div class=\"ss-bar\"><span class=\"tr0\"><i style=\"width:{4}%\"></i></span><span class=\"vv\">{5} <small>m/s</small></span></div></div>\n      <div class=\"ss-c\"><small>σύνολο</small>{6}</div></div>": "<div class=\"ss-r\"><div class=\"ss-d\">{0}<small>{1}</small></div>\n      <div class=\"ss-m\"><div class=\"ss-v\">{2}{3}</div>\n        <div class=\"ss-bar\"><span class=\"tr0\"><i style=\"width:{4}%\"></i></span><span class=\"vv\">{5} <small>m/s</small></span></div></div>\n      <div class=\"ss-c\"><small>total</small>{6}</div></div>",
+    "Ο ενδιάμεσος κάθε {0}{1}{2}, η ταχύτητά του και ο χρόνος ως εκεί": "The split of each {0}{1}{2}, its speed and the time up to there",
+    " (τα δύο 25άρια)": " (the two 25s)",
+    "μέση": "mean",
+    "Μέση ταχύτητα": "Average speed",
+    "{0}{1} σε {2}": "{0}{1} in {2}",
+    "0–{0}{1} σε {2} s": "0–{0}{1} in {2} s",
+    "Ταχύτητα": "Speed",
+    "Η ταχύτητα κάθε τμήματος (m/s) από το σήμα ως τον τερματισμό· οι κορυφές: η εκκίνηση και η ώθηση από κάθε τοίχο": "The speed of each segment (m/s) from the signal to the finish · the peaks: the start and the push-off from each wall",
+    "στα {0} s": "at {0} s",
+    "υποβρύχια": "underwater",
+    "ταχύτητα": "speed",
+    "Από το σήμα ως τα 15{0}": "From the signal to 15{0}",
+    "{0} στροφές": "{0} turns",
+    "Ο χρόνος από 5{0} πριν ως 15{1} μετά από κάθε τοίχο": "The time from 5{0} before to 15{1} after each wall",
+    "<div class=\"stn{0}\">{1}</div>\n      <div class=\"stn-m\">Μέσος όρος <b>{2} s</b></div>": "<div class=\"stn{0}\">{1}</div>\n      <div class=\"stn-m\">Mean <b>{2} s</b></div>",
+    "<div class=\"stn-r\"><div class=\"stn-h\"><span>Στροφή {0}</span><em>{1}{2}</em></div>\n      <div class=\"stn-v\">{3}<small> s</small><em>−5 → +15{4}</em></div>\n      <div class=\"stn-x\"><span><b>{5}</b><small>{6}</small> έξοδος</span><span><b>{7}</b> δελφινισμοί</span><span><b>{8}</b><small> s</small> υποβρύχια</span></div></div>": "<div class=\"stn-r\"><div class=\"stn-h\"><span>Turn {0}</span><em>{1}{2}</em></div>\n      <div class=\"stn-v\">{3}<small> s</small><em>−5 → +15{4}</em></div>\n      <div class=\"stn-x\"><span><b>{5}</b><small>{6}</small> breakout</span><span><b>{7}</b> dolphin kicks</span><span><b>{8}</b><small> s</small> underwater</span></div></div>",
+    "Από 5{0} πριν ως 15{1} μετά τον τοίχο": "From 5{0} before to 15{1} after the wall",
+    "{0}<small> κύκλ./λ.</small>": "{0}<small> cyc./min</small>",
+    "{0}<small> μ.</small>": "{0}<small> m</small>",
+    "<div class=\"tl\"><div class=\"lab\">{0}</div><div class=\"val\">{1}</div><div class=\"sub\">μ.ο. καθαρής κολύμβησης</div></div>": "<div class=\"tl\"><div class=\"lab\">{0}</div><div class=\"val\">{1}</div><div class=\"sub\">mean of the clean swimming</div></div>",
+    "Συχνότητα (κύκλοι το λεπτό) και μήκος κύκλου (μέτρα ανά κύκλο χεριών): ταχύτητα = συχνότητα × μήκος κύκλου": "Stroke rate (cycles per minute) and distance per cycle (metres per arm cycle): speed = stroke rate × distance per cycle",
+    "<div class=\"sdk\"><div><div class=\"lab\">ΔΑΚ · μ.ο. 50άρι</div><div class=\"dk-big\">{0}</div></div><div class=\"dk-key\"><span><i style=\"background:#2F6FD8\"></i>χεριές ανά 10 μ.</span><span><i style=\"background:#F08A3E\"></i>δευτερόλεπτα ανά 10 μ.</span></div></div>\n      <div class=\"chw\">{1}</div>": "<div class=\"sdk\"><div><div class=\"lab\">SPI · mean per 50</div><div class=\"dk-big\">{0}</div></div><div class=\"dk-key\"><span><i style=\"background:#2F6FD8\"></i>strokes per 10 m</span><span><i style=\"background:#F08A3E\"></i>seconds per 10 m</span></div></div>\n      <div class=\"chw\">{1}</div>",
+    "Ο δείκτης της ΚΟΕ: χεριές + δευτερόλεπτα ανά 10 μ. κάθε 50άρι · όσο μικρότερος, τόσο πιο αποδοτική η κολύμβηση": "The KOE index: strokes + seconds per 10 m in each 50 · the lower, the more efficient the swimming",
+    "Ελεύθερο": "Freestyle",
+    "Ύπτιο": "Backstroke",
+    "Πρόσθιο": "Breaststroke",
+    "Πεταλούδα": "Butterfly",
+    "στην πεταλούδα": "in the butterfly",
+    "στο ύπτιο": "in the backstroke",
+    "στο πρόσθιο": "in the breaststroke",
+    "στο ελεύθερο": "in the freestyle",
+    "ELITE": "ELITE",
+    "ΥΨΗΛΟ": "HIGH",
+    "ΜΕΤΡΙΟ": "MEDIUM",
+    "ΧΑΜΗΛΟ": "LOW",
+    "Πτήση + υποβρύχια": "Flight + underwater",
+    "Υποβρύχια + κολύμβηση": "Underwater + swimming",
+    "Πτ. + υποβρ.": "Fl. + underw.",
+    "Υποβρ. + κολ.": "Underw. + swim.",
+    "Ως": "To",
+    "{0} · {1} δελφ.": "{0} · {1} kicks",
+    "του {0}": "of {0}",
+    "· ": "; "
+  }/*EN*/;
+
+  return { document, slides, fromScript, analyse, recommendations, blank, aligned, num, ok, fmt: { F, S, T },
+    missing: () => Array.from(MISSING), english: () => SWIM_V2_EN };
 })();

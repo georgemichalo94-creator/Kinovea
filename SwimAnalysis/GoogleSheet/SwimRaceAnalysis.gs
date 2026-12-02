@@ -132,7 +132,7 @@
  *      του βίντεο και τα posts αναλύουν κάθε σκέλος σαν δικό του αγώνα (από την επαφή του προηγούμενου), με κάθε αλλαγή και τα δύο καρέ της.
  */
 
-var SWIM_VERSION = '2.33.0';
+var SWIM_VERSION = '2.34.0';
 var SWIM_APP_ID = 'kinovea-swim';
 var SWIM_INDEX_SHEET = 'Αγώνες';
 var SWIM_SUMMARY_SHEET = 'Αναλύσεις Αγώνων';
@@ -401,8 +401,9 @@ function swimHandleRequest_(req) {
       var drawCharts = !!req.drawCharts;
       // 2.22.0: το report της 2ης έκδοσης (v2): το φύλλο όπως πάντα, και αντί για το PDF του φύλλου οι σελίδες του (HTML), που τις
       // τυπώνει το Kinovea και τις στέλνει πίσω ('pdfStore'). Χωρίς το αρχείο SwimReportV2 στο project: το PDF του φύλλου.
-      // Οι σελίδες της 2ης έκδοσης είναι στα ελληνικά: ένα report στα αγγλικά βγαίνει όπως πριν.
-      var v2 = action === 'pdf' && req.v2 === true && typeof SwimV2 !== 'undefined' && SWIM_LANG_ !== 'en';
+      // 2.34.0: και στα αγγλικά (οι σελίδες, οι διαφάνειες και τα posts στη γλώσσα του αιτήματος· ως την 2.33.0 μόνο ελληνικά, και
+      // ένα report στα αγγλικά έβγαινε με το PDF του φύλλου).
+      var v2 = action === 'pdf' && req.v2 === true && typeof SwimV2 !== 'undefined';
       var result = swimUpsertRace_(req.race, { parts: swimPdfParts_(req), pdf: action === 'pdf' && !v2 });
       var reported = Date.now();
       var steps = result.steps;
@@ -7573,7 +7574,8 @@ function swimComparisons_(race) {
         var pr = swimNormalizeRace_(stored.race);
         if (swimSameEvent_(pr, race)) {
           var pa = swimAnalyze_(pr);
-          out.pb = { id: pbId, label: 'PB: ' + swimRaceLabel_(pr, pa), race: pr, analysis: pa };
+          // 2.34.0: στα αγγλικά η φάση του αγώνα στα αγγλικά (Final, Heats…), όπως στις σελίδες.
+          out.pb = { id: pbId, label: 'PB: ' + swimRaceLabel_(pr, pa, SWIM_LANG_ === 'en'), race: pr, analysis: pa };
         }
       }
     } catch (e) { /* χωρίς PB */ }
