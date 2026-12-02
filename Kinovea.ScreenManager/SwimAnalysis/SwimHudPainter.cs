@@ -1351,7 +1351,8 @@ namespace Kinovea.ScreenManager
             if (c.ReactionTime.HasValue)
                 add(c.ReactionTime.Value, string.Format(CultureInfo.InvariantCulture, SwimLang.T("Αντίδραση  {0:0.00}"), c.ReactionTime.Value));
             if (c.BlockTime.HasValue)
-                add(c.BlockTime.Value, string.Format(CultureInfo.InvariantCulture, SwimLang.T("Πόδια εκτός βατήρα  {0:0.00}"), c.BlockTime.Value));
+                add(c.BlockTime.Value, string.Format(CultureInfo.InvariantCulture, SwimPresets.StyleAt(s.Race, 1) == "bk"
+                    ? SwimLang.T("Ώθηση από τον τοίχο  {0:0.00}") : SwimLang.T("Πόδια εκτός βατήρα  {0:0.00}"), c.BlockTime.Value));
             if (reel.Entry.HasValue)
                 add(reel.Entry.Value, string.Format(CultureInfo.InvariantCulture, SwimLang.T("Είσοδος στο νερό  {0:0.00}"), reel.Entry.Value));
 

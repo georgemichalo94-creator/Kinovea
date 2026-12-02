@@ -1310,7 +1310,9 @@ namespace Kinovea.ScreenManager
             List<string[]> tiles = new List<string[]>
             {
                 new[] { SwimLang.T("ΑΝΤΙΔΡΑΣΗ"), reaction.HasValue ? SwimReel.Seconds(reaction.Value) : "–",
-                    c.BlockTime.HasValue ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("πόδια εκτός βατήρα {0:0.00} s"), c.BlockTime.Value) : "" },
+                    // (2.48.1) In backstroke the push-off from the wall, as the report says it (the table and the phases of the start).
+                    c.BlockTime.HasValue ? string.Format(CultureInfo.InvariantCulture, SwimPresets.StyleAt(s.Race, 1) == "bk"
+                        ? SwimLang.T("ώθηση από τον τοίχο {0:0.00} s") : SwimLang.T("πόδια εκτός βατήρα {0:0.00} s"), c.BlockTime.Value) : "" },
                 new[] { "15 " + UnitCaps(s.Race) + SwimLang.T(" ΑΠΟ ΤΗΝ ΕΚΚΙΝΗΣΗ"), c.Start15.HasValue ? SwimReel.Seconds(c.Start15.Value) : "–",
                     c.EntryTime.HasValue ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("είσοδος στο νερό {0:0.00} s"), c.EntryTime.Value) : "" },
                 new[] { "BREAKOUT", hasBreakout ? (reel.BreakoutMeasured.Contains(0) ? "" : "≈") + bd.ToString("0.0", CultureInfo.InvariantCulture) + " " + unit : "–", under },

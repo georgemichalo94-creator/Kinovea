@@ -354,6 +354,10 @@ var SwimV2 = (function () {
     return items.map((it, i) => Math.abs(L[i] - want[i]) < 0.5 ? { x: it.x, anchor: it.anchor } : { x: L[i], anchor: 'start' });
   }
 
+  // (2.35.0) The first moment of a start: the push-off from the wall in backstroke (as the phase card and the table of the start say),
+  // the block in the other strokes. s: a start (its style: the style of its first metres).
+  const blockName = s => s && s.style === 'bk' ? _t('Ώθηση') : _t('Βατήρας');
+
   /** The start along the first 15 m: block, flight, under water, swimming to 15. o: { w, s (start), pb, ref, fmt } */
   function startStrip(o) {
     const w = o.w, h = 150, l = 18, r = 18, X = d => l + (w - l - r) * d / 15;
@@ -375,7 +379,7 @@ var SwimV2 = (function () {
     }
     g += `<line x1="${X(0)}" y1="88" x2="${X(15)}" y2="88" stroke="${C.axis}"/>`;
     const ev = [
-      { d: 0, t: s.block, top: _t('Βατήρας'), sub: o.fmt(s.block) + ' s' },
+      { d: 0, t: s.block, top: blockName(s), sub: o.fmt(s.block) + ' s' },
       { d: s.entryDist, t: s.entryT, top: s.entryHead ? _t('Είσοδος κεφαλιού') : _t('Είσοδος'), sub: o.fmt(s.entryT) + ' s · ' + fx(s.entryDist, 2) + _t(' μ.') },
       { d: s.bd, t: s.bt, top: _t('Έξοδος'), sub: o.fmt(s.bt) + ' s · ' + fx(s.bd, 2) + _t(' μ.') },
       { d: 15, t: s.t15, top: _t('15 μ.'), sub: o.fmt(s.t15) + ' s' }
@@ -1893,7 +1897,7 @@ var SwimV2 = (function () {
         ${tile(_t('Απόσταση εξόδου'), F(t.bd, 1), I.u, t.bd - tb.bd, t.bd - tc.bd, 'higher', 1, kicksNote, I)}
         ${tile(_t('Τοίχος → +15'), F(t.out15), ' s', t.out15 - tb.out15, t.out15 - tc.out15, 'lower', 2, null, I)}</div>`;
     } else {
-      const sp = st => [{ name: _t('Βατήρας'), value: st.block, color: '#123B8A' }, { name: _t('Πτήση'), value: st.flight, color: '#2E6BD6' },
+      const sp = st => [{ name: blockName(st), value: st.block, color: '#123B8A' }, { name: _t('Πτήση'), value: st.flight, color: '#2E6BD6' },
         { name: _t('Υποβρύχια'), value: st.bt - st.entryT, color: '#5A8EDC' }, { name: _t('Ως τα 15'), value: st.t15 - st.bt, color: '#A9C4EE', ink: '#123B8A' }];
       // Only a start whose four phases are all measured (its bar adds up to its 15).
       const whole = st0 => sp(st0).every(p => ok(p.value) && p.value > 0) && ok(st0.t15);
@@ -2995,7 +2999,7 @@ var SwimV2 = (function () {
 
   function slStartTrack(s, I, w, fs, first) {
     // (2.33.0) first: the name of its first moment (the block; the exchange of a leg of a relay).
-    const f0 = first || 'Βατήρας';
+    const f0 = first || (s && s.style === 'bk' ? 'Ώθηση' : 'Βατήρας');
     const h = fs * 7.4, x0 = fs * 1.2, x1 = w - fs * 1.6, Xd = d => x0 + (x1 - x0) * d / 15, yT = fs * 3.3, th = fs * 1.5;
     const ev = [{ d: 0, t: s.block, name: f0 }, ok(s.entryDist) ? { d: s.entryDist, t: s.entryT, name: 'Είσοδος' } : null,
       ok(s.bd) ? { d: s.bd, t: s.bt, name: 'Έξοδος' } : null, { d: 15, t: s.t15, name: '15' + I.u }].filter(q => q);
@@ -3032,7 +3036,7 @@ var SwimV2 = (function () {
   function vStart(x, I, R, n, N) {
     const a = x.race, b = x.pb, c = x.ref, s = a.start, f = a.finish;
     const t = (lab, v, unit, vb, vc, better, nd) => `<div class="tl"><div class="lab">${lab}</div><div class="val">${F(v, nd)}<small> ${unit}</small></div>${slVs(I, v, vb, vc, better, q => F(q, nd), nd)}</div>`;
-    const startTiles = [ok(s.block) ? t(_t('Βατήρας'), s.block, 's', b.start.block, c.start.block, 'lower') : '',
+    const startTiles = [ok(s.block) ? t(blockName(s), s.block, 's', b.start.block, c.start.block, 'lower') : '',
       ok(s.entryDist) ? t(_t('Είσοδος'), s.entryDist, _t('μ.'), b.start.entryDist, c.start.entryDist, 'higher') : '',
       ok(s.kicks) ? _l`<div class="tl"><div class="lab">Δελφινισμοί</div><div class="val">${F(s.kicks, 0)}</div>${slVs(I, s.kicks, b.start.kicks, c.start.kicks, 'none', q => F(q, 0), 0)}</div>` : '',
       ok(s.bd) ? t(_t('Έξοδος'), s.bd, _t('μ.'), b.start.bd, c.start.bd, 'higher') : '',
@@ -3194,7 +3198,7 @@ var SwimV2 = (function () {
     const prev = first ? '' : legName(x, I, i - 1);
     const t = (lab, v, unit, sub, cls) => `<div class="tl${cls ? ' ' + cls : ''}"><div class="lab">${lab}</div><div class="val">${v}${unit ? `<small> ${unit}</small>` : ''}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
     const ex = first ? NaN : exTimeOf(x, i);
-    const tiles = [first ? t(_t('Βατήρας'), F(s.block), 's', _t('από το σήμα ως τα πόδια')) : t(_t('Αλλαγή'), F(ex), 's', sEx(ex, true)),
+    const tiles = [first ? t(blockName(s), F(s.block), 's', _t('από το σήμα ως τα πόδια')) : t(_t('Αλλαγή'), F(ex), 's', sEx(ex, true)),
       t('15' + IL.u, F(s.t15), 's', first ? _t('από το σήμα') : _t('από την επαφή')),
       t(_t('Έξοδος'), ok(s.bd) ? F(s.bd, 1) : '–', ok(s.bd) ? IL.uu.trim() : '', ok(s.kicks) ? _l`${F(s.kicks, 0)} δελφινισμοί` : ''),
       t(i === 3 ? _t('Τερματισμός') : _t('Άφιξη'), F(am.finish.last5), 's', _l`τελευταία 5${IL.u} ως την ${i === 3 ? _t('επαφή') : _t('αλλαγή')}`)];
@@ -3220,7 +3224,7 @@ var SwimV2 = (function () {
   function vLeg(x, I, i, n, N) {
     const P = legParts(x, I, i);
     const body = `<div class="lg"><div class="lg-top">${P.time}<div class="tl4">${P.tiles.join('')}</div><div class="lg-r">${P.dial(380)}<div class="lg-dc">${esc(P.zoneNote)}</div></div></div>
-      <div class="trk">${slStartTrack(P.s, P.IL, 1728, 24, P.first ? _t('Βατήρας') : _t('Αλλαγή'))}</div><div class="strip">${P.strip}${P.swimSt}</div></div>`;
+      <div class="trk">${slStartTrack(P.s, P.IL, 1728, 24, P.first ? blockName(P.s) : _t('Αλλαγή'))}</div><div class="strip">${P.strip}${P.swimSt}</div></div>`;
     return slFrame('v', I, P.title, P.sub, body, n, N, 'lgs');
   }
 
@@ -3356,7 +3360,7 @@ var SwimV2 = (function () {
   function sStart(x, I, n, N) {
     const s = x.race.start;
     const t = (lab, v, unit, nd, sub) => ok(v) ? `<div class="tl"><div class="lab">${lab}</div><div class="val">${F(v, nd)}<small> ${unit}</small></div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>` : '';
-    const tiles = [t(_t('Βατήρας'), s.block, 's', 2, _t('από το σήμα ως τα πόδια')), t(_t('Είσοδος'), s.entryDist, _t('μ.'), 2, ok(s.entryT) ? _l`στα ${F(s.entryT)} s` : ''), t(_t('Δελφινισμοί'), s.kicks, '', 0, _t('υποβρύχια')),
+    const tiles = [t(blockName(s), s.block, 's', 2, _t('από το σήμα ως τα πόδια')), t(_t('Είσοδος'), s.entryDist, _t('μ.'), 2, ok(s.entryT) ? _l`στα ${F(s.entryT)} s` : ''), t(_t('Δελφινισμοί'), s.kicks, '', 0, _t('υποβρύχια')),
       t(_t('Έξοδος'), s.bd, _t('μ.'), 2, ok(s.bt) ? _l`στα ${F(s.bt)} s` : ''), t('15' + I.u, s.t15, 's', 2, _t('από το σήμα')), t(_t('Έξοδος → 15') + I.u, s.bo15Vel, 'm/s', 2, _t('ταχύτητα'))].join('');
     return slFrame('s', I, _t('Εκκίνηση'), _l`Από το σήμα ως τα 15${I.u}`, `<div class="trk">${slStartTrack(s, I, 936, 24)}</div><div class="tl6">${tiles}</div>`, n, N, 'sst');
   }
@@ -3899,6 +3903,7 @@ var SwimV2 = (function () {
     "Κολύμβηση": "Swimming",
     "<text x=\"{0}\" y=\"104\" class=\"ax\" text-anchor=\"middle\">{1} μ.</text>": "<text x=\"{0}\" y=\"104\" class=\"ax\" text-anchor=\"middle\">{1} m</text>",
     "Βατήρας": "Block",
+    "Ώθηση": "Push-off",
     "Είσοδος κεφαλιού": "Head entry",
     "Είσοδος": "Entry",
     " μ.": " m",
