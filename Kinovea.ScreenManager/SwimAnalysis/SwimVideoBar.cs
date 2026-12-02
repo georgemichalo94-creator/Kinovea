@@ -1830,7 +1830,11 @@ namespace Kinovea.ScreenManager
             {
                 case SwimPhase.Start: return SwimLang.T("Εκκίνηση");
                 case SwimPhase.Swim: return SwimLang.T("Κολύμβηση");
-                case SwimPhase.Turn: return SwimLang.T("Στροφή ") + manager.CurrentTurnWall.ToString(CultureInfo.InvariantCulture) + race.Unit;
+                case SwimPhase.Turn:
+                    // (2.47.0) The wall of an exchange of a relay: «Αλλαγή», not «Στροφή».
+                    if (SwimRelay.ExchangeAt(race, manager.CurrentTurnWall) > 0)
+                        return string.Format(CultureInfo.InvariantCulture, SwimLang.T("Αλλαγή {0}{1}"), manager.CurrentTurnWall, race.Unit);
+                    return SwimLang.T("Στροφή ") + manager.CurrentTurnWall.ToString(CultureInfo.InvariantCulture) + race.Unit;
                 default: return SwimLang.T("Τερματισμός");
             }
         }

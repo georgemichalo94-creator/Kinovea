@@ -1379,7 +1379,9 @@ namespace Kinovea.ScreenManager
                     text = string.Format(CultureInfo.InvariantCulture, SwimLang.T("ΤΕΡΜΑΤΙΣΜΟΣ  {0}"), time) +
                         (total > 0 ? StrokesLog(StrokeNumber(total)) : "");
                 else if (row.D % Math.Max(1, s.Race.Pool) == 0)
-                    text = string.Format(CultureInfo.InvariantCulture, SwimLang.T("Στροφή {0}  {1}"), Units(s.Race, row.D), time);
+                    // (2.47.0) The walls of the exchanges of a relay: «Αλλαγή», not «Στροφή».
+                    text = string.Format(CultureInfo.InvariantCulture, SwimRelay.ExchangeAt(s.Race, row.D) > 0 ? SwimLang.T("Αλλαγή {0}  {1}") : SwimLang.T("Στροφή {0}  {1}"),
+                        Units(s.Race, row.D), time);
                 else
                     text = Units(s.Race, row.D) + "  " + time + (row.Strokes.HasValue && row.Strokes.Value > 0
                         ? StrokesLog(SwimLang.Decimals(row.Strokes.Value.ToString("0.#", CultureInfo.InvariantCulture))) : "");

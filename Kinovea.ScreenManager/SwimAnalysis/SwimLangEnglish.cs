@@ -1108,6 +1108,8 @@ namespace Kinovea.ScreenManager
             { "Στροφή", "Turn" },
             { "Στροφή ", "Turn " },
             { "Στροφή {0}  {1}", "Turn {0}  {1}" },
+            { "Αλλαγή {0}  {1}", "Exchange {0}  {1}" },
+            { "Αλλαγή {0}{1}", "Exchange {0}{1}" },
             { "Στροφή {0}{1}: απόσταση κάτω από το νερό", "Turn {0}{1}: underwater distance" },
             { "Στροφή {0}{1}: κάνε κλικ στο κεφάλι, εκεί που βγαίνει από το νερό.", "Turn {0}{1}: click the head where it comes out of the water." },
             { "Στροφή:", "Turn:" },
