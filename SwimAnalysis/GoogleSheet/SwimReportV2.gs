@@ -335,6 +335,25 @@ var SwimV2 = (function () {
     return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="chart">${g}</svg>`;
   }
 
+  // (2.35.0) The labels over the moments of a strip side by side: each as near its moment as it can be without touching the next one
+  // (a breakout near 15 m put its label over the one of 15 m). The width of a text: the widths of its letters in Inter (spaces and
+  // dots narrow, digits, small and capital letters) × its size (× k, a little more for the bold ones). A label that has room stays
+  // where it was (its anchor and its x).
+  const textW = (t, size, k) => {
+    let em = 0;
+    for (const ch of String(t || '')) em += /[\s.,·:;'’()]/.test(ch) ? 0.3 : /[0-9]/.test(ch) ? 0.62 : /[A-ZΑ-ΩΆΈΉΊΌΎΏ]/.test(ch) ? 0.72 : 0.56;
+    return em * size * (k || 1);
+  };
+  function spreadLabels(items, lo, hi, gap) {
+    const want = items.map(it => it.anchor === 'start' ? it.x : it.anchor === 'end' ? it.x - it.w : it.x - it.w / 2);
+    const L = want.map((v, i) => Math.min(Math.max(v, lo), hi - items[i].w));
+    // The ones in the middle give way first (the first and the last stay at the ends of the strip, by their moments).
+    for (let i = L.length - 2; i >= 0; i--) L[i] = Math.min(L[i], L[i + 1] - gap - items[i].w);
+    L[0] = Math.max(L[0], lo);
+    for (let i = 1; i < L.length; i++) L[i] = Math.max(L[i], L[i - 1] + items[i - 1].w + gap);
+    return items.map((it, i) => Math.abs(L[i] - want[i]) < 0.5 ? { x: it.x, anchor: it.anchor } : { x: L[i], anchor: 'start' });
+  }
+
   /** The start along the first 15 m: block, flight, under water, swimming to 15. o: { w, s (start), pb, ref, fmt } */
   function startStrip(o) {
     const w = o.w, h = 150, l = 18, r = 18, X = d => l + (w - l - r) * d / 15;
@@ -347,7 +366,7 @@ var SwimV2 = (function () {
     let g = '';
     zones.forEach(z => {
       g += `<rect x="${X(z.from).toFixed(1)}" y="54" width="${(X(z.to) - X(z.from) - 2).toFixed(1)}" height="30" rx="4" fill="${z.color}"/>`;
-      g += `<text x="${((X(z.from) + X(z.to)) / 2).toFixed(1)}" y="73" class="zn" text-anchor="middle">${esc(z.name)}</text>`;
+      if (textW(z.name, 11, 1.08) + 6 <= X(z.to) - X(z.from)) g += `<text x="${((X(z.from) + X(z.to)) / 2).toFixed(1)}" y="73" class="zn" text-anchor="middle">${esc(z.name)}</text>`;
     });
     // Distance axis.
     for (let d = 0; d <= 15; d += 5) {
@@ -361,11 +380,10 @@ var SwimV2 = (function () {
       { d: s.bd, t: s.bt, top: _t('Έξοδος'), sub: o.fmt(s.bt) + ' s · ' + fx(s.bd, 2) + _t(' μ.') },
       { d: 15, t: s.t15, top: _t('15 μ.'), sub: o.fmt(s.t15) + ' s' }
     ];
-    const close = 15 - s.bd < 2.6;
+    const at = spreadLabels(ev.map((e, i) => ({ x: X(e.d), anchor: i === 0 ? 'start' : i === ev.length - 1 ? 'end' : 'middle',
+      w: Math.max(textW(e.top, 11.5, 1.08), textW(e.sub, 10)) })), 0, w, 10);
     ev.forEach((e, i) => {
-      const x = X(e.d);
-      let anchor = i === 0 ? 'start' : i === ev.length - 1 ? 'end' : 'middle', tx = x;
-      if (close && i === 2) { anchor = 'end'; tx = x - 8; }
+      const x = X(e.d), tx = at[i].x, anchor = at[i].anchor;
       g += `<line x1="${x.toFixed(1)}" y1="40" x2="${x.toFixed(1)}" y2="88" stroke="${C.navy}" stroke-width="1.5"/>`;
       g += `<circle cx="${x.toFixed(1)}" cy="40" r="4.5" fill="${C.navy}"/>`;
       g += `<text x="${tx.toFixed(1)}" y="16" class="et" text-anchor="${anchor}">${esc(e.top)}</text>`;
@@ -377,10 +395,11 @@ var SwimV2 = (function () {
       { a: s.entryDist, b: s.bd, v: s.entryBoVel, txt: _t('είσοδος → έξοδος') },
       { a: s.bd, b: 15, v: s.bo15Vel, txt: s.bo15Slow ? _t('έξοδος → 15 μ. ⚠') : _t('έξοδος → 15 μ.') }
     ];
-    sp.forEach(z => {
-      const cx = (X(z.a) + X(z.b)) / 2;
-      g += `<text x="${cx.toFixed(1)}" y="124" class="sv2" text-anchor="middle">${fx(z.v, 2)} m/s</text>`;
-      g += `<text x="${cx.toFixed(1)}" y="138" class="ax" text-anchor="middle">${esc(z.txt)}</text>`;
+    const spAt = spreadLabels(sp.map(z => ({ x: (X(z.a) + X(z.b)) / 2, anchor: 'middle', w: Math.max(textW(fx(z.v, 2) + ' m/s', 11, 1.08), textW(z.txt, 10)) })), 0, w, 10);
+    sp.forEach((z, i) => {
+      const cx = spAt[i].x, anchor = spAt[i].anchor;
+      g += `<text x="${cx.toFixed(1)}" y="124" class="sv2" text-anchor="${anchor}">${fx(z.v, 2)} m/s</text>`;
+      g += `<text x="${cx.toFixed(1)}" y="138" class="ax" text-anchor="${anchor}">${esc(z.txt)}</text>`;
     });
     if (isNum(s.kicks)) g += _l`<text x="${((X(s.entryDist) + X(s.bd)) / 2).toFixed(1)}" y="50" class="ax" text-anchor="middle">${s.kicks} δελφινισμοί</text>`;
     return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="chart">${g}</svg>`;
@@ -398,7 +417,7 @@ var SwimV2 = (function () {
     let g = '';
     zones.forEach(z => {
       g += `<rect x="${X(z.from).toFixed(1)}" y="50" width="${(X(z.to) - X(z.from) - 2).toFixed(1)}" height="28" rx="4" fill="${z.color}"/>`;
-      g += `<text x="${((X(z.from) + X(z.to)) / 2).toFixed(1)}" y="68" class="zn" text-anchor="middle">${esc(z.name)}</text>`;
+      if (textW(z.name, 11, 1.08) + 6 <= X(z.to) - X(z.from)) g += `<text x="${((X(z.from) + X(z.to)) / 2).toFixed(1)}" y="68" class="zn" text-anchor="middle">${esc(z.name)}</text>`;
     });
     for (let d = -5; d <= 15; d += 5) {
       g += `<line x1="${X(d).toFixed(1)}" y1="82" x2="${X(d).toFixed(1)}" y2="87" stroke="${C.axis}"/>`;
@@ -411,15 +430,19 @@ var SwimV2 = (function () {
       { d: t.bd, top: _t('Έξοδος'), sub: fx(t.bd, 1) + _t(' μ.') + (isNum(t.kicks) ? ' · ' + t.kicks + _t(' δελφ.') : typeof t.kicks === 'string' && t.kicks !== '–' ? ' · ' + t.kicks + _t(' δελφ.') : '') },
       { d: 15, top: _t('+15 μ.'), sub: o.fmt(t.out15) + _t(' s από τοίχο') }
     ];
+    const at = spreadLabels(ev.map((e, i) => ({ x: X(e.d), anchor: i === 0 ? 'start' : i === ev.length - 1 ? 'end' : 'middle',
+      w: Math.max(textW(e.top, 11.5, 1.08), textW(e.sub, 10)) })), 0, w, 10);
     ev.forEach((e, i) => {
-      const x = X(e.d), anchor = i === 0 ? 'start' : i === ev.length - 1 ? 'end' : 'middle';
+      const x = X(e.d), tx = at[i].x, anchor = at[i].anchor;
       g += `<line x1="${x.toFixed(1)}" y1="36" x2="${x.toFixed(1)}" y2="82" stroke="${C.navy}" stroke-width="1.5"/>`;
       g += `<circle cx="${x.toFixed(1)}" cy="36" r="4.5" fill="${C.navy}"/>`;
-      g += `<text x="${x.toFixed(1)}" y="13" class="et" text-anchor="${anchor}">${esc(e.top)}</text>`;
-      if (e.sub) g += `<text x="${x.toFixed(1)}" y="27" class="es" text-anchor="${anchor}">${esc(e.sub)}</text>`;
+      g += `<text x="${tx.toFixed(1)}" y="13" class="et" text-anchor="${anchor}">${esc(e.top)}</text>`;
+      if (e.sub) g += `<text x="${tx.toFixed(1)}" y="27" class="es" text-anchor="${anchor}">${esc(e.sub)}</text>`;
     });
-    g += _l`<text x="${((X(0) + X(t.bd)) / 2).toFixed(1)}" y="116" class="ax" text-anchor="middle">στροφή ${o.fmt(t.turnTime)} s · υποβρύχια ${o.fmt(t.uw)} s${isNum(t.vUw) ? ' · ' + t.vUw.toFixed(2) + ' m/s' : ''}</text>`;
-    if (isNum(t.vBo15)) g += `<text x="${((X(t.bd) + X(15)) / 2).toFixed(1)}" y="116" class="ax" text-anchor="middle">${t.vBo15.toFixed(2)} m/s${t.bo15Slow ? ' ⚠' : ''}</text>`;
+    const under = [_l`στροφή ${o.fmt(t.turnTime)} s · υποβρύχια ${o.fmt(t.uw)} s${isNum(t.vUw) ? ' · ' + t.vUw.toFixed(2) + ' m/s' : ''}`];
+    if (isNum(t.vBo15)) under.push(`${t.vBo15.toFixed(2)} m/s${t.bo15Slow ? ' ⚠' : ''}`);
+    const uAt = spreadLabels(under.map((u, i) => ({ x: i === 0 ? (X(0) + X(t.bd)) / 2 : (X(t.bd) + X(15)) / 2, anchor: 'middle', w: textW(u, 10) })), 0, w, 10);
+    under.forEach((u, i) => { g += `<text x="${uAt[i].x.toFixed(1)}" y="116" class="ax" text-anchor="${uAt[i].anchor}">${u}</text>`; });
     return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="chart">${g}</svg>`;
   }
 
@@ -2981,19 +3004,25 @@ var SwimV2 = (function () {
       : A.name === 'Είσοδος' ? (B.name === 'Έξοδος' ? 'Υποβρύχια φάση' : 'Υποβρύχια + κολύμβηση') : 'Κολύμβηση';
     const shortOf = { 'Πτήση + υποβρύχια': 'Πτ. + υποβρ.', 'Υποβρύχια + κολύμβηση': 'Υποβρ. + κολ.' };
     const cols = { 'Πτήση': '#5A8EDC', 'Υποβρύχια φάση': '#2BB3A0', 'Κολύμβηση': '#F08A3E', 'Πτήση + υποβρύχια': '#4AA2C8', 'Υποβρύχια + κολύμβηση': '#9AA27A' };
-    const vel = { 'Πτήση': s.sigEntryVel, 'Υποβρύχια φάση': s.entryBoVel, 'Κολύμβηση': s.bo15Vel };
+    const vel = { 'Πτήση': s.sigEntryVel, 'Υποβρύχια φάση': s.entryBoVel, 'Κολύμβηση': s.bo15Vel }, vs = [];
     for (let i = 0; i < ev.length - 1; i++) {
       const A = ev[i], B = ev[i + 1], nm = nameOf(A, B), xa = Xd(A.d), xb = Xd(B.d);
       g += `<rect x="${(xa + 3).toFixed(1)}" y="${yT}" width="${Math.max(2, xb - xa - 6).toFixed(1)}" height="${th}" rx="${th / 2}" fill="${cols[nm] || '#5A8EDC'}"/>`;
       const label = nm === 'Υποβρύχια φάση' && ok(s.kicks) ? _l`${_t(nm)} · ${s.kicks} δελφ.` : _t(nm);
       if (xb - xa > fs * 4) g += `<text x="${((xa + xb) / 2).toFixed(1)}" y="${(yT + th * 0.5 + fs * 0.33).toFixed(1)}" text-anchor="middle" font-size="${fs * 0.8}" font-weight="800" fill="#0B111A">${esc(xb - xa > fs * 9 ? label : _t(shortOf[nm] || nm.split(' ')[0]))}</text>`;
-      if (ok(vel[nm])) g += `<text x="${((xa + xb) / 2).toFixed(1)}" y="${(yT + th + fs * 1.75).toFixed(1)}" text-anchor="middle" font-size="${fs * 0.95}" font-weight="800" fill="#FFFFFF">${F(vel[nm])} <tspan font-size="${fs * 0.7}" font-weight="600" fill="${K.dim}">m/s</tspan></text>`;
+      if (ok(vel[nm])) vs.push({ x: (xa + xb) / 2, v: vel[nm] });
     }
+    // (2.35.0) The speeds under the stretches and the moments over them side by side (spreadLabels).
+    const vAt = spreadLabels(vs.map(q => ({ x: q.x, anchor: 'middle', w: textW(F(q.v), fs * 0.95, 1.08) + textW(' m/s', fs * 0.7) })), 0, w, fs * 0.6);
+    vs.forEach((q, i) => { g += `<text x="${vAt[i].x.toFixed(1)}" y="${(yT + th + fs * 1.75).toFixed(1)}" text-anchor="${vAt[i].anchor}" font-size="${fs * 0.95}" font-weight="800" fill="#FFFFFF">${F(q.v)} <tspan font-size="${fs * 0.7}" font-weight="600" fill="${K.dim}">m/s</tspan></text>`; });
+    const valOf = e => F(e.t) + ' s' + (e.d > 0 && e.d < 15 ? ' · ' + F(e.d) + I.u : '');
+    const at = spreadLabels(ev.map((e, i) => ({ x: Xd(e.d), anchor: i === 0 ? 'start' : i === ev.length - 1 ? 'end' : 'middle',
+      w: Math.max(textW(upper(_t(e.name)), fs * 0.8, 1.04), textW(valOf(e), fs * 1.05, 1.08)) })), 0, w, fs * 0.6);
     ev.forEach((e, i) => {
-      const xx = Xd(e.d), anchor = i === 0 ? 'start' : i === ev.length - 1 ? 'end' : 'middle';
+      const xx = Xd(e.d), tx = at[i].x, anchor = at[i].anchor;
       g += `<line x1="${xx.toFixed(1)}" x2="${xx.toFixed(1)}" y1="${yT - fs * 0.5}" y2="${yT + th + fs * 0.5}" stroke="#FFFFFF" stroke-width="3"/>`;
-      g += `<text x="${xx.toFixed(1)}" y="${(yT - fs * 1.75).toFixed(1)}" text-anchor="${anchor}" font-size="${fs * 0.8}" fill="${K.dim}" font-weight="700">${esc(upper(_t(e.name)))}</text>`;
-      g += `<text x="${xx.toFixed(1)}" y="${(yT - fs * 0.6).toFixed(1)}" text-anchor="${anchor}" font-size="${fs * 1.05}" fill="#FFFFFF" font-weight="800">${F(e.t)} s${e.d > 0 && e.d < 15 ? ` <tspan fill="${K.cyan}">· ${F(e.d)}${I.u}</tspan>` : ''}</text>`;
+      g += `<text x="${tx.toFixed(1)}" y="${(yT - fs * 1.75).toFixed(1)}" text-anchor="${anchor}" font-size="${fs * 0.8}" fill="${K.dim}" font-weight="700">${esc(upper(_t(e.name)))}</text>`;
+      g += `<text x="${tx.toFixed(1)}" y="${(yT - fs * 0.6).toFixed(1)}" text-anchor="${anchor}" font-size="${fs * 1.05}" fill="#FFFFFF" font-weight="800">${F(e.t)} s${e.d > 0 && e.d < 15 ? ` <tspan fill="${K.cyan}">· ${F(e.d)}${I.u}</tspan>` : ''}</text>`;
     });
     return `<svg class="slc" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">${g}</svg>`;
   }
@@ -3887,7 +3916,7 @@ var SwimV2 = (function () {
     " δελφ.": " kicks",
     "+15 μ.": "+15 m",
     " s από τοίχο": " s from the wall",
-    "<text x=\"{0}\" y=\"116\" class=\"ax\" text-anchor=\"middle\">στροφή {1} s · υποβρύχια {2} s{3}</text>": "<text x=\"{0}\" y=\"116\" class=\"ax\" text-anchor=\"middle\">turn {1} s · underwater {2} s{3}</text>",
+    "στροφή {0} s · υποβρύχια {1} s{2}": "turn {0} s · underwater {1} s{2}",
     "<text x=\"{0}\" y=\"{1}\" class=\"hd{2}\" text-anchor=\"middle\">ΔΑΚ {3}</text>": "<text x=\"{0}\" y=\"{1}\" class=\"hd{2}\" text-anchor=\"middle\">SPI {3}</text>",
     "ένας δελφινισμός": "one dolphin kick",
     " δελφινισμοί": " dolphin kicks",
@@ -4644,5 +4673,5 @@ var SwimV2 = (function () {
   }/*EN*/;
 
   return { document, slides, fromScript, analyse, recommendations, blank, aligned, num, ok, fmt: { F, S, T },
-    missing: () => Array.from(MISSING), english: () => SWIM_V2_EN };
+    missing: () => Array.from(MISSING), english: () => SWIM_V2_EN, strips: { startStrip, turnStrip, spreadLabels, textW } };
 })();
