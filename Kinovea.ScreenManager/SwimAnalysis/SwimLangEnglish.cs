@@ -3346,6 +3346,20 @@ namespace Kinovea.ScreenManager
             { " · κάτω από το νερό ", " · underwater " },
             { "Πέρασμα {0}{1} (15 του σκέλους)", "Split {0}{1} (15 of the leg)" },
             { " από την επαφή · αγώνας ", " from the touch · race " },
+            // (2.47.0) The band of a relay at the bottom of the video.
+            { "ΑΛΛΑΓΗ ΣΚΥΤΑΛΗΣ · ΣΤΟΧΟΣ 0.10–0.20 S", "RELAY EXCHANGE · TARGET 0.10–0.20 S" },
+            { "ΚΟΛΥΜΒΗΤΕΣ · ΧΡΟΝΟΣ ΣΚΕΛΟΥΣ · ΔΑΚ", "SWIMMERS · LEG TIME · SPI" },
+            { "ΑΛΛΑΓΗ {0} → {1}", "EXCHANGE {0} → {1}" },
+            { "● ΜΕΤΡΑΕΙ ΑΠΟ ΤΗΝ ΕΠΑΦΗ…", "● TIMING FROM THE TOUCH…" },
+            { "ΧΩΡΙΣ ΤΑ ΠΟΔΙΑ ΣΤΟ ΒΙΝΤΕΟ", "FEET OFF NOT MARKED" },
+            { "ΣΤΑ {0} {1}", "AT {0} {1}" },
+            { "ΑΚΥΡΗ · ΠΡΙΝ ΤΟ −0.03", "INVALID · BEFORE −0.03" },
+            { " ΚΑΤΩ · ΡΙΣΚΟ", " BELOW · RISK" },
+            { "ΣΤΗ ΖΩΝΗ 0.10–0.20", "IN THE ZONE 0.10–0.20" },
+            { " ΠΑΝΩ ΑΠΟ ΤΗ ΖΩΝΗ", " ABOVE THE ZONE" },
+            { " ΠΑΝΩ · ΑΡΓΗ", " ABOVE · SLOW" },
+            { "● ΣΤΟ ΝΕΡΟ", "● IN THE WATER" },
+            { "ΔΕΝ ΞΕΚΙΝΗΣΕ", "NOT STARTED" },
         };
     }
 }

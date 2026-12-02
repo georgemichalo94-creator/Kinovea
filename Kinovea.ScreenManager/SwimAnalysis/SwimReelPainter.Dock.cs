@@ -174,6 +174,10 @@ namespace Kinovea.ScreenManager
             if (s == null || s.Race == null || s.Computed == null || s.Reel == null)
                 return "–";
 
+            // (2.47.0) A relay of four: the band of its exchanges.
+            if (s.Race.IsRelayOfFour)
+                return RelayDockText(s);
+
             Dock d = DockAt(s);
             if (!d.HasFinal && !d.HasDelta)
                 return "–";
@@ -203,6 +207,13 @@ namespace Kinovea.ScreenManager
         /// <summary>The band at the bottom, tilted back, rising at the ignition.</summary>
         private static void DrawDock(Graphics g, SwimReelScene s, Layout L, Ignition ig)
         {
+            // (2.47.0) A relay of four: the band of its exchanges in place of the final and the Δ (only for a relay).
+            if (s.Race.IsRelayOfFour)
+            {
+                DrawRelayDock(g, s, L, ig);
+                return;
+            }
+
             Dock d = DockAt(s);
             if (!d.HasFinal && !d.HasDelta)
                 return;

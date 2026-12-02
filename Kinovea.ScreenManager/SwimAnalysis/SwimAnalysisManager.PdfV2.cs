@@ -150,6 +150,8 @@ namespace Kinovea.ScreenManager
             SwimPackage slidesFor = PackageWaitingPdf(race);
             JObject slides = v2["slides"] as JObject;
             string slidesHtml = slides != null ? slides.Value<string>("html") : null;
+            // (2.47.0, Apps Script 2.33.0) The slides of a relay ask for the frames of its exchanges too.
+            slidesHtml = WithSnapshots(race, slidesHtml);
             if (slidesFor != null && (!slidesFor.SlidesWanted || !slidesFor.SlidesWaiting || slidesFor.SlidesShooting))
                 slidesFor = null;
             if (slidesFor != null && string.IsNullOrEmpty(slidesHtml))

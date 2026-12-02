@@ -40,16 +40,21 @@ all().forEach(p => VARIANTS.forEach(v => {
   assert.strictEqual(video.length, r.video, tag);
   assert.strictEqual(social.length, r.social, tag);
   // The slides: the pages of the report in their order (the phases only with a comparison), the passings last (not in the short one).
+  // (2.33.0) A relay: the team, then each leg as its own race (its exchange with its frames before it, when they are there), the passings
+  // last; the short one the team and the legs.
+  const relay = !!p.race.relay;
   assert.strictEqual(r.kinds[0], 'overview', tag);
-  if (v.short) assert.ok(r.video <= 4 && r.kinds.indexOf('splits') < 0, tag);
+  if (relay) assert.strictEqual(r.kinds.filter(k0 => k0 !== 'exchange').join(','), ['overview', 'leg', 'leg', 'leg', 'leg'].concat(v.short ? [] : ['splits']).join(','), tag);
+  else if (v.short) assert.ok(r.video <= 4 && r.kinds.indexOf('splits') < 0, tag);
   else assert.strictEqual(r.kinds[r.kinds.length - 1], 'splits', tag);
-  if (v.pb || v.ref) assert.ok(r.kinds.indexOf('phases') === 1, tag + ': the comparison by phase second');
+  if ((v.pb || v.ref) && !relay) assert.ok(r.kinds.indexOf('phases') === 1, tag + ': the comparison by phase second');
   // The counter of each slide.
   for (let i = 1; i <= r.video; i++) assert.ok(html.indexOf(`<span class="sl-n">${i} / ${r.video}</span>`) >= 0, tag + ': slide ' + i);
   // The posts: the race's own numbers, never the PB or the reference.
   const posts = html.slice(html.search(/<section class="sl s[ "]/));
   assert.ok(!/Αναφ\.|αναφορά|Αναφορά|ΑΡ |Ατομικό ρεκόρ|Ρεκόρ ομάδας/.test(posts.replace(/ΑΝΑΛΥΣΗ ΑΓΩΝΑ/g, '')), tag + ': a comparison in the posts');
-  assert.ok(r.social >= 4 && r.social <= 7, tag + ': ' + r.social + ' posts');
+  if (relay) assert.strictEqual(r.social, 6, tag + ': the cover, the team and the four legs (no frames of the exchanges here)');
+  else assert.ok(r.social >= 4 && r.social <= 7, tag + ': ' + r.social + ' posts');
   // The images Kinovea puts in: the logo on every slide and post, the frame on the cover.
   assert.strictEqual((r.html.match(/src="\{\{LOGO\}\}"/g) || []).length, r.video + r.social, tag);
   assert.ok(r.html.indexOf('{{FRAME}}') > 0, tag);
@@ -79,7 +84,38 @@ all().forEach(p => VARIANTS.forEach(v => {
   assert.ok(asked.slides && asked.slides.html.indexOf('<section class="sl v') > 0 && asked.slides.video >= 8 && asked.slides.social >= 6, 'the slides when asked');
   assert.strictEqual(asked.html, plain.html, 'the pages the same with the slides');
   assert.ok(short.slides && short.slides.video <= 4, 'the slides of the short analysis: ' + (short.slides && short.slides.video));
-  assert.strictEqual(asked.version, '2.32.0');
+  assert.strictEqual(asked.version, '2.33.0');
+}
+// (2.33.0) A relay with its swimmers, the frames of its exchanges and the zones of its legs (FICTIONAL): each leg as its own race (its time
+// from the touch before it, as the PDF), each exchange with its two frames ({{SNAP:id}}, put in by Kinovea) before the leg it starts, the
+// dial of each leg with its zone; the posts the same way.
+{
+  const p = all().find(q => q.ev.key === 'lc-4x100-im');
+  const at = d => (p.race.checkpoints.find(c0 => c0.d === d) || {}).t;
+  const legs = [1, 2, 3, 4].map(n => ({ leg: n, style: ['bk', 'br', 'fly', 'fs'][n - 1], athlete: 'Κολυμβητής ' + 'ΑΒΓΔ'[n - 1], athleteId: '', match: '' }));
+  const ex = [1, 2, 3].map(n => ({ n, wall: 100 * n, touch: at(100 * n), touchSnap: 't' + n + 'x'.repeat(20), offSnap: 'o' + n + 'x'.repeat(20), entryDist: 3.3 }));
+  const raw = Object.assign({}, p.race, { id: '0123456789abcdef0123456789abcd09', athlete: 'Ομάδα Δείγμα', relayLegs: legs, relayExchanges: ex,
+    legDakZones: [{ n: 18, elite: 13.9, high: 14.6, avg: 15.4 }, { n: 15, elite: 11.2, high: 11.8, avg: 12.6 }, null, { n: 31, elite: 12.9, high: 13.4, avg: 14.0 }] });
+  const race = G.swimNormalizeRace_(JSON.parse(JSON.stringify(raw)));
+  assert.strictEqual(race.legDakZones.length, 4, 'the zones of the legs kept with the race');
+  assert.strictEqual(race.legDakZones[2], null, 'a leg without zones');
+  const x = V2.fromScript(race, G.swimAnalyze_(race), {});
+  const r = V2.slides(x, {});
+  assert.strictEqual(r.kinds.join(','), 'overview,leg,exchange,leg,exchange,leg,exchange,leg,splits', 'the slides of the relay');
+  assert.strictEqual(r.social, 9, 'the posts: the cover, the team, the legs and the exchanges');
+  const secs = r.html.split('<section').slice(1);
+  ex.forEach(e => {
+    const v0 = secs.filter(s0 => s0.indexOf('{{SNAP:' + e.touchSnap + '}}') >= 0 && s0.indexOf('{{SNAP:' + e.offSnap + '}}') >= 0);
+    assert.strictEqual(v0.length, 2, 'the two frames of exchange ' + e.n + ' on its slide and its post');
+  });
+  x.race.legs.forEach((l, i) => {
+    const slide = secs.find(s0 => / v lgs/.test(s0.slice(0, 40)) && s0.indexOf('Σκέλος ' + (i + 1) + ' · Κολυμβητής ') >= 0);
+    assert.ok(slide && new RegExp('<div class="big( long)?">' + V2.fmt.T(l.split).replace('.', '\\.') + '</div>').test(slide), 'leg ' + (i + 1) + ': its time from the touch, as the PDF (' + V2.fmt.T(l.split) + ')');
+    const zone = i === 2 ? 'ΧΩΡΙΣ ΖΩΝΕΣ' : ['ELITE', 'ΥΨΗΛΟ', 'ΜΕΤΡΙΟ', 'ΧΑΜΗΛΟ'][G.swimDakZoneOf_(raw.legDakZones[i], l.dak)];
+    assert.ok(slide.indexOf('>' + zone + '</text>') > 0, 'leg ' + (i + 1) + ': the dial with the zone of its leg (' + zone + ')');
+  });
+  const html = r.html.replace(/<style>[\s\S]*?<\/style>/, '');
+  assert.ok(!BAD.test(html), 'no NaN in the slides of the relay: ' + (html.match(BAD) || [''])[0]);
 }
 assert.ok(speedPosts > 100, 'speed posts checked: ' + speedPosts);
 console.log('test_slides: ' + built + ' slide sets OK (' + speedPosts + ' speed posts with the start)');

@@ -1063,7 +1063,12 @@ var SwimV2 = (function () {
   /** The two decimals of a ΔΑΚ as they are shown (as swimDak2_ and the dial of Kinovea). */
   const dak2 = v => Math.round(v * 100 + 1e-9) / 100;
   /** The zones of the race in their order (null: none), and the zone of a value: 0 ELITE … 3 ΧΑΜΗΛΟ, -1 without zones. */
-  const zonesOf = x => { const z = x.zones; return z && ok(z.elite) && ok(z.high) && ok(z.avg) && z.elite <= z.high && z.high <= z.avg ? z : null; };
+  const zoneSet = z => z && ok(z.elite) && ok(z.high) && ok(z.avg) && z.elite <= z.high && z.high <= z.avg ? z : null;
+  const zonesOf = x => zoneSet(x.zones);
+  /** (2.33.0) The zones of leg i of a relay: the ones of the individual event of the leg that came with the race (null: none). */
+  const legZonesOf = (x, i) => zoneSet(Array.isArray(x.legZones) ? x.legZones[i] : null);
+  /** (2.33.0) The colours of the names of the zones on white (the colours of the zones are for the dark). */
+  const DAK_INK = ['#6E35C9', '#0E8A52', '#8F6200', '#C62D24'];
   const zoneOf = (z, v) => !z || !ok(v) ? -1 : dak2(v) <= dak2(z.elite) ? 0 : dak2(v) <= dak2(z.high) ? 1 : dak2(v) <= dak2(z.avg) ? 2 : 3;
 
   /**
@@ -1182,8 +1187,53 @@ var SwimV2 = (function () {
       `<div class="pod-c">${caption}</div><div class="pod-l">${legs || 'χωρίς ΑΡ και αναφορά για σύγκριση'}</div></div>`;
   }
 
+  /**
+   * (2.33.0) The four dials of a relay on page 1 in place of the three cards (the analyst: «τους ΔΑΚ με το στροφόμετρο στο PDF»; the band
+   * keeps the team's best and the reference beside the time): the box of page 1 across the page, hanging from the band, with the dial of
+   * each swimmer: the mean ΔΑΚ of his leg on the zones of the individual event of his leg (as the dial of the video in his leg). No
+   * marks of a best on them (the best of the team is of the whole race). Null when no leg has a ΔΑΚ (the cards as before).
+   */
+  const PODS_W = 181.5, PODS_H = 150;
+  function podsOf(x, I) {
+    const a = x.race;
+    if (!I.relay || !a.legs || a.legs.length !== 4 || !a.legs.some(l => ok(l.dak))) return null;
+    return a.legs.map((l, i) => {
+      const z = legZonesOf(x, i);
+      const d = dakDial({ S: 164, cx: 12 + PODS_W * (i + 0.5), cy: 66, value: l.dak, zones: z, values: a.blocks.filter(bk => bk.leg === i).map(bk => bk.dak), tick: 7, id: 'pd' + i });
+      return { i, l, z, d };
+    });
+  }
+
+  /** The box of the four dials: one shape with the band (its corners curve into it), its line around it, a dial in each quarter. */
+  function podsHtml(x, I, pods) {
+    const W0 = 750, H0 = PODS_H;
+    const body = `M0,0 H${W0} V2 A12,12 0 0 0 ${W0 - 12},14 V${H0 - 16} A16,16 0 0 1 ${W0 - 28},${H0} H28 A16,16 0 0 1 12,${H0 - 16} V14 A12,12 0 0 0 0,2 Z`;
+    const pipe = `M0,2 A12,12 0 0 1 12,14 V${H0 - 16} A16,16 0 0 0 28,${H0} H${W0 - 28} A16,16 0 0 0 ${W0 - 12},${H0 - 16} V14 A12,12 0 0 1 ${W0},2`;
+    // The line of the band goes on down its sides and under it, in its colours (the box starts 22 px from the left edge of the page).
+    const grad = '<linearGradient id="pdsp" x1="-22" y1="0" x2="772" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#00C8FF"/><stop offset="0.6" stop-color="#2E6BD6"/><stop offset="1" stop-color="#E65100"/></linearGradient>' +
+      pods.map(p => `<radialGradient id="pdsh${p.i}" cx="${(12 + PODS_W * (p.i + 0.5)).toFixed(1)}" cy="66" r="96" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${p.d.color}" stop-opacity="${p.z ? 0.24 : 0.12}"/><stop offset="1" stop-color="${p.d.color}" stop-opacity="0"/></radialGradient>`).join('') +
+      `<clipPath id="pdsc"><path d="${body}"/></clipPath>`;
+    const seps = [1, 2, 3].map(k => `<line x1="${(12 + PODS_W * k).toFixed(1)}" x2="${(12 + PODS_W * k).toFixed(1)}" y1="18" y2="${H0 - 16}" stroke="#FFFFFF" stroke-opacity="0.09"/>`).join('');
+    const svg = `<svg class="pods-g" width="${W0}" height="${H0 + 4}" viewBox="0 0 ${W0} ${H0 + 4}" xmlns="http://www.w3.org/2000/svg"><defs>${grad}</defs>` +
+      `<path d="${body}" fill="${C.ink}"/><g clip-path="url(#pdsc)">${pods.map(p => `<rect x="0" y="0" width="${W0}" height="${H0}" fill="url(#pdsh${p.i})"/>`).join('')}</g>` +
+      `<path d="${pipe}" fill="none" stroke="url(#pdsp)" stroke-width="8" stroke-opacity="0.16" stroke-linejoin="round"/>` +
+      `<path d="${pipe}" fill="none" stroke="url(#pdsp)" stroke-width="4" stroke-linejoin="round"/>${seps}${pods.map(p => p.d.svg).join('')}</svg>`;
+    const im = x.ev.style === 'im';
+    const cells = pods.map(p => {
+      const zone = p.d.zone >= 0 ? `<div class="pod-z" style="color: ${p.d.color}; background: ${p.d.color}29">${DAK_ZONE[p.d.zone]}</div>` : '<div class="pod-z none">ΧΩΡΙΣ ΖΩΝΕΣ</div>';
+      const n = x.race.blocks.filter(bk => bk.leg === p.i && ok(bk.dak)).length;
+      return `<div class="pds-c" style="left: ${(PODS_W * p.i).toFixed(1)}px"><div class="pds-r"><div class="pod-t">ΔΑΚ</div><div class="pod-v pds-v">${F(p.l.dak)}</div>${zone}</div>
+        <div class="pds-t">${legDot(p.i)}ΣΚΕΛΟΣ ${p.i + 1}${im ? ' · ' + upper(STYLE_NAME[p.l.style]) : ''}${n > 1 ? ` · ${n} × 50` : ''}</div>
+        <div class="pds-n">${esc(legName(x, I, p.i)) || '&nbsp;'}</div></div>`;
+    }).join('');
+    return `<div class="pods">${svg}${cells}</div>`;
+  }
+
+  /** (2.33.0) The name of the swimmer of leg i of a relay ('' when not known). */
+  const legName = (x, I, i) => (I.swimmers || [])[i] || (x.relay && x.relay.legs[i] ? x.relay.legs[i].name : '') || '';
+
   /** The three cards under the band: the ΔΑΚ, the race against the PB (or the reference), the weakest phase (2.24.0). */
-  function heroCards(x, I, R, pod) {
+  function heroCards(x, I, R, pod, pods) {
     const a = x.race, b = x.pb, c = x.ref;
     const dak = a.avg.dak;
     const cmp = [[I.pbShort, b.avg.dak], ['Αναφ.', c.avg.dak]].filter(p => ok(p[1])).map(p => `${esc(p[0])} ${F(p[1])} ${chip(dak - p[1], 'lower')}`).join(' · ');
@@ -1216,6 +1266,8 @@ var SwimV2 = (function () {
       third = `<div class="hc aim"><div class="hc-lab">Κολύμβηση</div><div class="hc-val">${F(a.avg.vClean)}<span class="hc-u"> m/s</span></div>
         <div class="hc-sub">συχνότητα ${F(a.avg.sr, 1)} · μήκος κύκλου ${F(a.avg.sl)} μ.</div><div class="hc-x">καθαρή κολύμβηση (χωρίς εκκίνηση, στροφές, τερματισμό)</div></div>`;
     }
+    // (2.33.0) A relay: the four dials in place of the cards.
+    if (pods) return `<div class="heros withpods">${podsHtml(x, I, pods)}</div>`;
     // (2.31.0) With the box of the ΔΑΚ in the middle: the PB, the ΔΑΚ, the weakest phase (the order of the 3 messages).
     if (pod) return `<div class="heros withpod">${second}${podHtml(x, I, pod)}${third}</div>`;
     return `<div class="heros">${dakCard}${second}${third}</div>`;
@@ -1237,8 +1289,8 @@ var SwimV2 = (function () {
       : (x.ev.style === 'im' ? 'Ο χρόνος και ο ΔΑΚ κάθε 50άρι (ο ΔΑΚ συγκρίνεται μόνο μέσα στο ίδιο στυλ).' : 'Ο χρόνος και ο ΔΑΚ κάθε 50άρι· μπλε: ΔΑΚ καλύτερος από τον μέσο όρο του αγώνα, πορτοκαλί: χειρότερος.')) + `<div class="box">${raceStrip(x, I)}</div>`;
     const key = `<span class="kk"><span class="k a"></span>αγώνας${I.has.pb ? ` <span class="k p"></span>${esc(I.pbShort)}` : ''}${I.has.ref ? ' <span class="k r"></span>αναφορά' : ''}</span>`;
     const against0 = [I.has.pb ? (I.relay ? 'το ρεκόρ της ομάδας' : 'το ατομικό ρεκόρ (ΑΡ)') : '', I.has.ref ? 'την αναφορά' : ''].filter(t => t).join(' και ');
-    const pod = podOf(x, I);
-    const body = band(x, I, pod) + heroCards(x, I, R, pod) + section('Οι δείκτες του αγώνα', key + (against0 ? ' Κάθε δείκτης δίπλα στο ' + against0 + '· μπλε: καλύτερα, πορτοκαλί: χειρότερα.' : ' Οι δείκτες του αγώνα.')) +
+    const pod = podOf(x, I), pods = pod ? null : podsOf(x, I);
+    const body = band(x, I, pod) + heroCards(x, I, R, pod, pods) + section('Οι δείκτες του αγώνα', key + (against0 ? ' Κάθε δείκτης δίπλα στο ' + against0 + '· μπλε: καλύτερα, πορτοκαλί: χειρότερα.' : ' Οι δείκτες του αγώνα.')) +
       `<div class="box">${scorecard(x, I)}${compareNote(I)}</div>` + strip + section('Τα 3 βασικά μηνύματα', '') +
       `<div class="msgs">${msgs.map((m, i) => `<div class="msg"><span class="num">${i + 1}</span><div>${m}</div></div>`).join('')}</div>`;
     return page(I, '', body, n, N, true);
@@ -1378,6 +1430,29 @@ var SwimV2 = (function () {
       `ΜΕΤΡΙΟ ως ${F(z.avg)}.</li>`;
   }
 
+  /**
+   * (2.33.0) The zones of the legs of a relay on the page of the ΔΑΚ: the zones of the individual event of each leg (one line when the
+   * legs have the same), or that they have none yet. Empty for another race.
+   */
+  function zoneLineRelay(x, I) {
+    const a = x.race;
+    if (!I.relay || !a.legs) return '';
+    const zs = a.legs.map((l, i) => legZonesOf(x, i));
+    const L = I.D / 4, ev = st => `${L}${I.uu} ${STYLE_NAME[st].toLowerCase()}`;
+    if (!zs.some(z => z)) return `<li>Χωρίς ζώνες: οι ζώνες ενός σκέλους βγαίνουν από 10 αναλύσεις μας και πάνω στο ατομικό αγώνισμα του σκέλους (π.χ. ${ev(a.legs[0].style)}).</li>`;
+    const limits = z => `ELITE ως ${F(z.elite)} · ΥΨΗΛΟ ως ${F(z.high)} · ΜΕΤΡΙΟ ως ${F(z.avg)}`;
+    const same = zs.every(z => z && z.elite === zs[0].elite && z.high === zs[0].high && z.avg === zs[0].avg) && a.legs.every(l => l.style === a.legs[0].style);
+    if (same) return `<li>Οι ζώνες των σκελών από τις αναλύσεις μας στο ατομικό ${ev(a.legs[0].style)}${zs[0].n > 0 ? ` (${zs[0].n})` : ''}: ${limits(zs[0])}.</li>`;
+    return `<li>Οι ζώνες κάθε σκέλους από τις αναλύσεις μας στο ατομικό αγώνισμά του (ELITE / ΥΨΗΛΟ / ΜΕΤΡΙΟ ως): ` +
+      a.legs.map((l, i) => `${i + 1} ${esc(STYLE_NAME[l.style].toLowerCase())} ${zs[i] ? `${F(zs[i].elite)} / ${F(zs[i].high)} / ${F(zs[i].avg)}` : '–'}`).join(' · ') + '.</li>';
+  }
+
+  /** (2.33.0) The zone of the ΔΑΚ of leg i as a chip in its colour, and the swimmer (the tiles of the page of the ΔΑΚ). */
+  function legZoneHtml(x, I, i, v) {
+    const k = zoneOf(legZonesOf(x, i), v), name = family(legName(x, I, i));
+    return (k >= 0 ? `<span class="dzc" style="color: ${DAK_INK[k]}; background: ${DAK_COLOR[k]}33">${DAK_ZONE[k]}</span>` : '<span class="dzc none">χωρίς ζώνες</span>') + (name ? ` ${esc(name)}` : '');
+  }
+
   // ---- page 3: ΔΑΚ
   function pageDak(x, I, n, N) {
     const a = x.race, b = x.pb, c = x.ref, bl = a.blocks;
@@ -1414,17 +1489,23 @@ var SwimV2 = (function () {
       const mixedStyles = x.ev.style === 'im';
       const byStyle = mixedStyles ? ['fly', 'bk', 'br', 'fs'].map(st => ({ st, a: bl.filter(z => z.style === st), b: b.blocks.filter(z => z.style === st), c: c.blocks.filter(z => z.style === st) }))
         .filter(g => g.a.length).sort((p, q) => bl.indexOf(p.a[0]) - bl.indexOf(q.a[0])) : null;
-      body += section('ΔΑΚ: ο βασικός δείκτης', 'Ο ΔΑΚ κάθε 50άρι' + (withWho ? ' δίπλα ' + withWho : '') + (mixedStyles ? '· σε κάθε στυλ συγκρίνεται με το ίδιο στυλ.' : '.'));
-      if (mixedStyles) body += `<div class="tiles">${byStyle.map(g => tile('ΔΑΚ · ' + STYLE_NAME[g.st], F(avg(g.a, 'dak')), '', avg(g.a, 'dak') - avg(g.b, 'dak'), avg(g.a, 'dak') - avg(g.c, 'dak'), 'lower', 2, null, I)).join('')}</div>`;
+      body += section('ΔΑΚ: ο βασικός δείκτης', 'Ο ΔΑΚ κάθε 50άρι' + (withWho ? ' δίπλα ' + withWho : '') + (mixedStyles ? '· σε κάθε στυλ συγκρίνεται με το ίδιο στυλ.' : '.') +
+        (I.relay && a.legs ? ' Κάθε σκέλος με τη ζώνη του, από το ατομικό αγώνισμα του σκέλους.' : ''));
+      // (2.33.0) A relay: the ΔΑΚ of each leg with its zone (the zones of the individual event of the leg, as the dial of the video).
+      const legDakOf = (m, i) => m.legs && m.legs[i] ? m.legs[i].dak : NaN;
+      if (I.relay && a.legs) body += `<div class="tiles">${a.legs.map((l, i) => tile(mixedStyles ? `${i + 1} · ${STYLE_NAME[l.style]}` : `ΔΑΚ · Σκέλος ${i + 1}`, F(l.dak), '',
+        l.dak - legDakOf(b, i), l.dak - legDakOf(c, i), 'lower', 2, legZoneHtml(x, I, i, l.dak), I)).join('')}</div>`;
+      else if (mixedStyles) body += `<div class="tiles">${byStyle.map(g => tile('ΔΑΚ · ' + STYLE_NAME[g.st], F(avg(g.a, 'dak')), '', avg(g.a, 'dak') - avg(g.b, 'dak'), avg(g.a, 'dak') - avg(g.c, 'dak'), 'lower', 2, null, I)).join('')}</div>`;
       else body += `<div class="tiles">${tile('ΔΑΚ μ.ο.', F(a.avg.dak), '', a.avg.dak - b.avg.dak, a.avg.dak - c.avg.dak, 'lower', 2, null, I)}
         ${tile('Καλύτερο 50άρι', F(best.dak), '', null, null, 'none', 2, `${best.from}–${best.to}${I.u}`, I)}
         ${tile('Χειρότερο 50άρι', F(worst.dak), '', null, null, 'none', 2, `${worst.from}–${worst.to}${I.u}`, I)}
         ${tile('2ο μισό − 1ο', S(rise), '', null, null, 'none', 2, !ok(rise) ? 'λείπει ΔΑΚ κάποιου 50άρι' : rise >= 0.3 ? 'ανεβαίνει στο 2ο μισό' : 'σταθερός', I)}</div>`;
       const cats = bl.map(bk => String(bk.to));
       const mid = bl.length > 4 && bl.length <= 8;
-      body += `<div class="box">${ch.lineChart({ w: W - 26, h: bl.length > 16 ? 215 : mid ? 196 : 230, cats, fmt: v => F(v), yTitle: 'ΔΑΚ', xTitle: '50άρι (' + I.uu.trim() + ')', every: bl.length > 16 ? 2 : 1,
+      const lower = I.relay ? 0.88 : 1;
+      body += `<div class="box">${ch.lineChart({ w: W - 26, h: Math.round((bl.length > 16 ? 215 : mid ? 196 : 230) * lower), cats, fmt: v => F(v), yTitle: 'ΔΑΚ', xTitle: '50άρι (' + I.uu.trim() + ')', every: bl.length > 16 ? 2 : 1,
         series: three(x, I, bk => bk.dak, r => r.blocks), vlines: legLines(x, cats) })}</div>`;
-      const partsBl = ch.vStacked({ w: W - 26, h: bl.length > 16 ? 200 : mid ? 178 : 215, cats, every: bl.length > 16 ? 2 : 1, totalFmt: v => F(v),
+      const partsBl = ch.vStacked({ w: W - 26, h: Math.round((bl.length > 16 ? 200 : mid ? 178 : 215) * lower), cats, every: bl.length > 16 ? 2 : 1, totalFmt: v => F(v),
         parts: [{ name: 'Χεριές ανά 10 μ.', color: C.p1, values: bl.map(bk => bk.dakStrokes) }, { name: 'Δευτερόλεπτα ανά 10 μ.', color: '#F2A65A', values: bl.map(bk => bk.dakTime) }] });
       if (partsBl) body += section('Από τι αποτελείται ο ΔΑΚ', 'Σε κάθε 50άρι: χεριές ανά 10 μ. και δευτερόλεπτα ανά 10 μ.· έτσι φαίνεται αν ανεβαίνει από τις χεριές ή από τον χρόνο.') + `<div class="box">${partsBl}</div>`;
       const first = bl.slice(0, h), second = bl.slice(h);
@@ -1441,6 +1522,7 @@ var SwimV2 = (function () {
         if (known.length < bl.length) lines.push(`<li>Χωρίς ΔΑΚ τα 50άρια όπου λείπουν χεριές ή χρόνοι (${bl.filter(bk => !ok(bk.dak)).map(bk => bk.from + '–' + bk.to).join(', ')}).</li>`);
       }
       if (zoneLine(x, I)) lines.push(zoneLine(x, I));
+      if (zoneLineRelay(x, I)) lines.push(zoneLineRelay(x, I));
       if (ok(div)) lines.push(`<li>ΔΑΚ = (χεριές + δευτερόλεπτα από τα 15${I.u} ως τον τοίχο) ÷ μέτρα/10· ${exName.toLowerCase().replace('στο ', 'στο ')} (${F(ex.winStrokes, 1)} + ${F(ex.winTime)}) ÷ ${F(div, div % 1 ? 2 : 1)} = ${F(ex.dak)}.</li>`);
       body += `<div class="ins"><div class="ins-t">Τι λέει ο ΔΑΚ</div><ul>${lines.join('')}</ul></div>`;
       if (bl.length <= 8) body += `<div class="box">${dakTable(x, I)}</div>`;
@@ -2422,7 +2504,10 @@ var SwimV2 = (function () {
       .map(s => String(s || '').trim()).filter(s => s);
     const relay = relayOf(race, a, cmp);
     // (2.31.0) The zones of the ΔΑΚ of the event that came with the race (Kinovea 2.44.0, race.dakZones): the ones of the dial of the video.
+    // (2.33.0) And the zones of each leg of a relay that came with the race (Kinovea 2.47.0: the dial of the video in each leg), the race
+    // and its analysis (each leg as its own race on the slides).
     return { ev, race: a, pb: other(cmp.pb), ref: other(cmp.elite), relay, zones: race.dakZones || null,
+      legZones: Array.isArray(race.legDakZones) ? race.legDakZones : null, src: { race, analysis },
       details: { who: race.athlete || '', kind: gender || (race.relay ? 'Ομαδικό' : ''), competition: String(race.competition || '').trim(), club: race.relay ? '' : String(race.club || '').trim(),
         round: String(race.round || '').trim(), meta, pbLabel: cmp.pb ? String(cmp.pb.label || '') : '', refLabel: cmp.elite ? String(cmp.elite.label || '') : '',
         swimmers: relay && relay.legs.some(l => l.name) ? relay.legs.map(l => l.name) : null } };
@@ -2452,6 +2537,52 @@ var SwimV2 = (function () {
       return { n, touchSnap: e.touchSnap || '', offSnap: e.offSnap || '', ex: num(e.ex), official: num(e.official), entryDist: num(e.entryDist) };
     });
     return { legs, exchanges };
+  }
+
+  /**
+   * (2.33.0) Leg i (0–3) of a relay as its own race (the analyst: the slides «ως ξεχωριστά 100άρια»): the rows, the 50s and the turns of
+   * the leg with their distances from its wall and their times from its start (the signal for the first, the touch of the one before
+   * for the others: the times of the pages of the legs and the exchanges), its start from its wall (the exchange: the feet off the block
+   * after the touch, the entry of the head, the kicks, the breakout, the 15) and its finish (the last 5 to the touch at its end), as the
+   * analysis of an individual race of the distance of the leg (analyse), with the zones of its leg: { x, I } as the pages have them.
+   * Null without the analysis or the time of its start.
+   */
+  function legX(x, I, i) {
+    const src = x.src, a = x.race;
+    if (!src || !src.race || !src.analysis || !a.legs || !a.legs[i] || !ok(a.legs[i].split)) return null;
+    const race = src.race, an = src.analysis, L = a.legLen, from = i * L, to = from + L;
+    const tAt = d => d === 0 ? 0 : (a.byD[d] ? a.byD[d].t : NaN);
+    const t0 = tAt(from);
+    if (!ok(t0)) return null;
+    const shift = v => ok(num(v)) ? num(v) - t0 : v;
+    const m = race.manual || {}, turnsM = m.turns || {};
+    const rows = (an.rows || []).filter(r => r.prevD >= from - 1e-9 && r.d <= to + 1e-9).map(r => Object.assign({}, r, { d: r.d - from, prevD: r.prevD - from, t: shift(r.t) }));
+    const blocks = (an.blocks || []).filter(b => b.from >= from - 1e-9 && b.to <= to + 1e-9).map(b => Object.assign({}, b, { from: b.from - from, to: b.to - from, cum: shift(b.cum) }));
+    const turns = (an.turns || []).filter(t => !t.exchange && t.wall > from + 1e-9 && t.wall < to - 1e-9).map(t => Object.assign({}, t, { wall: t.wall - from }));
+    const mt = {};
+    Object.keys(turnsM).forEach(w => { const wn = Number(w); if (wn > from + 1e-9 && wn < to - 1e-9) mt[String(wn - from)] = turnsM[w]; });
+    const exAt = w => a.turns.find(z => z.kind === 'exchange' && z.wall === w) || null;
+    let start, manual;
+    if (i === 0) {
+      start = an.start || {};
+      manual = Object.assign({}, m, { turns: mt });
+    } else {
+      // The start of the leg is its exchange (the values of the pages of the exchanges, the ones typed in Kinovea first).
+      const e = exAt(from) || {}, ex = x.relay ? x.relay.exchanges[i - 1] : null;
+      const block = ok(a.legs[i].ex) ? a.legs[i].ex : (ex ? ex.ex : NaN);
+      start = { blockTime: block, flightTime: e.flight, entryTime: e.entT, kicks: e.kicks, underwaterTime: ok(block) && ok(e.uw) ? block + e.uw : NaN, t15: e.out15 };
+      manual = { turns: mt, entryHead: true, entryDistHead: ex ? ex.entryDist : NaN, underwaterDist: e.bd, breakout15Vel: e.vBo15 };
+    }
+    const f0 = an.finish || {}, e1 = exAt(to);
+    const finish = i === 3 ? { last5: f0.last5, lastStrokeGap: f0.lastStrokeGap, tFinish: shift(f0.tFinish !== undefined ? f0.tFinish : (an.summary || {}).finalTime) }
+      : { last5: e1 ? e1.in5 : NaN, lastStrokeGap: e1 ? e1.lastGap : NaN, tFinish: tAt(to) - t0 };
+    const legRace = { distance: L, pool: race.pool, poolUnit: race.poolUnit, k: race.k, relay: false, style: a.legs[i].style, manual };
+    const am = analyse(legRace, { rows, blocks, start, turns, finish, summary: { avgDak: a.legs[i].dak, finalTime: tAt(to) - t0 } });
+    const d = x.details || {};
+    const xl = { ev: { distance: L, pool: x.ev.pool, unit: x.ev.unit, style: a.legs[i].style, relay: false, poolName: x.ev.poolName }, race: am, pb: blank(am), ref: blank(am),
+      relay: null, zones: legZonesOf(x, i), details: { who: legName(x, I, i) || 'Σκέλος ' + (i + 1), kind: d.kind || '', competition: d.competition || '', club: '', round: d.round || '',
+        meta: d.meta || [], pbLabel: '', refLabel: '', swimmers: null } };
+    return { x: xl, I: info(xl), from, to, t0 };
   }
 
   // ---------------------------------------------------------------------------------------------------------------------------
@@ -2794,12 +2925,14 @@ var SwimV2 = (function () {
     return slFrame('v', I, 'Χεριές', 'Η καθαρή κολύμβηση: 15 μ. μετά τον τοίχο ως 5 μ. πριν τον επόμενο · ταχύτητα = συχνότητα × μήκος κύκλου', body, n, N, 'skp');
   }
 
-  function slStartTrack(s, I, w, fs) {
+  function slStartTrack(s, I, w, fs, first) {
+    // (2.33.0) first: the name of its first moment (the block; the exchange of a leg of a relay).
+    const f0 = first || 'Βατήρας';
     const h = fs * 7.4, x0 = fs * 1.2, x1 = w - fs * 1.6, Xd = d => x0 + (x1 - x0) * d / 15, yT = fs * 3.3, th = fs * 1.5;
-    const ev = [{ d: 0, t: s.block, name: 'Βατήρας' }, ok(s.entryDist) ? { d: s.entryDist, t: s.entryT, name: 'Είσοδος' } : null,
+    const ev = [{ d: 0, t: s.block, name: f0 }, ok(s.entryDist) ? { d: s.entryDist, t: s.entryT, name: 'Είσοδος' } : null,
       ok(s.bd) ? { d: s.bd, t: s.bt, name: 'Έξοδος' } : null, { d: 15, t: s.t15, name: '15' + I.u }].filter(q => q);
     let g = `<rect x="${x0}" y="${yT}" width="${x1 - x0}" height="${th}" rx="${th / 2}" fill="rgba(255,255,255,0.08)"/>`;
-    const names = { 'Βατήρας': 'Πτήση', 'Είσοδος': 'Υποβρύχια φάση', 'Έξοδος': 'Κολύμβηση' };
+    const names = { [f0]: 'Πτήση', 'Είσοδος': 'Υποβρύχια φάση', 'Έξοδος': 'Κολύμβηση' };
     const cols = { 'Πτήση': '#5A8EDC', 'Υποβρύχια φάση': '#2BB3A0', 'Κολύμβηση': '#F08A3E' };
     const vel = { 'Πτήση': s.sigEntryVel, 'Υποβρύχια φάση': s.entryBoVel, 'Κολύμβηση': s.bo15Vel };
     for (let i = 0; i < ev.length - 1; i++) {
@@ -2903,6 +3036,188 @@ var SwimV2 = (function () {
         <div class="more"><span><em>ΔΑΚ</em>${F(avg(bl, 'dak'))}</span><span><em>συχνότητα</em>${F(avg(bl, 'sr'), 1)}</span><span><em>μήκος κύκλου</em>${F(avg(bl, 'sl'))} μ.</span></div></div>`;
     }).join('');
     return slFrame('v', I, 'Ανά στυλ', 'Ο χρόνος, ο ΔΑΚ, η συχνότητα και το μήκος κύκλου κάθε στυλ της μικτής', `<div class="tl4 fill">${tiles}</div>`, n, N, 'lgp');
+  }
+
+  // ---- (2.33.0) a relay as the races of its legs (16:9 and 4:5)
+  /** The colours of the zones of an exchange on the dark (as the HUD of Kinovea): not valid, risk, the target, slow, very slow. */
+  const EX_DARK = ['#FF545C', '#4D94FF', '#3DEBA0', '#FFBE5C', '#FF8040'];
+  /** The time of exchange i (1–3): measured on the video (the analysis), else as Kinovea sent it. */
+  const exTimeOf = (x, i) => ok(x.race.legs[i].ex) ? x.race.legs[i].ex : (x.relay && x.relay.exchanges[i - 1] ? x.relay.exchanges[i - 1].ex : NaN);
+  /** The dot of a swimmer's colour on the slides. */
+  const sDot = i => `<i class="ldot" style="background:${LEG_COLORS[i % 4]}"></i>`;
+  /** A zone of the ΔΑΚ as a chip on the dark. */
+  const sZone = (z, v) => { const k = zoneOf(z, v); return k >= 0 ? `<span class="szc" style="color:${DAK_COLOR[k]};background:${DAK_COLOR[k]}2E">${DAK_ZONE[k]}</span>` : ''; };
+  /** What the time of an exchange says, as a chip on the dark (short: in a tile). */
+  const sEx = (t, short) => {
+    if (!ok(t)) return '';
+    const z = exZone(t);
+    const say = !short ? exVerdict(t) : z === 0 ? 'άκυρη' : z === 1 ? `${F(0.10 - t)} κάτω · ρίσκο` : z === 2 ? 'στη ζώνη' : `+${F(t - 0.20)} πάνω`;
+    return `<span class="xz z${z}">${say}</span>`;
+  };
+
+  /** The dial of the ΔΑΚ on a slide (the ring of the PDF and the video): the value and the zone in its middle. S: its size. */
+  function slDial(v, z, values, S, id) {
+    const W = Math.round(S * 0.86), H = Math.round(S * 0.6), cx = W / 2, cy = Math.round(S * 0.4);
+    const d = dakDial({ S, cx, cy, value: v, zones: z, values, tick: Math.round(S * 0.044), id });
+    const zone = d.zone >= 0 ? DAK_ZONE[d.zone] : 'ΧΩΡΙΣ ΖΩΝΕΣ', zc = d.zone >= 0 ? d.color : '#8CA0B6';
+    const f = q => (S * q).toFixed(1);
+    return `<svg class="sdl" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">${d.svg}` +
+      `<text x="${cx}" y="${f(0.29)}" text-anchor="middle" font-size="${f(0.04)}" font-weight="800" letter-spacing="${f(0.014)}" fill="#7CC8D6">ΔΑΚ</text>` +
+      `<text x="${cx}" y="${f(0.45)}" text-anchor="middle" font-size="${f(0.15)}" font-weight="600" fill="#FFFFFF" class="sdv">${ok(v) ? F(v) : '–'}</text>` +
+      `<rect x="${(cx - S * 0.14).toFixed(1)}" y="${f(0.485)}" width="${f(0.28)}" height="${f(0.062)}" rx="${f(0.031)}" fill="${zc}" fill-opacity="${d.zone >= 0 ? 0.2 : 0.1}"/>` +
+      `<text x="${cx}" y="${f(0.529)}" text-anchor="middle" font-size="${f(0.036)}" font-weight="800" letter-spacing="${f(0.01)}" fill="${zc}">${zone}</text></svg>`;
+  }
+
+  /** The scale of the time of an exchange on the dark (as the graphic of the video and the pages): its zones, the target, the time. */
+  function slExScale(t, w, fs) {
+    const S0 = EX_SCALE, span = S0.to - S0.from, X = v => fs * 0.6 + (w - fs * 1.2) * (Math.max(S0.from, Math.min(S0.to, v)) - S0.from) / span;
+    const edges = [S0.from].concat(S0.ends, [S0.to]);
+    const y = fs * 1.3, h = fs * 0.62, H = y + h + fs * 1.5;
+    let g = edges.slice(0, -1).map((v, k) => `<rect x="${X(v).toFixed(1)}" y="${y}" width="${(X(edges[k + 1]) - X(v)).toFixed(1)}" height="${h}" fill="${EX_DARK[k]}" fill-opacity="0.85"/>`).join('');
+    g += `<rect x="${X(0.10).toFixed(1)}" y="${(y - fs * 0.22).toFixed(1)}" width="${(X(0.20) - X(0.10)).toFixed(1)}" height="${(h + fs * 0.44).toFixed(1)}" fill="none" stroke="#FFFFFF" stroke-width="${(fs * 0.1).toFixed(1)}"/>`;
+    edges.slice(1).forEach((v, k) => {
+      const last = k === edges.length - 2;
+      g += `<text x="${X(v).toFixed(1)}" y="${(y + h + fs * 1.15).toFixed(1)}" text-anchor="${last ? 'end' : 'middle'}" font-size="${(fs * 0.78).toFixed(1)}" fill="#8CA0B6" font-weight="700">${v < 0 ? '−' : ''}${F(Math.abs(v))}${last ? ' s' : ''}</text>`;
+    });
+    if (ok(t)) {
+      const mx = X(t).toFixed(1);
+      g += `<line x1="${mx}" x2="${mx}" y1="${(y - fs * 0.5).toFixed(1)}" y2="${(y + h + fs * 0.3).toFixed(1)}" stroke="#FFFFFF" stroke-width="${(fs * 0.16).toFixed(1)}" stroke-linecap="round"/>` +
+        `<path d="M${(X(t) - fs * 0.36).toFixed(1)},${(y - fs * 0.95).toFixed(1)} L${(X(t) + fs * 0.36).toFixed(1)},${(y - fs * 0.95).toFixed(1)} L${mx},${(y - fs * 0.45).toFixed(1)} Z" fill="#FFFFFF"/>`;
+    }
+    return `<svg class="slc" viewBox="0 0 ${w} ${H.toFixed(0)}" width="${w}" height="${H.toFixed(0)}" xmlns="http://www.w3.org/2000/svg">${g}</svg>`;
+  }
+
+  /** The team: the event, the time, and the four swimmers with the time of each leg, its exchange and its ΔΑΚ with its zone. */
+  function vRelayOverview(x, I, R, n, N) {
+    const a = x.race, b = x.pb, c = x.ref;
+    const subs = [];
+    if (I.has.pb) subs.push(`<span>${esc(I.pbShort)} ${T(b.final)} ${sChip(a.final - b.final, 'lower')}</span>`);
+    if (I.has.ref) subs.push(`<span>Αναφ. ${T(c.final)} ${sChip(a.final - c.final, 'lower')}</span>`);
+    if (!subs.length && ok(a.final)) subs.push(`<span>μέση ταχύτητα ${F(I.D * a.k / a.final)} m/s</span>`);
+    const head = `<div class="ov-top"><span class="kick">ΑΝΑΛΥΣΗ ΑΓΩΝΑ · RACE ANALYSIS</span>${I.round ? `<span class="pill">${esc(upper(I.round))}</span>` : ''}</div>
+      <div class="ov-main rlm"><div class="ov-who"><div class="ov-ev">${esc(I.title)}${I.kind ? ` <span>${esc(I.kind)}</span>` : ''}</div><div class="ov-name">${esc(I.who)}</div>
+        <div class="ov-meta">${I.meta.map(esc).join(' · ')}</div></div>
+        <div class="ov-time"><div class="lab">Τελικός χρόνος</div><div class="big">${T(a.final)}</div><div class="ov-subs">${subs.join('')}</div></div></div>`;
+    const tiles = a.legs.map((l, i) => {
+      const ex = i > 0 ? exTimeOf(x, i) : NaN;
+      return `<div class="tl"><div class="lab">${sDot(i)}Σκέλος ${i + 1} · ${esc(STYLE_NAME[l.style])}</div><div class="who">${esc(legName(x, I, i)) || '&nbsp;'}</div>
+        <div class="val">${T(l.split)}</div><div class="sub">${i === 0 ? 'από το σήμα' : 'από την επαφή'} · σωρευτικός ${T(l.cum)}</div>
+        <div class="more"><span><em>${i > 0 ? 'αλλαγή' : 'βατήρας'}</em>${i > 0 ? (ok(ex) ? `<b class="xv z${exZone(ex)}">${F(ex)} s</b>` : '–') : (ok(l.reaction) ? F(l.reaction) + ' s' : '–')}</span>
+          <span><em>ΔΑΚ</em><b>${F(l.dak)}${sZone(legZonesOf(x, i), l.dak)}</b></span></div></div>`;
+    }).join('');
+    return slFrame('v', I, '', '', head + `<div class="tl4 fill rlo">${tiles}</div>`, n, N, 'ov rlv');
+  }
+
+  /** The numbers of leg i as its own race (both shapes): its time, its start or exchange, the 15, the breakout, its arrival, its 50s. */
+  function legParts(x, I, i) {
+    const L = legX(x, I, i);
+    if (!L) return null;
+    const am = L.x.race, IL = L.I, l = x.race.legs[i], s = am.start, first = i === 0;
+    const prev = first ? '' : legName(x, I, i - 1);
+    const t = (lab, v, unit, sub, cls) => `<div class="tl${cls ? ' ' + cls : ''}"><div class="lab">${lab}</div><div class="val">${v}${unit ? `<small> ${unit}</small>` : ''}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
+    const ex = first ? NaN : exTimeOf(x, i);
+    const tiles = [first ? t('Βατήρας', F(s.block), 's', 'από το σήμα ως τα πόδια') : t('Αλλαγή', F(ex), 's', sEx(ex, true)),
+      t('15' + IL.u, F(s.t15), 's', first ? 'από το σήμα' : 'από την επαφή'),
+      t('Έξοδος', ok(s.bd) ? F(s.bd, 1) : '–', ok(s.bd) ? IL.uu.trim() : '', ok(s.kicks) ? `${F(s.kicks, 0)} δελφινισμοί` : ''),
+      t(i === 3 ? 'Τερματισμός' : 'Άφιξη', F(am.finish.last5), 's', `τελευταία 5${IL.u} ως την ${i === 3 ? 'επαφή' : 'αλλαγή'}`)];
+    const turns = realTurns(am);
+    const strip = am.blocks.map(bk => `<div class="st"><div class="st-l">${bk.from}–${bk.to}${IL.u}</div><div class="st-v">${T(bk.time)}</div><div class="st-d">ΔΑΚ ${F(bk.dak)}</div></div>`).join('') +
+      (turns.length === 1 ? turns.map(tn => `<div class="st t"><div class="st-l">Στροφή ${tn.wall}${IL.u}</div><div class="st-v">${F(tn.inOut)}</div><div class="st-d">−5 / +15 s</div></div>`).join('')
+        : turns.length > 1 ? `<div class="st t"><div class="st-l">Στροφές (${turns.length})</div><div class="st-v">${F(avg(turns, 'inOut'))}</div><div class="st-d">−5 / +15 s · μ.ο.</div></div>` : '');
+    const swim = `<div class="lg-sw"><span><em>συχνότητα</em>${F(am.avg.sr, 1)}</span><span><em>μήκος κύκλου</em>${F(am.avg.sl)}<small> μ.</small></span><span><em>κολύμβηση</em>${F(am.avg.vClean)}<small> m/s</small></span></div>`;
+    // The swimming as three more parts of the strip (the slide).
+    const swimSt = `<div class="st w"><div class="st-l">Συχνότητα</div><div class="st-v">${F(am.avg.sr, 1)}</div><div class="st-d">κύκλοι / λεπτό</div></div>` +
+      `<div class="st w"><div class="st-l">Μήκος κύκλου</div><div class="st-v">${F(am.avg.sl)}</div><div class="st-d">μέτρα</div></div>` +
+      `<div class="st w"><div class="st-l">Κολύμβηση</div><div class="st-v">${F(am.avg.vClean)}</div><div class="st-d">m/s</div></div>`;
+    const name = legName(x, I, i);
+    return { L, am, IL, l, s, first, prev, tiles, strip, swim, swimSt, name,
+      title: `Σκέλος ${i + 1}${name ? ' · ' + name : ''}`,
+      sub: `${IL.title} · ${first ? 'από το σήμα εκκίνησης' : `από την επαφή ${prev ? 'του ' + esc(prev) : 'του προηγούμενου'} (το σήμα του σκέλους)`}`,
+      time: `<div class="lg-t"><div class="lab">${sDot(i)}Χρόνος σκέλους</div><div class="big${T(l.split).length > 6 ? ' long' : ''}">${T(l.split)}</div><div class="sub">σωρευτικός ${T(l.cum)}<br>${F(IL.D * am.k / l.split)} m/s</div></div>`,
+      dial: S => slDial(l.dak, legZonesOf(x, i), am.blocks.map(bk => bk.dak), S, 'lg' + i + '_' + S),
+      zoneNote: (() => { const z = legZonesOf(x, i); return z ? `ζώνες ${IL.title.toLowerCase()}${z.n > 0 ? ` · ${z.n} αναλύσεις μας` : ''}` : 'χωρίς ζώνες ακόμη για το ' + IL.title.toLowerCase(); })() };
+  }
+
+  /** (16:9) Leg i as its own race: its time, its start or exchange and its track to the 15, its 50s, its dial of the ΔΑΚ, its swimming. */
+  function vLeg(x, I, i, n, N) {
+    const P = legParts(x, I, i);
+    const body = `<div class="lg"><div class="lg-top">${P.time}<div class="tl4">${P.tiles.join('')}</div><div class="lg-r">${P.dial(380)}<div class="lg-dc">${esc(P.zoneNote)}</div></div></div>
+      <div class="trk">${slStartTrack(P.s, P.IL, 1728, 24, P.first ? 'Βατήρας' : 'Αλλαγή')}</div><div class="strip">${P.strip}${P.swimSt}</div></div>`;
+    return slFrame('v', I, P.title, P.sub, body, n, N, 'lgs');
+  }
+
+  /** The two frames of exchange i (the touch, the feet off the block): {{SNAP:id}}, put in by Kinovea. */
+  function exPhotos(x, I, xc, i) {
+    const t = xc.t, l = xc.l;
+    const ph = (id, color, cap, note) => `<div class="xph"><div class="im">${id ? `<img src="{{SNAP:${esc(id)}}}" alt="">` : '<span>χωρίς στιγμιότυπο</span>'}</div>
+      <div class="cap"><i style="background:${color}"></i>${cap}${note ? ` <em>${note}</em>` : ''}</div></div>`;
+    return ph(xc.e.touchSnap, '#00C8FF', `Επαφή · ${T(xc.touch)}`, `πέρασμα ${l.from}${I.u} · το σήμα του σκέλους ${i + 1}`) +
+      ph(xc.e.offSnap, '#FF8040', `Πόδια φεύγουν · ${ok(t) ? S(t) + ' s' : '–'}`, ok(t) ? (t < 0 ? 'πριν από την επαφή' : 'μετά την επαφή') : '');
+  }
+
+  /** The names of an exchange on the dark: the one who arrives → the next one, with their colours. */
+  const exNames = (x, I, i) => `${sDot(i - 1)}${esc(legName(x, I, i - 1) || 'Σκέλος ' + i)} <span class="arr">→</span> ${sDot(i)}${esc(legName(x, I, i) || 'Σκέλος ' + (i + 1))}`;
+
+  /** (16:9) Exchange i (1–3): its time on the scale of its zones, what is known of it, its two frames side by side. */
+  function vExchange(x, I, i, n, N) {
+    const xc = exchangeOf(x, I, i), t = xc.t;
+    const more = [xc.extra, xc.out].filter(q => q).join(' · ');
+    const body = `<div class="xs-top"><div class="xs-t"><div class="big">${ok(t) ? F(t) : '–'}<small> s</small></div>${sEx(t)}</div>
+      <div class="xs-r">${slExScale(t, 1220, 28)}${more ? `<div class="xs-x">${more}</div>` : ''}</div></div><div class="xph2">${exPhotos(x, I, xc, i)}</div>`;
+    return slFrame('v', I, `Αλλαγή ${i} → ${i + 1} · ${xc.l.from}${I.u}`, `<span class="xs-n">${exNames(x, I, i)}</span> · επαφή → πόδια φεύγουν (επιτρέπεται ως −0.03 s) · ζώνη-στόχος 0.10–0.20 s`, body, n, N, 'xsl');
+  }
+
+  /** (4:5) The four swimmers of the team: the time of each leg, its exchange (the block of the first), its ΔΑΚ with its zone. */
+  function sRelayTeam(x, I, n, N) {
+    const a = x.race;
+    const rows = a.legs.map((l, i) => {
+      const ex = i > 0 ? exTimeOf(x, i) : NaN;
+      return `<div class="srt-r"><div class="srt-h"><span>${sDot(i)}Σκέλος ${i + 1} · ${esc(STYLE_NAME[l.style])}</span><b>${esc(legName(x, I, i)) || '&nbsp;'}</b></div>
+        <div class="srt-v">${T(l.split)}</div>
+        <div class="srt-x"><span><em>${i > 0 ? 'αλλαγή' : 'βατήρας'}</em>${i > 0 ? (ok(ex) ? `<b class="xv z${exZone(ex)}">${F(ex)} s</b>` : '–') : (ok(l.reaction) ? F(l.reaction) + ' s' : '–')}</span>
+          <span><em>ΔΑΚ</em><b>${F(l.dak)}</b>${sZone(legZonesOf(x, i), l.dak)}</span></div></div>`;
+    }).join('');
+    return slFrame('s', I, 'Οι κολυμβητές', 'Ο χρόνος κάθε σκέλους από την επαφή του προηγούμενου, η αλλαγή και ο ΔΑΚ με τη ζώνη του', `<div class="srt">${rows}</div>`, n, N, 'srtp');
+  }
+
+  /** (4:5) Leg i as its own race: its time and its dial, its start or exchange, the 15, the breakout, its arrival, its 50s, its swimming. */
+  function sLeg(x, I, i, n, N) {
+    const P = legParts(x, I, i);
+    const body = `<div class="slg-top">${P.time}<div class="slg-d">${P.dial(400)}<div class="lg-dc">${esc(P.zoneNote)}</div></div></div>
+      <div class="tl6">${P.tiles.join('')}</div><div class="strip">${P.strip}</div>${P.swim}`;
+    return slFrame('s', I, P.title, P.sub, body, n, N, 'slgp');
+  }
+
+  /** (4:5) Exchange i: its time and its zone, the scale, its two frames one under the other. */
+  function sExchange(x, I, i, n, N) {
+    const xc = exchangeOf(x, I, i), t = xc.t;
+    const body = `<div class="sxs-top"><div class="xs-t"><div class="big">${ok(t) ? F(t) : '–'}<small> s</small></div>${sEx(t)}</div>${slExScale(t, 560, 24)}</div>
+      <div class="xph1">${exPhotos(x, I, xc, i)}</div>`;
+    return slFrame('s', I, `Αλλαγή ${i} → ${i + 1} · ${xc.l.from}${I.u}`, `<span class="xs-n">${exNames(x, I, i)}</span>`, body, n, N, 'sxsp');
+  }
+
+  /**
+   * (2.33.0) The slides of a relay (the analyst: «να αναλύουν την κούρσα ως ξεχωριστά 100άρια ή 50άρια ή 200άρια, με τις αλλαγές όμως
+   * σε κάθε σκέλος και τις φωτογραφίες»): the team; each leg as its own race, each exchange with its two frames before the leg it starts;
+   * the passings of the team last. The posts: the cover, the team, the legs and the exchanges the same way. Short: the team and the legs.
+   * Null when a leg cannot be made (the slides of the pages, as before).
+   */
+  function relaySlides(x, I, R, opts) {
+    const a = x.race;
+    if (!I.relay || !a.legs || a.legs.length !== 4 || [0, 1, 2, 3].some(i => !legX(x, I, i))) return null;
+    const framed = i => !!(x.relay && x.relay.exchanges[i - 1] && (x.relay.exchanges[i - 1].touchSnap || x.relay.exchanges[i - 1].offSnap));
+    const V = [['overview', (n, N) => vRelayOverview(x, I, R, n, N)]];
+    const P = [(n, N) => sCover(x, I, n, N), (n, N) => sRelayTeam(x, I, n, N)];
+    [0, 1, 2, 3].forEach(i => {
+      if (i > 0 && framed(i) && !opts.short) {
+        V.push(['exchange', (n, N) => vExchange(x, I, i, n, N)]);
+        P.push((n, N) => sExchange(x, I, i, n, N));
+      }
+      V.push(['leg', (n, N) => vLeg(x, I, i, n, N)]);
+      P.push((n, N) => sLeg(x, I, i, n, N));
+    });
+    if (!opts.short) V.push(['splits', (n, N) => vSplits(x, I, R, n, N)]);
+    return { video: V.map((v, k) => v[1](k + 1, V.length)), kinds: V.map(v => v[0]), social: P.map((f, k) => f(k + 1, P.length)) };
   }
 
   // ---- 4:5: the posts (the race's own numbers only)
@@ -3016,6 +3331,11 @@ var SwimV2 = (function () {
     const I = info(x);
     footText = 'Kinovea Swim · Ανάλυση αγώνα' + (I.competition ? ' · ' + I.competition : '');
     const R = recommendations(x);
+    const title = [I.title, I.who, I.competition].filter(s0 => s0).join(' · ');
+    const wrap = (video, social) => `<!doctype html><html lang="el"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${SLIDE_CSS}</style></head><body>${video.join('\n')}\n${social.join('\n')}</body></html>`;
+    // (2.33.0) A relay: each leg as its own race, each exchange with its two frames.
+    const rl = relaySlides(x, I, R, opts);
+    if (rl) return { html: wrap(rl.video, rl.social), video: rl.video.length, social: rl.social.length, kinds: rl.kinds };
     let kinds = plan(x, I, R).map(f => f.kind);
     if (opts.short) kinds = kinds.filter(k0 => SHORT_PAGES.indexOf(k0) >= 0);
     else kinds.push('splits');
@@ -3028,9 +3348,7 @@ var SwimV2 = (function () {
     const S0 = [sCover, sSplits, a.rows.some(r => ok(r.vel)) ? sSpeed : null, sStart, realTurns(a).length ? sTurns : null,
       a.rows.some(r => ok(r.sr)) ? sStrokes : null, a.blocks.some(bk => ok(bk.dak)) && !I.im ? sDak : null].filter(f => f);
     const social = S0.map((f, i) => f(x, I, i + 1, S0.length));
-    const title = [I.title, I.who, I.competition].filter(s0 => s0).join(' · ');
-    return { html: `<!doctype html><html lang="el"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${SLIDE_CSS}</style></head><body>${video.join('\n')}\n${social.join('\n')}</body></html>`,
-      video: video.length, social: social.length, kinds };
+    return { html: wrap(video, social), video: video.length, social: social.length, kinds };
   }
 
   const SLIDE_CSS = `
@@ -3221,6 +3539,57 @@ var SwimV2 = (function () {
   .sst2 th { font-size: 21px; letter-spacing: 0.08em; text-transform: uppercase; color: #8CA0B6; font-weight: 800; text-align: right; padding: 0 14px 12px; border-bottom: 2px solid rgba(255,255,255,0.2); height: 40px; } .sst2 th:first-child { text-align: left; }
   .sst2 td { font-family: 'Inter Display', 'Inter', sans-serif; font-size: 52px; font-weight: 800; text-align: right; padding: 8px 14px; border-bottom: 1px solid rgba(255,255,255,0.08); } .sst2 td.l { font-family: 'Inter', sans-serif; text-align: left; font-size: 30px; color: #8CA0B6; font-weight: 700; }
   .sdk { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 6px; } .sdk .dk-big { font-size: 140px; } .sdk .dk-key { flex-direction: column; gap: 10px; margin: 0 0 20px; }
+  /* (2.33.0) a relay: the legs as their own races, the exchanges with their frames */
+  .sdl { display: block; overflow: visible; } .sdl .dk-n { fill: #8FF3FF; fill-opacity: 0.8; font-family: Bahnschrift, 'Inter', sans-serif; font-weight: 600; }
+  .sdl .sdv { font-family: Bahnschrift, 'Inter Display', 'Inter', sans-serif; }
+  .ldot { display: inline-block; flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%; margin-right: 12px; box-shadow: 0 0 0 5px rgba(255,255,255,0.07); vertical-align: -1px; }
+  .szc { display: inline-block; font-size: 19px; font-weight: 800; letter-spacing: 0.14em; padding: 2px 12px 2px calc(12px + 0.14em); border-radius: 14px; margin-left: 12px; vertical-align: 5px; font-family: 'Inter', sans-serif; }
+  .xz { display: inline-block; font-size: 24px; font-weight: 800; padding: 5px 16px; border-radius: 18px; white-space: nowrap; }
+  .xz.z0 { background: rgba(255,84,92,0.22); color: #FF9CA1; } .xz.z1 { background: rgba(77,148,255,0.22); color: #9CC3FF; } .xz.z2 { background: rgba(61,235,160,0.2); color: #7DF5C2; }
+  .xz.z3 { background: rgba(255,190,92,0.22); color: #FFD49A; } .xz.z4 { background: rgba(255,128,64,0.22); color: #FFAE85; }
+  .xv.z0 { color: #FF9CA1; } .xv.z1 { color: #9CC3FF; } .xv.z2 { color: #7DF5C2; } .xv.z3 { color: #FFD49A; } .xv.z4 { color: #FFAE85; }
+  .rlv .ov-main.rlm { margin: 22px 0 30px; } .rlv .ov-time .big { font-size: 168px; }
+  .rlo .tl { padding: 24px 26px; } .rlo .tl .lab { display: flex; align-items: center; white-space: nowrap; } .rlo .tl .who { font-size: 30px; margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rlo .tl .val { font-size: 80px; margin: 10px 0 4px; } .rlo .tl .sub { font-size: 21px; } .rlo .more { margin-top: 22px; padding-top: 18px; gap: 12px; }
+  .rlo .more span { align-items: center; } .rlo .more b { font-weight: 800; display: inline-flex; align-items: center; white-space: nowrap; } .rlo .more .szc { font-size: 16px; padding: 2px 9px 2px calc(9px + 0.14em); margin-left: 10px; vertical-align: 0; }
+  .lgs .sl-hd, .slgp .sl-hd, .xsl .sl-hd, .sxsp .sl-hd { margin: 14px 0 18px; } .lgs .sl-hd p, .xsl .sl-hd p { font-size: 25px; }
+  .lg { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  .lg-top { display: grid; grid-template-columns: 310px 1fr 340px; gap: 24px; align-items: center; margin-bottom: 4px; }
+  .lg-t .big.long { font-size: 80px; }
+  .lg-t { display: flex; flex-direction: column; justify-content: center; } .lg-t .lab { font-size: 22px; letter-spacing: 0.1em; text-transform: uppercase; color: #8CA0B6; font-weight: 800; display: flex; align-items: center; white-space: nowrap; }
+  .lg-t .big { font-family: 'Inter Display', 'Inter', sans-serif; font-size: 96px; font-weight: 800; letter-spacing: -0.02em; line-height: 1; margin: 10px 0 8px; white-space: nowrap; }
+  .lg-t .sub { font-size: 22px; color: #A9BACB; }
+  .lg .tl4 { gap: 14px; } .lg .tl4 .tl { padding: 14px 16px 12px; } .lg .tl .lab { font-size: 19px; } .lg .tl .val { font-size: 50px; } .lg .tl .sub { font-size: 19px; margin-top: 4px; }
+  .lg .tl .sub .xz { font-size: 18px; padding: 3px 10px; white-space: normal; }
+  .lg .trk { margin: 0 0 2px; } .lg .strip { margin-top: 0; } .strip .st.t { border-bottom-color: #24B3A1; } .strip .st.w { border-bottom-color: #F08A3E; }
+  .lg-r { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .lg-dc { font-size: 21px; color: #A9BACB; margin-top: 2px; text-align: center; }
+  .lg-sw { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; width: 100%; margin-top: 26px; }
+  .lg-sw span { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); border-radius: 16px; padding: 12px 16px; font-family: 'Inter Display', 'Inter', sans-serif; font-size: 40px; font-weight: 800; display: flex; flex-direction: column; white-space: nowrap; }
+  .lg-sw span small { font-family: 'Inter', sans-serif; font-size: 20px; color: #A9BACB; font-weight: 600; }
+  .lg-sw em { font-family: 'Inter', sans-serif; font-style: normal; font-size: 17px; letter-spacing: 0.08em; text-transform: uppercase; color: #8CA0B6; font-weight: 800; }
+  .xs-n { display: inline-flex; align-items: center; color: #FFFFFF; font-weight: 700; } .xs-n .arr { color: #00C8FF; margin: 0 14px; } .xs-n .ldot { margin-right: 10px; width: 18px; height: 18px; }
+  .xs-top { display: grid; grid-template-columns: 400px 1fr; gap: 40px; align-items: center; margin-bottom: 22px; }
+  .xs-t .big { font-family: 'Inter Display', 'Inter', sans-serif; font-size: 124px; font-weight: 800; line-height: 0.95; margin-bottom: 12px; white-space: nowrap; } .xs-t .big small { font-size: 44px; color: #A9BACB; }
+  .xs-x { font-size: 22px; color: #C9D6E3; margin-top: 6px; line-height: 1.4; }
+  .xph2 { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  .xph .im { aspect-ratio: 16 / 9; width: 100%; border-radius: 16px; overflow: hidden; border: 1px solid rgba(255,255,255,0.16); background: #08111D; display: flex; align-items: center; justify-content: center; color: #8CA0B6; font-size: 24px; }
+  .xph .im img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .xph .cap { font-size: 25px; font-weight: 800; margin-top: 12px; display: flex; align-items: center; gap: 12px; white-space: nowrap; } .xph .cap i { flex: 0 0 auto; width: 18px; height: 18px; border-radius: 4px; }
+  .xph .cap em { font-style: normal; font-weight: 600; color: #A9BACB; font-size: 21px; overflow: hidden; text-overflow: ellipsis; }
+  .srt { flex: 1 1 auto; display: grid; grid-auto-rows: 1fr; gap: 18px; }
+  .srt-r { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; gap: 6px 20px; align-content: center; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); border-radius: 22px; padding: 18px 28px; }
+  .srt-h { display: flex; flex-direction: column; gap: 6px; min-width: 0; } .srt-h span { display: flex; align-items: center; font-size: 22px; letter-spacing: 0.08em; text-transform: uppercase; color: #8CA0B6; font-weight: 800; }
+  .srt-h b { font-size: 36px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .srt-v { grid-row: 1 / 3; grid-column: 2; align-self: center; font-family: 'Inter Display', 'Inter', sans-serif; font-size: 84px; font-weight: 800; letter-spacing: -0.02em; }
+  .srt-x { display: flex; gap: 34px; font-size: 30px; font-weight: 800; align-items: center; } .srt-x span { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+  .srt-x em { font-style: normal; font-size: 18px; letter-spacing: 0.08em; text-transform: uppercase; color: #8CA0B6; } .srt-x .szc { margin-left: 4px; vertical-align: 0; }
+  .slg-top { display: grid; grid-template-columns: 1fr auto; gap: 20px; align-items: center; margin-bottom: 14px; } .slg-top .lg-t .big { font-size: 104px; }
+  .slg-d { display: flex; flex-direction: column; align-items: center; } .slgp .tl6 { gap: 14px; flex: 0 0 auto; grid-auto-rows: auto; }
+  .slgp .tl6 .tl { padding: 14px 20px 12px; } .sl.s.slgp .tl6 .tl .val { font-size: 54px; } .slgp .tl .sub .xz { font-size: 18px; padding: 3px 10px; white-space: normal; }
+  .slgp .strip { margin-top: 16px; } .slgp .lg-sw { margin-top: 16px; } .slgp .lg-sw span { font-size: 36px; }
+  .sxs-top { display: grid; grid-template-columns: 1fr 560px; gap: 20px; align-items: center; margin-bottom: 18px; } .sxsp .xs-t .big { font-size: 104px; }
+  .xph1 { display: grid; gap: 14px; justify-items: center; } .xph1 .xph { width: 620px; } .sxsp .xph .cap { margin-top: 8px; } .sxsp .xph .cap { font-size: 23px; } .sxsp .xph .cap em { font-size: 19px; }
   `;
 
   const CSS = `
@@ -3260,6 +3629,19 @@ var SwimV2 = (function () {
     text-shadow: 0 1px 0 #C8F3FF, 0 2px 0 #93DDEF, 0 3px 0 #5FBBD2, 0 4px 0 #3893AA, 0 6px 8px rgba(0,0,0,0.6); }
   .pod-z { margin-top: 3px; padding: 1px 8px 1px calc(8px + 0.3em); border-radius: 9px; font-size: 9px; font-weight: 800; letter-spacing: 0.3em; }
   .pod-z.none { color: #8CA0B6; background: rgba(255,255,255,0.07); letter-spacing: 0.16em; padding-left: calc(8px + 0.16em); }
+  .heros.withpods { display: block; }
+  .pods { position: relative; margin-top: -18px; height: ${PODS_H + 4}px; color: #EAFCFF; }
+  .pods-g { position: absolute; left: -12px; top: 0; overflow: visible; }
+  .pods-g .dk-n { fill: #8FF3FF; fill-opacity: 0.8; font-family: Bahnschrift, 'Inter', sans-serif; font-weight: 600; }
+  .pds-c { position: absolute; top: 0; width: ${PODS_W}px; height: ${PODS_H}px; }
+  .pds-r { position: absolute; left: 0; right: 0; top: 40px; display: flex; flex-direction: column; align-items: center; gap: 0; }
+  .pds-r .pod-t { font-size: 7px; } .pds-v.pod-v { font-size: 21px; } .pds-r .pod-z { margin-top: 2px; font-size: 7.5px; padding: 1px 6px 1px calc(6px + 0.3em); }
+  .pds-r .pod-z.none { padding-left: calc(6px + 0.16em); }
+  .pds-t { position: absolute; left: 0; right: 0; top: 104px; text-align: center; font-size: 8px; font-weight: 800; letter-spacing: 0.12em; color: #A9BACB; white-space: nowrap; }
+  .pds-t .rl-dot { width: 7px; height: 7px; margin: 0 5px 0 0; vertical-align: 0; }
+  .pds-n { position: absolute; left: 10px; right: 10px; top: 118px; text-align: center; font-size: 10.5px; font-weight: 700; color: #EAFCFF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dzc { display: inline-block; font-size: 8.5px; font-weight: 800; letter-spacing: 0.16em; padding: 0 6px 0 calc(6px + 0.16em); border-radius: 8px; }
+  .dzc.none { letter-spacing: 0.02em; padding: 0 6px; color: ${C.dim}; background: #EEF2F6; font-weight: 700; }
   .pod-c { position: absolute; left: 0; right: 0; top: 122px; text-align: center; font-size: 8.5px; font-weight: 700; letter-spacing: 0.14em; color: #A9BACB; white-space: nowrap; }
   .pod-l { position: absolute; left: 0; right: 0; top: 136px; display: flex; justify-content: center; align-items: center; gap: 10px; font-size: 9.5px; color: #C9D6E3; white-space: nowrap; }
   .pod-k { display: flex; align-items: center; gap: 4px; } .pod-k i { width: 3px; height: 10px; border-radius: 1px; }

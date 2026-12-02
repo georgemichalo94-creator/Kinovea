@@ -261,6 +261,9 @@ namespace Kinovea.ScreenManager
             ScheduleSend();
             if (form != null)
                 form.RefreshAll();
+
+            // (2.47.0) The zones of the legs with the gender of their swimmers.
+            RelayGendersChanged();
         }
         #endregion
 

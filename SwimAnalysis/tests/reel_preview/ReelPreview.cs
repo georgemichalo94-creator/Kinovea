@@ -482,6 +482,41 @@ public static class ReelPreview
             errors.AppendLine("backstroke against the final: " + e);
         }
 
+        try
+        {
+            // (2.47.0) A fictional 4 × 100 m medley relay: the band of its exchanges at the bottom (only for a relay: the scale with the
+            // needle, the exchange in the pod, the four swimmers with the time and the ΔΑΚ of each leg), the dial with the zones of each
+            // leg. Its numbers: the exchanges of the race, the times of the legs from the touches, the ΔΑΚ of the 50s of each leg.
+            SwimRace relay = MedleyRelay400();
+            computed[relay] = SwimCalculator.Compute(relay, timing, 0.5);
+            reels[relay] = SwimReel.Build(relay, computed[relay]);
+            List<SwimExchange> exchanges = SwimRelay.Exchanges(relay, computed[relay]);
+            double finishAt = reels[relay].Finish ?? 218.0;
+            frames.Add(new Frame { Name = "relay-020.0-leg1-1280", Race = relay, Time = 20.0, Width = 1280, Height = 720, ExportWidth = 1280 });
+            frames.Add(new Frame { Name = "relay-ign-1.45", Race = relay, Time = 1.45 - 2.0, Intro = 1.45, Width = 960, Height = 540 });
+            foreach (SwimExchange x in exchanges.Where(e => e.Touch.HasValue))
+            {
+                frames.Add(new Frame { Name = string.Format(ci, "relay-ex{0}-running", x.Number), Race = relay, Time = x.Touch.Value + 0.10, Width = 960, Height = 540 });
+                if (x.FeetOff.HasValue)
+                    frames.Add(new Frame { Name = string.Format(ci, "relay-ex{0}-done", x.Number), Race = relay, Time = x.FeetOff.Value + 0.25, Width = 960, Height = 540 });
+            }
+
+            SwimExchange third = exchanges.FirstOrDefault(e => e.Number == 3);
+            if (third != null && third.FeetOff.HasValue)
+                frames.Add(new Frame { Name = "relay-ex3-done-1280", Race = relay, Time = third.FeetOff.Value + 1.0, Width = 1280, Height = 720, ExportWidth = 1280 });
+            frames.Add(new Frame { Name = "relay-finish-1280", Race = relay, Time = finishAt + 0.5, Width = 1280, Height = 720, ExportWidth = 1280 });
+            SwimRace relayPlain = MedleyRelay400();
+            relayPlain.LegDakZones = null;
+            computed[relayPlain] = SwimCalculator.Compute(relayPlain, timing, 0.5);
+            reels[relayPlain] = SwimReel.Build(relayPlain, computed[relayPlain]);
+            frames.Add(new Frame { Name = "relay-150.0-nozones", Race = relayPlain, Time = 150.0, Width = 960, Height = 540 });
+            CheckRelay(folder, relay, computed[relay], reels[relay], timing, errors);
+        }
+        catch (Exception e)
+        {
+            errors.AppendLine("relay: " + e);
+        }
+
         foreach (Frame frame in frames)
         {
             try
@@ -782,6 +817,159 @@ public static class ReelPreview
         race.UnderwaterDist = 14.1;
         race.GetTurn(50, true).UnderwaterDist = 12.4;
         return race;
+    }
+
+    /// <summary>
+    /// (2.47.0) A fictional 4 × 100 m medley relay (50 m pool): each leg of 100 with the shape of the fictional backstroke (its times scaled
+    /// to the leg), the touch at the end of each leg marked, the feet of the next swimmer off the block 0.22, 0.31 and 0.18 s after it,
+    /// the push-off and the breakout of each turn, strokes in every length at the rate of the stroke of the leg; fictional names; the
+    /// fictional zones of the individual event of each leg (backstroke, breaststroke, butterfly, freestyle 100).
+    /// </summary>
+    public static SwimRace MedleyRelay400()
+    {
+        SwimRace race = new SwimRace();
+        race.Athlete = "ΔΟΚΙΜΑΣΤΙΚΗ ΟΜΑΔΑ";
+        race.AthleteGender = "Ανδρών";
+        race.Lane = 4;
+        race.Style = "im";
+        race.Relay = true;
+        race.Distance = 400;
+        race.Pool = 50;
+        race.Competition = "Δοκιμή γραφικών";
+        race.Checkpoints = SwimPresets.DefaultCheckpoints(400, 50, true);
+        race.StartTimestamp = Ts(0);
+        double[] legs = { 54.90, 61.20, 53.50, 48.40 };
+        double[] exchange = { 0, 0.22, 0.31, 0.18 };
+        double[] period = { 0.64, 1.25, 1.10, 0.58 };
+        string[] names = { "ΠΡΩΤΟΣ ΔΟΚΙΜΗΣ", "ΔΕΥΤΕΡΟΣ ΔΟΚΙΜΗΣ", "ΤΡΙΤΟΣ ΔΟΚΙΜΗΣ", "ΤΕΤΑΡΤΟΣ ΔΟΚΙΜΗΣ" };
+        int[] shapeD = { 0, 15, 25, 35, 45, 50, 65, 75, 85, 95, 100 };
+        double[] shapeT = { 0, 6.20, 11.62, 17.10, 22.66, 25.62, 32.80, 38.25, 43.90, 49.62, 52.95 };
+        Func<double, double> shape = d =>
+        {
+            for (int i = 1; i < shapeD.Length; i++)
+            {
+                if (d <= shapeD[i] + 1e-9)
+                    return (shapeT[i - 1] + (shapeT[i] - shapeT[i - 1]) * (d - shapeD[i - 1]) / (shapeD[i] - shapeD[i - 1])) / 52.95;
+            }
+            return 1;
+        };
+        double[] touch = new double[5];
+        for (int i = 0; i < 4; i++)
+            touch[i + 1] = touch[i] + legs[i];
+        foreach (int d in race.Checkpoints)
+        {
+            int i = Math.Min(3, (d - 1) / 100);
+            Add(race, SwimMarkType.Split, touch[i] + shape(d - i * 100) * legs[i], d);
+        }
+
+        Add(race, SwimMarkType.Reaction, 0.20, 0);
+        Add(race, SwimMarkType.FeetOff, 0.62, 0);
+        Add(race, SwimMarkType.Breakout, 5.40, 0);
+        for (int i = 0; i < 4; i++)
+        {
+            double t0 = touch[i], k = legs[i] / 52.95, off = i == 0 ? 0.62 : t0 + exchange[i];
+            if (i > 0)
+            {
+                Add(race, SwimMarkType.FeetOff, off, 0);
+                Add(race, SwimMarkType.Breakout, off + 4.20, 0);
+            }
+
+            double wall = t0 + 25.62 * k;
+            Add(race, SwimMarkType.FeetOff, wall + 0.30, 0);
+            Add(race, SwimMarkType.Breakout, wall + 5.20, 0);
+            double first = i == 0 ? 5.62 : off + 4.40;
+            for (double t = first; t < wall - 0.45; t += period[i])
+                Add(race, SwimMarkType.Stroke, t, 0);
+            for (double t = wall + 5.40; t < touch[i + 1] - 0.45; t += period[i])
+                Add(race, SwimMarkType.Stroke, t, 0);
+
+            SwimRelayLeg l = race.RelayLegFor(i + 1);
+            l.Athlete = names[i];
+        }
+
+        race.LegDakZones = new List<SwimDakZones>
+        {
+            new SwimDakZones { N = 18, Elite = 13.90, High = 14.60, Avg = 15.40 },
+            new SwimDakZones { N = 15, Elite = 11.20, High = 11.80, Avg = 12.60 },
+            new SwimDakZones { N = 12, Elite = 10.40, High = 10.90, Avg = 11.60 },
+            new SwimDakZones { N = 31, Elite = 12.90, High = 13.40, Avg = 14.00 }
+        };
+        return race;
+    }
+
+    /// <summary>
+    /// (2.47.0) The checks of the band of the relay and of its dial: the time of each exchange in the pod after its feet left the block
+    /// (as the exchanges of the race), the time and the ΔΑΚ of each leg after the finish (the touches, the 50s of the leg) with the zone of
+    /// its leg, «– –» before the first touch; the dial before each wall shows the zone of the leg of its 50 (the zones of that leg). The
+    /// band second by second in relaydock.txt.
+    /// </summary>
+    private static void CheckRelay(string folder, SwimRace relay, SwimComputed c, SwimReel reel, SwimTiming timing, StringBuilder errors)
+    {
+        StringBuilder text = new StringBuilder();
+        Func<double, SwimReelScene> probe = t => new SwimReelScene { Race = relay, Computed = c, Reel = reel, Timing = timing, Time = t, Timestamp = Ts(t) };
+        for (double t = -1.0; t <= (reel.Finish ?? 218.0) + 2.0 + 1e-9; t += 1.0)
+            text.AppendLine(string.Format(ci, "{0,6:0.0} s  {1}", t, SwimReelPainter.DockText(probe(t))));
+
+        List<SwimExchange> exchanges = SwimRelay.Exchanges(relay, c);
+        string before = SwimReelPainter.DockText(probe(10.0));
+        bool okBefore = before.StartsWith("1→2 – –", StringComparison.Ordinal);
+        text.AppendLine("before the first touch: " + before + " · " + (okBefore ? "ok" : "WRONG"));
+        if (!okBefore)
+            errors.AppendLine("relay band: before the first touch " + before);
+
+        foreach (SwimExchange x in exchanges)
+        {
+            if (!x.Time.HasValue || !x.FeetOff.HasValue)
+            {
+                errors.AppendLine(string.Format(ci, "relay band: exchange {0} without its time", x.Number));
+                continue;
+            }
+
+            string at = SwimReelPainter.DockText(probe(x.FeetOff.Value + 0.5));
+            string want = string.Format(ci, "{0}→{1} {2}", x.Number, x.Number + 1, SwimRelay.Figure(x.Time.Value));
+            bool same = at.StartsWith(want, StringComparison.Ordinal);
+            text.AppendLine(string.Format(ci, "exchange {0} (+0.5 s after the feet): {1} · {2}", x.Number, at, same ? "ok" : "WRONG, want " + want));
+            if (!same)
+                errors.AppendLine("relay band: " + at + " (want " + want + ")");
+            string running = SwimReelPainter.DockText(probe(x.Touch.Value + 0.05));
+            if (!running.StartsWith(string.Format(ci, "{0}→{1} ≈", x.Number, x.Number + 1), StringComparison.Ordinal))
+                errors.AppendLine("relay band: not running from the touch: " + running);
+        }
+
+        string end = SwimReelPainter.DockText(probe((reel.Finish ?? 218.0) + 0.5));
+        for (int i = 0; i < 4; i++)
+        {
+            int lo = i * 100, hi = lo + 100;
+            SwimRow startRow = lo == 0 ? null : c.Rows.First(r => r.D == lo), endRow = c.Rows.First(r => r.D == hi);
+            double legTime = endRow.T.Value - (startRow != null ? startRow.T.Value : 0);
+            List<double> daks = c.Blocks.Where(k => k.Dak.HasValue && k.From >= lo && k.To <= hi).Select(k => k.Dak.Value).ToList();
+            string dak = daks.Count > 0 ? SwimDakZones.Text(daks.Average()) + " " + SwimDakZones.Names[relay.LegDakZones[i].ZoneOf(daks.Average())] : "–";
+            string want = string.Format(ci, "{0}:{1} {2}", i + 1, SwimReference.FormatTime(legTime), dak);
+            bool has = end.Contains(want);
+            text.AppendLine(string.Format(ci, "leg {0}: {1} · {2}", i + 1, want, has ? "ok" : "MISSING"));
+            if (!has)
+                errors.AppendLine("relay band at the finish: " + end + " (want " + want + ")");
+        }
+
+        // The dial just before each wall: the 50 up to now with the zone of the leg of its 50.
+        foreach (SwimBlock blk in c.Blocks.Where(x => x.Dak.HasValue))
+        {
+            SwimRow wallRow = c.Rows.FirstOrDefault(r => r.D == blk.To);
+            if (wallRow == null || !wallRow.T.HasValue)
+                continue;
+            int leg = Math.Min(3, (blk.To - 1) / 100);
+            string dial = SwimReelPainter.DialText(probe(wallRow.T.Value - 0.03));
+            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(dial, @"≈(\d+\.\d+) (\S+)");
+            string zone = m.Success ? m.Groups[2].Value : "";
+            double live = m.Success ? double.Parse(m.Groups[1].Value, ci) : double.NaN;
+            string want = double.IsNaN(live) ? "?" : SwimDakZones.Names[relay.LegDakZones[leg].ZoneOf(live)];
+            bool same = zone == want;
+            text.AppendLine(string.Format(ci, "dial before {0}: {1} · leg {2} · {3}", blk.To, dial, leg + 1, same ? "ok" : "WRONG, want " + want));
+            if (!same)
+                errors.AppendLine(string.Format(ci, "relay dial: before the wall of {0} «{1}», the zone of leg {2} is {3}", blk.To, dial, leg + 1, want));
+        }
+
+        File.WriteAllText(Path.Combine(folder, "relaydock.txt"), text.ToString(), Encoding.UTF8);
     }
 
     /// <summary>A fictional final of the 100 m backstroke (eight swimmers, the format of the files of the finals).</summary>

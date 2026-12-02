@@ -128,6 +128,33 @@ assert.strictEqual(rowFor('Γυναικών').n, 3);
 assert.deepStrictEqual(JSON.parse(JSON.stringify(ask({ gender: 'Γυναικών' }))), { n: 3 });
 assert.strictEqual(rowFor('Ανδρών').n, 14, 'the men as they were');
 
+// (2.33.0) A relay of four: the zones of each leg, from the individual event of the leg (its stroke, the distance of the leg, the pool,
+// the gender of its swimmer, else of the team): the 4x50 freestyle of the men has the zones of the men's 50 freestyle in every leg.
+const legsOf = over => {
+  const r = call({ action: 'analyses', query: Object.assign({ athleteId: '', athlete: 'Ομάδα Δείγμα', style: 'fs', distance: 200, relay: true, pool: 50,
+    poolUnit: 'm', raceId: 'none', others: true, gender: 'Ανδρών' }, over || {}) });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.strictEqual(r.dakZones, null, 'a relay: no zones of the race');
+  return JSON.parse(JSON.stringify(r.legDakZones === undefined ? 'none' : r.legDakZones));
+};
+const men50 = Object.assign({}, want, { manual: false });
+assert.deepStrictEqual(legsOf(), [men50, men50, men50, men50], 'a men\'s 4x50 freestyle: the zones of the men\'s 50 freestyle');
+assert.deepStrictEqual(legsOf({ legGenders: ['', 'Γυναικών', 'Ανδρών', ''] }), [men50, { n: 3 }, men50, men50], 'the gender of the swimmer of a leg');
+assert.deepStrictEqual(legsOf({ gender: 'Μικτή', legGenders: ['Ανδρών', '', '', 'Γυναικών'] }), [men50, null, null, { n: 3 }],
+  'a mixed relay: a leg without the gender of its swimmer has none');
+assert.deepStrictEqual(legsOf({ style: 'im' }), [{ n: 0 }, { n: 0 }, { n: 0 }, men50], 'a medley relay: backstroke, breaststroke, butterfly, freestyle');
+assert.deepStrictEqual(legsOf({ distance: 400 }), [{ n: 0 }, { n: 0 }, { n: 0 }, { n: 0 }], 'a 4x100: the 100 of each leg');
+assert.strictEqual(ask().n, 14, 'not a relay: as before');
+assert.strictEqual(call({ action: 'analyses', query: { athleteId: '950001', style: 'fs', distance: 50, relay: false, pool: 50, poolUnit: 'm', raceId: 'none',
+  others: true, gender: 'Ανδρών' } }).legDakZones, undefined, 'not a relay: no zones of legs');
+// The zones of the legs as Kinovea sends them back with the race (normalized; only for a relay).
+const sent = G.swimNormalizeRace_({ relay: true, style: 'fs', distance: 200, pool: 50, checkpoints: [],
+  legDakZones: [{ n: 20, elite: '8.7', high: 9.4, avg: 10.2 }, null, { n: 3 }, { elite: 9.5, high: 9, avg: 10 }] });
+assert.deepStrictEqual(JSON.parse(JSON.stringify(sent.legDakZones)), [{ n: 20, elite: 8.7, high: 9.4, avg: 10.2, manual: false, min: 7.5, max: 11.5 }, null, null, null],
+  'the zones of the legs with the race');
+assert.strictEqual(G.swimNormalizeRace_({ relay: false, style: 'fs', distance: 50, pool: 50, checkpoints: [], legDakZones: [men50] }).legDakZones, undefined,
+  'not a relay: no zones of legs');
+
 // A DQ is not counted; once the DQ goes, it is; the DQ again takes it away. A race that changes gender changes row.
 save(race50('m15', 15, 'Ανδρών', { dq: true }));
 assert.strictEqual(rowFor('Ανδρών').n, 14, 'DQ: not counted');
@@ -265,9 +292,10 @@ assert.strictEqual(V2.T(65.005), '1:05.01');
 {
   const { all } = require('./report_v2/rv2_races');
   const events = all();
-  const pdfOf = (key, zones) => {
+  const pdfOf = (key, zones, legZones) => {
     const p = events.find(e => e.ev.key === key);
-    const race = U.swimNormalizeRace_(JSON.parse(JSON.stringify(Object.assign({}, p.race, zones === undefined ? {} : { dakZones: zones }))));
+    const race = U.swimNormalizeRace_(JSON.parse(JSON.stringify(Object.assign({}, p.race, zones === undefined ? {} : { dakZones: zones },
+      legZones === undefined ? {} : { legDakZones: legZones }))));
     const pr = U.swimNormalizeRace_(JSON.parse(JSON.stringify(p.pb)));
     const er = U.swimReferenceRace_(p.ref);
     const cmp = { pb: { race: pr, analysis: U.swimAnalyze_(pr), label: 'PB' }, elite: { race: er, analysis: U.swimAnalyze_(er), label: 'Αναφορά' } };
@@ -302,14 +330,31 @@ assert.strictEqual(V2.T(65.005), '1:05.01');
     assert.ok(/<div class="pod">/.test(pl.p1) && /ΧΩΡΙΣ ΖΩΝΕΣ/.test(pl.p1) && /--zc: #38E1FF/.test(pl.p1), 'no zones: the neutral ring');
     assert.ok(plainText(pl.dakPage).indexOf('Χωρίς ζώνες: οι ζώνες ενός αγωνίσματος βγαίνουν από 10 αναλύσεις μας και πάνω.') >= 0, 'no zones on the page of the ΔΑΚ');
   });
-  // A 50: the whole 50; a relay: the cards as before (no zones for relays)
+  // A 50: the whole 50.
   const b50 = pdfOf('lc-50-br', zones);
   assert.ok(/ΟΛΟ ΤΟ 50/.test(b50.p1), 'a 50: «ΟΛΟ ΤΟ 50»');
+  // (2.33.0) A relay: the four dials of its swimmers in place of the cards, each with the mean ΔΑΚ of its leg on the zones of the
+  // individual event of its leg (the zones of the race are not of a leg: without the zones of the legs, none); the zone of each leg on
+  // the page of the ΔΑΚ.
   const relay = pdfOf('lc-4x100-fs', zones);
-  assert.ok(!/<div class="pod">/.test(relay.p1) && /class="heros"/.test(relay.p1), 'a relay: no box');
-  assert.ok(!/Ζώνη|Χωρίς ζώνες/.test(plainText(relay.dakPage)), 'a relay: no zone line');
+  assert.ok(!/<div class="pod">/.test(relay.p1) && /class="heros withpods"/.test(relay.p1) && (relay.p1.match(/class="pds-c"/g) || []).length === 4, 'a relay: the four dials');
+  assert.strictEqual((relay.p1.match(/ΧΩΡΙΣ ΖΩΝΕΣ/g) || []).length, 4, 'a relay without the zones of its legs: none on the dials');
+  assert.ok(relay.p1.indexOf('ΔΑΚ · ο βασικός δείκτης') < 0, 'no card of the ΔΑΚ besides the dials');
+  assert.ok(plainText(relay.dakPage).indexOf('Χωρίς ζώνες: οι ζώνες ενός σκέλους βγαίνουν από 10 αναλύσεις μας και πάνω στο ατομικό αγώνισμα του σκέλους') >= 0, 'a relay without zones: its line');
+  const legDaks = relay.x.race.legs.map(l => l.dak);
+  const shifts = [[0.2, 0.5, 1], [-0.5, 0.06, 0.6], [-0.8, -0.3, 0.4], [-1.2, -0.8, -0.3]];
+  const legZones = legDaks.map((d, i) => ({ n: 20 + i, elite: U.swimDak2_(d + shifts[i][0]), high: U.swimDak2_(d + shifts[i][1]), avg: U.swimDak2_(d + shifts[i][2]) }));
+  const relayZ = pdfOf('lc-4x100-fs', zones, legZones);
+  const cells = relayZ.p1.split('class="pds-c"').slice(1);
+  assert.deepStrictEqual(cells.map(c0 => (c0.match(/<div class="pod-z"[^>]*>([^<]+)<\/div>/) || [])[1]), ['ELITE', 'ΥΨΗΛΟ', 'ΜΕΤΡΙΟ', 'ΧΑΜΗΛΟ'], 'each leg in the zone of its leg');
+  cells.forEach((c0, i) => assert.ok(c0.indexOf('<div class="pod-v pds-v">' + V2.F(legDaks[i]) + '</div>') > 0 && c0.indexOf('ΣΚΕΛΟΣ ' + (i + 1)) > 0, 'leg ' + (i + 1) + ': its mean ΔΑΚ'));
+  const dz = plainText(relayZ.dakPage);
+  assert.ok(dz.indexOf('Οι ζώνες κάθε σκέλους από τις αναλύσεις μας στο ατομικό αγώνισμά του') >= 0 && dz.indexOf('1 ελεύθερο ' + V2.F(legZones[0].elite)) >= 0, 'the zones of the legs on the page of the ΔΑΚ: ' + dz.slice(0, 300));
+  assert.deepStrictEqual((relayZ.dakPage.match(/<span class="dzc"[^>]*>([^<]+)<\/span>/g) || []).map(t0 => t0.replace(/<[^>]+>/g, '')), ['ELITE', 'ΥΨΗΛΟ', 'ΜΕΤΡΙΟ', 'ΧΑΜΗΛΟ'], 'the tiles of the legs with their zones');
+  const same = pdfOf('lc-4x100-fs', zones, [legZones[1], legZones[1], legZones[1], legZones[1]]);
+  assert.ok(plainText(same.dakPage).indexOf('Οι ζώνες των σκελών από τις αναλύσεις μας στο ατομικό 100μ. ελεύθερο (21): ELITE ως ' + V2.F(legZones[1].elite)) >= 0, 'the same zones in every leg: one line');
   // Nothing broken in the pages
-  [z, elite, b50, relay].forEach(r => assert.ok(!/NaN|undefined|Infinity|\[object/.test(r.html.replace(/<style>[\s\S]*?<\/style>/, '')), 'no NaN in the pages'));
+  [z, elite, b50, relay, relayZ].forEach(r => assert.ok(!/NaN|undefined|Infinity|\[object/.test(r.html.replace(/<style>[\s\S]*?<\/style>/, '')), 'no NaN in the pages'));
 }
 
 console.log('test_dakzones: OK');

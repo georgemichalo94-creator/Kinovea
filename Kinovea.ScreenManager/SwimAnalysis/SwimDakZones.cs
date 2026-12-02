@@ -125,6 +125,14 @@ namespace Kinovea.ScreenManager
             return o;
         }
 
+        /// <summary>(2.47.0) The same zones of the legs of a relay (both null too).</summary>
+        public static bool SameLegs(List<SwimDakZones> a, List<SwimDakZones> b)
+        {
+            if (a == null || b == null)
+                return a == null && b == null;
+            return a.Count == b.Count && a.Zip(b, (x, y) => Same(x, y)).All(same => same);
+        }
+
         /// <summary>The same zones (both null too).</summary>
         public static bool Same(SwimDakZones a, SwimDakZones b)
         {

@@ -972,6 +972,15 @@ namespace Kinovea.ScreenManager
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public SwimDakZones DakZones;
 
+        /// <summary>
+        /// (2.47.0) The zones of the ΔΑΚ of each leg of a relay of four (Apps Script 2.33.0): the ones of the individual event of the leg
+        /// (its stroke, the distance of the leg, the pool, the gender of its swimmer, else of the team), as they came with the analyses:
+        /// the dial of the video draws each leg with its own and they go back with the race, so that the PDF shows the same. Four, a null
+        /// one where the leg has none; null: not known (an older Apps Script, no connection yet).
+        /// </summary>
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public List<SwimDakZones> LegDakZones;
+
         /// <summary>(2.44.0) The mean ΔΑΚ of the analysis of the comparison with a previous race (PB), as the PDF finds it; null: none.</summary>
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public double? PbDak;

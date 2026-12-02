@@ -948,6 +948,10 @@ namespace Kinovea.ScreenManager
             if (race.DakZones != null && !race.IsTraining)
                 r["dakZones"] = race.DakZones.ToJson();
 
+            // (2.47.0) And the zones of each leg of a relay (Apps Script 2.33.0): the PDF draws the dial of each swimmer with the same.
+            if (race.IsRelayOfFour && race.LegDakZones != null && race.LegDakZones.Count == 4)
+                r["legDakZones"] = new JArray(race.LegDakZones.Select(z => z != null ? (JToken)z.ToJson() : JValue.CreateNull()));
+
             // The final of the event kept on this computer (e.g. the 8 of an Olympic final): the report compares the race with them.
             if (finalOfEvent != null && finalOfEvent.Swimmers.Count >= 2 && !race.IsTraining)
                 r["finals"] = Finals(finalOfEvent, SwimFinalsCompare.Metrics(race, computed, finalOfEvent));

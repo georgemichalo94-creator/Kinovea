@@ -125,9 +125,14 @@
  *      τοίχο της αλλαγής, relayExchanges: entry, entryDist), οι δελφινισμοί και η έξοδος, με τους χρόνους τους από την επαφή. Στο PDF
  *      (SwimReportV2) κάθε αλλαγή έχει τη δική της σελίδα, με τα δύο καρέ του βίντεο σε όλο το πλάτος (η μακέτα «μία αλλαγή ανά
  *      σελίδα»)· η σελίδα «Οι αλλαγές της σκυτάλης» κρατά τους κολυμβητές και τις τρεις αλλαγές με τους αριθμούς τους.
+ * 2.33.0 (με το Kinovea 2.47.0): οι ζώνες ΔΑΚ κάθε σκέλους ομαδικού, από το ατομικό αγώνισμα του σκέλους (το στυλ του, η απόσταση του
+ *      σκέλους, ίδια πισίνα, το φύλο του κολυμβητή ή της ομάδας): το Kinovea τις παίρνει με τις αναλύσεις (analyses: legDakZones) και τις
+ *      στέλνει πίσω με τον αγώνα (race.legDakZones), ίδιες στο στροφόμετρο του βίντεο και στο PDF. Στο PDF (SwimReportV2) η σελίδα 1 του
+ *      ομαδικού έχει τα τέσσερα στροφόμετρα των κολυμβητών κάτω από την κεφαλίδα και η σελίδα του ΔΑΚ τη ζώνη κάθε σκέλους· οι διαφάνειες
+ *      του βίντεο και τα posts αναλύουν κάθε σκέλος σαν δικό του αγώνα (από την επαφή του προηγούμενου), με κάθε αλλαγή και τα δύο καρέ της.
  */
 
-var SWIM_VERSION = '2.32.0';
+var SWIM_VERSION = '2.33.0';
 var SWIM_APP_ID = 'kinovea-swim';
 var SWIM_INDEX_SHEET = 'Αγώνες';
 var SWIM_SUMMARY_SHEET = 'Αναλύσεις Αγώνων';
@@ -313,6 +318,10 @@ function swimHandleRequest_(req) {
       if (q.others && SWIM_DAK_ZONES) {
         try { out.dakZones = swimDakZonesFor_(q); } catch (e) { out.dakZones = null; }
         out.pbAuto = swimDakAutoPb_(q, out.analyses);
+        // 2.33.0: ομαδικό τεσσάρων σκελών: οι ζώνες του ατομικού αγωνίσματος κάθε σκέλους (null όπου δεν βγαίνουν).
+        if (q.relay) {
+          try { out.legDakZones = swimDakLegZones_(q); } catch (e) { out.legDakZones = null; }
+        }
       }
       return out;
     },
@@ -1928,6 +1937,8 @@ function swimNormalizeRace_(raw) {
   // (2.30.0) Οι ζώνες ΔΑΚ με τις οποίες το Kinovea σχεδίασε το στροφόμετρο του βίντεο (null: όπως είναι στο φύλλο «Ζώνες ΔΑΚ»)· μόνο
   // όταν τις στέλνει (ο αγώνας χωρίς αυτές μένει όπως ήταν).
   if (r.dakZones !== undefined) race.dakZones = swimDakZonesNorm_(r.dakZones);
+  // (2.33.0) Και οι ζώνες κάθε σκέλους ενός ομαδικού (Kinovea 2.47.0), με τις οποίες σχεδιάστηκε το στροφόμετρο του σκέλους.
+  if (Array.isArray(r.legDakZones) && race.relay) race.legDakZones = [0, 1, 2, 3].map(function (i) { return swimDakZonesNorm_(r.legDakZones[i]); });
 
   // 2.15.0: η αποδέσμευση όπως μαρκαρίστηκε στο βίντεο, όταν στο feetOff είναι ο επίσημος χρόνος αντίδρασης: η πτήση μετριέται
   // από αυτήν (όπως στο Kinovea), αφού η είσοδος είναι κι αυτή χρόνος του βίντεο. Μόνο όταν υπάρχει (ίδιο αντικείμενο αλλιώς).
@@ -8211,15 +8222,20 @@ function swimDakRebuild_(ss) {
  * (2.30.0) Οι ζώνες του αγωνίσματος ενός αγώνα (ή του ερωτήματος του Kinovea, με style, distance, pool, poolUnit, gender, relay):
  * { n, elite, high, avg, min, max, manual } όταν βγαίνουν, { n } με λίγες αναλύσεις, null όταν δεν μετρά ή δεν υπάρχει το φύλλο.
  */
-function swimDakZonesFor_(query, ss) {
+function swimDakZonesFor_(query, ss, cache) {
   var q = query || {};
   var ev = swimDakEvent_(swimNormalizeRace_({ kind: q.kind, style: q.style, distance: q.distance, relay: q.relay, relayLeg: q.relayLeg, pool: q.pool,
     poolUnit: q.poolUnit, gender: q.gender, dq: q.dq, strokesPer50: q.strokesPer50, checkpoints: [] }));
   if (!ev) return null;
-  ss = ss || swimReportsSpreadsheet_();
-  var sh = ss.getSheetByName(SWIM_DAK_SHEET);
-  if (!sh) return null;
-  var rows = swimDakRows_(sh);
+  // (2.33.0) cache: { rows } του φύλλου, διαβασμένες μία φορά για τα τέσσερα σκέλη ενός ομαδικού.
+  var rows = cache && cache.rows;
+  if (!rows) {
+    ss = ss || swimReportsSpreadsheet_();
+    var sh = ss.getSheetByName(SWIM_DAK_SHEET);
+    if (!sh) return null;
+    rows = swimDakRows_(sh);
+    if (cache) cache.rows = rows;
+  }
   for (var i = 0; i < rows.length; i++) {
     if (rows[i].key !== ev.key) continue;
     var z = swimDakRowZones_(rows[i]);
@@ -8227,6 +8243,28 @@ function swimDakZonesFor_(query, ss) {
     return { n: z.n, elite: z.elite, high: z.high, avg: z.avg, min: z.min, max: z.max, manual: !!z.manual };
   }
   return { n: 0 };
+}
+
+/**
+ * (2.33.0) Οι ζώνες ΔΑΚ των τεσσάρων σκελών ενός ομαδικού (το ερώτημα του Kinovea: style, distance του ομαδικού, pool, poolUnit, gender
+ * της ομάδας, legGenders: το φύλο του κολυμβητή κάθε σκέλους όταν είναι γνωστό): για κάθε σκέλος οι ζώνες του ατομικού αγωνίσματος με
+ * το στυλ του σκέλους (στη μικτή: ύπτιο, πρόσθιο, πεταλούδα, ελεύθερο), την απόσταση του σκέλους και το φύλο του κολυμβητή (αλλιώς της
+ * ομάδας). [z1, z2, z3, z4] (κάθε ένα όπως το swimDakZonesFor_: null όταν δεν μετρά), null όταν δεν είναι ομαδικό τεσσάρων σκελών.
+ */
+function swimDakLegZones_(query, ss) {
+  var q = query || {};
+  var D = swimNum_(q.distance);
+  if (!q.relay || !(D >= 4) || D % 4 !== 0 || q.kind === 'training') return null;
+  var L = D / 4;
+  var genders = Array.isArray(q.legGenders) ? q.legGenders : [];
+  ss = ss || swimReportsSpreadsheet_();
+  var out = [], cache = {};
+  for (var n = 1; n <= 4; n++) {
+    var style = swimStyleAt_({ style: q.style, relay: true, distance: D }, n * L);
+    var gender = swimGenderCode_(genders[n - 1]) || swimGenderCode_(q.gender);
+    out.push(swimDakZonesFor_({ kind: 'race', style: style, distance: L, relay: false, pool: q.pool, poolUnit: q.poolUnit, gender: gender }, ss, cache));
+  }
+  return out;
 }
 
 /**

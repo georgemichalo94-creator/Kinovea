@@ -364,5 +364,33 @@ if ($out) {
   }
 }
 
+# ---- 8. (2.47.0) The band of a relay at the bottom of the technical view (only for a relay): the exchange in its pod (running from the
+# touch, then its time; «– –» before the first touch and without F after a while), each swimmer with the time of his leg from the touch
+# before him (≈ the leg in the water). No ΔΑΚ in this race (no strokes): «–».
+try {
+  $tReelPainter = T 'SwimReelPainter'; $tReelScene = T 'SwimReelScene'
+  $reelDock = $tReel.GetMethod('Build').Invoke($null, @($race, $computed))
+  function DockAt($t) {
+    $sc = [Activator]::CreateInstance($tReelScene); $sc.Race = $race; $sc.Computed = $computed; $sc.Reel = $reelDock; $sc.Timing = $timing
+    $sc.Time = [double]$t; $sc.Timestamp = [long](1000 + [Math]::Round([double]$t * 1000))
+    return [string]$tReelPainter.GetMethod('DockText').Invoke($null, @($sc))
+  }
+  $d30 = DockAt 30.0; $d49 = DockAt 49.90; $d50 = DockAt 50.60; $d120 = DockAt 120.0; $d150 = DockAt 150.30; $d152 = DockAt 152.0; $d199 = DockAt 199.0
+  Check ($d30 -eq '1→2 – – | 1:≈30.00 | 2:– | 3:– | 4:–') ('the band before the first touch: ' + $d30)
+  Check ($d49 -eq '1→2 ≈0.11 | 1:49.79 – | 2:≈0.11 | 3:– | 4:–') ('the band at the touch: the time runs, leg 2 from the touch (' + $d49 + ')')
+  Check ($d50 -eq '1→2 0.23 | 1:49.79 – | 2:≈0.81 | 3:– | 4:–') ('after the feet: the time of the exchange (' + $d50 + ')')
+  Check ($d120 -eq '2→3 0.16 | 1:49.79 – | 2:50.05 – | 3:≈20.16 | 4:–') ('in leg 3: the last exchange stays, the legs from the touches (' + $d120 + ')')
+  Check ($d150 -eq '3→4 ≈0.60 | 1:49.79 – | 2:50.05 – | 3:49.86 – | 4:≈0.60') ('without F: it runs from the touch (' + $d150 + ')')
+  Check ($d152 -eq '3→4 – – | 1:49.79 – | 2:50.05 – | 3:49.86 – | 4:≈2.30') ('without F, after a while: no time (' + $d152 + ')')
+  Check ($d199 -eq '3→4 – – | 1:49.79 – | 2:50.05 – | 3:49.86 – | 4:48.70 –') ('after the finish: the four legs (' + $d199 + ')')
+  $newKeys = @('ΑΛΛΑΓΗ ΣΚΥΤΑΛΗΣ · ΣΤΟΧΟΣ 0.10–0.20 S', 'ΚΟΛΥΜΒΗΤΕΣ · ΧΡΟΝΟΣ ΣΚΕΛΟΥΣ · ΔΑΚ', 'ΑΛΛΑΓΗ {0} → {1}', '● ΜΕΤΡΑΕΙ ΑΠΟ ΤΗΝ ΕΠΑΦΗ…', 'ΧΩΡΙΣ ΤΑ ΠΟΔΙΑ ΣΤΟ ΒΙΝΤΕΟ',
+    'ΣΤΑ {0} {1}', 'ΑΚΥΡΗ · ΠΡΙΝ ΤΟ −0.03', ' ΚΑΤΩ · ΡΙΣΚΟ', 'ΣΤΗ ΖΩΝΗ 0.10–0.20', ' ΠΑΝΩ ΑΠΟ ΤΗ ΖΩΝΗ', ' ΠΑΝΩ · ΑΡΓΗ', '● ΣΤΟ ΝΕΡΟ', 'ΔΕΝ ΞΕΚΙΝΗΣΕ')
+  $missing2 = @($newKeys | Where-Object { -not $map.ContainsKey($_) })
+  Check ($missing2.Count -eq 0) ('the English of the band (' + $newKeys.Count + ', missing ' + $missing2.Count + ': ' + ($missing2 -join ' | ') + ')')
+} catch {
+  $x = $_.Exception; while ($null -ne $x.InnerException) { $x = $x.InnerException }
+  Check $false ('the band of the relay: ' + $x.GetType().Name + ': ' + $x.Message)
+}
+
 Write-Output ('rl_ci: ' + $fails + ' failed')
 exit $fails

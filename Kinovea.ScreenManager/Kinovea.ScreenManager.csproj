@@ -1168,6 +1168,7 @@
     <Compile Include="SwimAnalysis\SwimReelPainter.cs" />
     <Compile Include="SwimAnalysis\SwimReelPainter.Dial.cs" />
     <Compile Include="SwimAnalysis\SwimReelPainter.Dock.cs" />
+    <Compile Include="SwimAnalysis\SwimReelPainter.RelayDock.cs" />
     <Compile Include="SwimAnalysis\SwimReferences.cs" />
     <Compile Include="SwimAnalysis\SwimSettings.cs" />
     <Compile Include="SwimAnalysis\SwimSkeletonPainter.cs" />

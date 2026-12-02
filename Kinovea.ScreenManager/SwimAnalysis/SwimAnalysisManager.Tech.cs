@@ -1832,6 +1832,14 @@ namespace Kinovea.ScreenManager
             // comparison chosen).
             query["pb"] = Race.ComparePb ?? "auto";
             query["date"] = Race.Date ?? "";
+            // (2.47.0, Apps Script 2.33.0) A relay of four: the gender of each swimmer, for the zones of the ΔΑΚ of each leg (the team's
+            // where it is not known).
+            if (Race.IsRelayOfFour)
+            {
+                legGendersAsked = RelayLegGenders();
+                query["legGenders"] = new JArray(legGendersAsked.Split('|'));
+            }
+
             string raceId = Race.Id;
             PbMessage = SwimLang.T("Φόρτωση προηγούμενων αναλύσεων…");
             client.GetAnalyses(Settings.WebAppUrl, Settings.Token, query, result =>
@@ -1888,10 +1896,46 @@ namespace Kinovea.ScreenManager
             dakAnalyses = analyses ?? new List<SwimAnalysisItem>();
             bool same = SwimDakZones.Same(Race.DakZones, zones);
             Race.DakZones = zones;
-            if (!UpdatePbDak() && same)
+
+            // (2.47.0, Apps Script 2.33.0) A relay of four: the zones of each leg (an older Apps Script answers without them: what the race
+            // has stays).
+            bool sameLegs = true;
+            JArray legs = raw["legDakZones"] as JArray;
+            if (Race.IsRelayOfFour && legs != null && legs.Count == 4)
+            {
+                List<SwimDakZones> list = legs.Select(SwimDakZones.FromJson).ToList();
+                sameLegs = SwimDakZones.SameLegs(Race.LegDakZones, list);
+                Race.LegDakZones = list;
+            }
+
+            if (!UpdatePbDak() && same && sameLegs)
                 return;
 
             InvalidatePlayer();
+        }
+
+        /// <summary>
+        /// (2.47.0) The genders of the swimmers of a relay as the analyses were asked with them ("Ανδρών|Γυναικών|…"): when a swimmer of
+        /// another gender is chosen for a leg, the zones of the legs are asked again.
+        /// </summary>
+        private string legGendersAsked;
+
+        /// <summary>(2.47.0) The genders of the four swimmers of the relay, "|" between them (empty where not known).</summary>
+        private string RelayLegGenders()
+        {
+            return string.Join("|", Enumerable.Range(1, 4).Select(n =>
+            {
+                SwimRelayLeg l = Race != null ? Race.RelayLeg(n) : null;
+                return l != null ? (l.AthleteGender ?? "").Replace("|", " ").Trim() : "";
+            }).ToArray());
+        }
+
+        /// <summary>(2.47.0) A swimmer of another gender was chosen for a leg: the zones of the legs are asked again.</summary>
+        private void RelayGendersChanged()
+        {
+            if (Race == null || !Race.IsRelayOfFour || legGendersAsked == null || legGendersAsked == RelayLegGenders())
+                return;
+            RefreshPbCandidates();
         }
 
         /// <summary>(2.44.0) The PB «auto» of the race as the PDF finds it, and the analyses of the athlete with their ΔΑΚ (the last answer).</summary>

@@ -245,7 +245,7 @@ namespace Kinovea.ScreenManager
                 {
                     g.SetClip(new RectangleF(0, 0, L.W, L.M + reveal * (L.PodBottom - L.M + 14 * k)), CombineMode.Intersect);
                     DialValue current = DialAt(s, s.Time);
-                    SwimDakZones zones = ZonesOf(s);
+                    SwimDakZones zones = ZonesOf(s, current);
                     Color zone = current != null && zones != null ? zoneColors[zones.ZoneOf(current.Value)] : SwimTheme.Accent;
                     DrawGlass(g, L, ig, zone, current != null);
                     DrawDial(g, s, L, ig, zones, current);
@@ -406,12 +406,36 @@ namespace Kinovea.ScreenManager
             public double Value;
             public bool Live;
             public string Caption;
+
+            /// <summary>(2.47.0) A relay: the leg of its 50 (0–3); -1 for the mean of the race, or another race.</summary>
+            public int Leg = -1;
         }
 
-        /// <summary>The zones of the event of the race (null: none).</summary>
-        private static SwimDakZones ZonesOf(SwimReelScene s)
+        /// <summary>
+        /// The zones of the event of the race (null: none). (2.47.0) A relay of four: the zones of the leg of the 50 shown (the individual
+        /// event of the leg, as the dials of the swimmers in the PDF); none for the mean of the team (its legs are not one event).
+        /// </summary>
+        private static SwimDakZones ZonesOf(SwimReelScene s, DialValue v)
         {
+            if (s.Race.IsRelayOfFour)
+            {
+                List<SwimDakZones> legs = s.Race.LegDakZones;
+                if (v == null || v.Leg < 0 || legs == null || legs.Count != 4 || v.Leg > 3)
+                    return null;
+                SwimDakZones z = legs[v.Leg];
+                return z != null && z.HasZones ? z : null;
+            }
+
             return s.Race.DakZones != null && s.Race.DakZones.HasZones ? s.Race.DakZones : null;
+        }
+
+        /// <summary>(2.47.0) The leg (0–3) of a relay of four that a distance is in (its end: the wall of a leg is in the leg before it).</summary>
+        private static int LegOfDistance(SwimRace race, double d)
+        {
+            int leg = race.LegDistance;
+            if (!race.IsRelayOfFour || leg <= 0)
+                return -1;
+            return Math.Max(0, Math.Min(3, (int)Math.Floor((d - 1e-6) / leg)));
         }
 
         /// <summary>
@@ -440,12 +464,13 @@ namespace Kinovea.ScreenManager
 
             double now = reel.DistanceAt(t), live;
             if (LiveDak(s, now, t, out live))
-                return new DialValue { Value = live, Live = true, Caption = string.Format(ci, SwimLang.T("{0}ο 50 · ΖΩΝΤΑΝΑ"), (int)Math.Floor(now / 50) + 1) };
+                return new DialValue { Value = live, Live = true, Caption = string.Format(ci, SwimLang.T("{0}ο 50 · ΖΩΝΤΑΝΑ"), (int)Math.Floor(now / 50) + 1),
+                    Leg = LegOfDistance(s.Race, Math.Floor(now / 50) * 50 + 25) };
 
             SwimBlock last = blocks.LastOrDefault(b => Passed(s, b.To, t));
             if (last == null)
                 return null;
-            return new DialValue { Value = last.Dak.Value, Caption = string.Format(ci, SwimLang.T("{0}ο 50"), last.To / 50) };
+            return new DialValue { Value = last.Dak.Value, Caption = string.Format(ci, SwimLang.T("{0}ο 50"), last.To / 50), Leg = LegOfDistance(s.Race, last.To) };
         }
 
         /// <summary>
@@ -459,7 +484,7 @@ namespace Kinovea.ScreenManager
             DialValue v = DialAt(s, s.Time);
             if (v == null)
                 return "–";
-            SwimDakZones zones = ZonesOf(s);
+            SwimDakZones zones = ZonesOf(s, v);
             string zone = zones != null ? SwimDakZones.Names[zones.ZoneOf(v.Value)] : "";
             return (v.Live ? "≈" : "") + SwimDakZones.Text(v.Value) + (zone.Length > 0 ? " " + zone : "") + " · " + v.Caption;
         }
@@ -655,8 +680,12 @@ namespace Kinovea.ScreenManager
                 float w = SwimTheme.TrackedWidth(g, text, mark, 0.1f);
                 Caps(g, text, mark, Alpha(color, ring), at.X - w / 2, at.Y - 2 * k - mark.GetHeight(g) / 2, false, 0.1f);
             };
-            addMark(s.Race.PbDak, Color.White, SwimLang.T("ΑΡ"));
-            addMark(ReferenceDak(s.Computed.Reference, s.Race.Pool, s.Race.IsYards ? SwimRace.Yard : 1.0), SwimTheme.Accent, SwimLang.T("ΑΝΑΦ."));
+            // (2.47.0) Not on the dial of a relay: its best and its reference are of the whole race, the dial shows a leg (as the PDF).
+            if (!s.Race.IsRelayOfFour)
+            {
+                addMark(s.Race.PbDak, Color.White, SwimLang.T("ΑΡ"));
+                addMark(ReferenceDak(s.Computed.Reference, s.Race.Pool, s.Race.IsYards ? SwimRace.Yard : 1.0), SwimTheme.Accent, SwimLang.T("ΑΝΑΦ."));
+            }
 
             // The needle: a blade of light from the inside to the ring, an orb on the ring.
             if (ig.NeedleOn)
