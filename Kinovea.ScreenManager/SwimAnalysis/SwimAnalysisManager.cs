@@ -3890,8 +3890,11 @@ namespace Kinovea.ScreenManager
         /// </summary>
         private string CheckOnOpen()
         {
-            // (2.49.0) An analysis in yards of before: the 15 m mark in its calibrations and its 📍 distances (once).
+            // (2.49.0) An analysis in yards of before: the 15 m mark in its calibrations and its 📍 distances (once), its distances ≈ estimated
+            // again (each race when it opens).
             string yards = FixYardsMark();
+            string again = ReestimateYards();
+            yards += (yards.Length > 0 && again.Length > 0 ? "  " : "") + again;
             string gone = CheckPilotBreakouts();
             if (gone.Length > 0)
             {
@@ -3920,9 +3923,28 @@ namespace Kinovea.ScreenManager
 
             VideoFile.LoadedVersion = SwimVideoFile.CurrentVersion;
             List<SwimRace> yards = VideoFile.Races.Where(r => r != null && r.IsYards && r.Pool == 25).ToList();
-            List<SwimCalibration> old = VideoFile.Calibrations.Where(c => c != null && (MarkLine(c.Line1) != c.Line1 || MarkLine(c.Line2) != c.Line2)).ToList();
-            if (yards.Count == 0 || old.Count == 0)
+            if (yards.Count == 0)
                 return "";
+
+            // The underwater distances estimated from the times (≈) of each race: again with the «15» at the mark when it opens.
+            bool estimates = false;
+            foreach (SwimRace r in yards)
+            {
+                if ((r.UnderwaterEstimated && r.UnderwaterDist.HasValue) ||
+                    (r.Turns != null && r.Turns.Values.Any(t => t != null && t.UnderwaterEstimated && t.UnderwaterDist.HasValue)))
+                {
+                    r.YardsEstimates = true;
+                    estimates = true;
+                }
+            }
+
+            List<SwimCalibration> old = VideoFile.Calibrations.Where(c => c != null && (MarkLine(c.Line1) != c.Line1 || MarkLine(c.Line2) != c.Line2)).ToList();
+            if (old.Count == 0)
+            {
+                if (estimates)
+                    MarkDirty();
+                return "";
+            }
 
             int moved = 0;
             foreach (SwimRace r in yards)
@@ -3938,6 +3960,30 @@ namespace Kinovea.ScreenManager
             MarkDirty();
             Recompute();
             return string.Format(CultureInfo.InvariantCulture, SwimLang.T("Γιάρδες: η γραμμή «15» της βαθμονόμησης είναι το σημάδι των 15 μ. (16.4 yd) και διορθώθηκαν {0} αποστάσεις του 📍."), moved);
+        }
+
+        /// <summary>
+        /// (2.49.0) The underwater distances estimated from the times (≈) of the race open, in yards of a file of before (YardsEstimates):
+        /// estimated again from the times with the «15» at the 15 m mark (ReestimatePilotUnderwater: a value of the analyst never changes,
+        /// one the times no longer give stays). The text for the status ("" if none changed).
+        /// </summary>
+        private string ReestimateYards()
+        {
+            if (Race == null || !Race.YardsEstimates || !Race.IsYards || Race.Pool <= 0 || Timing == null || !Timing.IsValid)
+                return "";
+
+            Race.YardsEstimates = false;
+            int changed = 0;
+            for (int wall = 0; wall < Race.Distance; wall += Race.Pool)
+            {
+                if (ReestimatePilotUnderwater(wall).Length > 0)
+                    changed++;
+            }
+
+            MarkDirty();
+            Recompute();
+            return changed == 0 ? "" : string.Format(CultureInfo.InvariantCulture,
+                SwimLang.T("Γιάρδες: {0} αποστάσεις κάτω από το νερό ≈ (εκτίμηση από τους χρόνους) ξαναβγήκαν με το σημάδι των 15 μ. (16.4 yd)."), changed);
         }
 
         /// <summary>(2.49.0) The place of a line of a calibration of a pool in yards: «15» the 15 m mark (16.4), «10» that of the far wall (8.6).</summary>

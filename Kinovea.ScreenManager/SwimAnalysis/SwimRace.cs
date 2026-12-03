@@ -900,6 +900,13 @@ namespace Kinovea.ScreenManager
         public bool UnderwaterEstimated;
 
         /// <summary>
+        /// (2.49.0) A race in yards of a file of before 2.49.0 with underwater distances estimated from the times (≈), estimated with the
+        /// «15» at 15 yd: estimated again with it at the 15 m mark when the race opens (SwimAnalysisManager.ReestimateYards), then false.
+        /// </summary>
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public bool YardsEstimates;
+
+        /// <summary>
         /// (2.15.0) The swimmer straight, from the toes to the top of the head (pool units): measured on the video (📍, a click on the
         /// toes and one on the head in a frame of the glide; both under the water at the same depth, so the shift of the water cancels)
         /// or typed. At the push-off from a wall the toes are still on it and the body is straight: the head is this far from the wall,

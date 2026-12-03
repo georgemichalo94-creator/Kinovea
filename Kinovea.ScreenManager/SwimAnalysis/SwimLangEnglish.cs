@@ -3363,6 +3363,7 @@ namespace Kinovea.ScreenManager
             // (2.49.0) Pools in yards: the 15 m mark.
             { "Γιάρδες: η γραμμή «15» της βαθμονόμησης είναι το σημάδι των 15 μ. (16.4 yd) και διορθώθηκαν {0} αποστάσεις του 📍.", "Yards: the line «15» of the calibration is the 15 m mark (16.4 yd); {0} 📍 distances were corrected." },
             { " (Το σημάδι των 15 μ. στα σχοινιά.)", " (The 15 m mark on the ropes.)" },
+            { "Γιάρδες: {0} αποστάσεις κάτω από το νερό ≈ (εκτίμηση από τους χρόνους) ξαναβγήκαν με το σημάδι των 15 μ. (16.4 yd).", "Yards: {0} underwater distances ≈ (estimated from the times) estimated again with the 15 m mark (16.4 yd)." },
         };
     }
 }

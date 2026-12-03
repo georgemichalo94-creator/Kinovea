@@ -159,7 +159,8 @@ Check ($r.Turn.SlowAfterBreakout -and [Math]::Abs($r.Turn.OutForSpeeds - 12.6) -
 $body = Sheet $race $r
 Check ($body.race.manual.turns.'50'.bo15Slow -eq $true) 'and the Sheet is told (⚠ in the PDF)'
 $ruleOf = (T 'SwimSpeedRules').GetMethod('Breakout')
-function Rule1($out, $time, $nx, $from, $turnOf) { return $ruleOf.Invoke($null, [object[]]@([double]$out, [double]$time, [double]$nx, [double]1.0, [double]$from, [bool]$turnOf)) }
+# (2.49.0) The place of the «15» last (16.4 in a pool in yards; 15 here, in metres).
+function Rule1($out, $time, $nx, $from, $turnOf) { return $ruleOf.Invoke($null, [object[]]@([double]$out, [double]$time, [double]$nx, [double]1.0, [double]$from, [bool]$turnOf, [double]15.0)) }
 $f1 = Rule1 10.62 2.9 $next 1.885 $true
 $f2 = Rule1 6.0 8.0 1.7 1.885 $true
 $f3 = Rule1 10.0 2.9 $next 1.885 $true
