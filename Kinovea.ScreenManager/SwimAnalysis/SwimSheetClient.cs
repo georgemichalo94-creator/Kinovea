@@ -697,6 +697,10 @@ namespace Kinovea.ScreenManager
             r["distanceLabel"] = race.DistanceLabel;
             r["pool"] = race.Pool;
             r["poolUnit"] = race.IsYards ? SwimRace.UnitYards : SwimRace.UnitMeters;
+            // (2.49.0) In a pool in yards the «15» of every length is the 15 m mark (16.4 yd): the Apps Script 2.36.0 measures the
+            // distances, the speeds and the stroke rate of the length as Kinovea does (an older one leaves it).
+            if (race.IsYards)
+                r["mark15"] = Math.Round(SwimRace.MarkOf15, 6);
             r["competition"] = race.Competition ?? "";
             r["location"] = race.Location ?? "";
             r["round"] = race.Round ?? "";

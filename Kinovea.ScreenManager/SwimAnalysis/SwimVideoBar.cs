@@ -794,7 +794,7 @@ namespace Kinovea.ScreenManager
                     string key = phase.Kind == SwimPhaseKind.Start ? "t15" : "out15";
                     double? v15 = phase.Value(key);
                     if (v15.HasValue)
-                        chips.Add(new SwimChip(phase.Kind == SwimPhaseKind.Start ? "15" + race.Unit : "→ +15" + race.Unit, v15.Value.ToString("0.00", CultureInfo.InvariantCulture), SwimTheme.Green));
+                        chips.Add(new SwimChip(race.Mark15Text(phase.Kind == SwimPhaseKind.Start ? "15" + race.Unit : "→ +15" + race.Unit), v15.Value.ToString("0.00", CultureInfo.InvariantCulture), SwimTheme.Green));
                 }
 
                 chips.Add(new SwimChip(SwimLang.T("ΣΤΙΓΜΙΟΤΥΠΑ"), race.Snapshots.Count.ToString(CultureInfo.InvariantCulture), SwimTheme.Text));
@@ -809,7 +809,7 @@ namespace Kinovea.ScreenManager
                 {
                     SwimRow last = c.Rows.Where(r => r.Delta.HasValue && r.PassedAt(now.Value)).OrderBy(r => r.OnVideo).LastOrDefault();
                     if (last != null)
-                        chips.Add(new SwimChip(SwimLang.T("Δ ") + last.D + race.Unit, SwimReference.FormatDelta(last.Delta.Value), last.Delta.Value > 0.0049 ? SwimTheme.Red : SwimTheme.Green));
+                        chips.Add(new SwimChip(SwimLang.T("Δ ") + race.DLabel(last.D) + race.Unit, SwimReference.FormatDelta(last.Delta.Value), last.Delta.Value > 0.0049 ? SwimTheme.Red : SwimTheme.Green));
                 }
 
                 if (now.HasValue)
@@ -924,7 +924,7 @@ namespace Kinovea.ScreenManager
                 }
 
                 Color distanceColor = i == next ? SwimTheme.Amber : (row.Marked ? SwimTheme.Text : SwimTheme.Faint);
-                Write(g, row.D.ToString(CultureInfo.InvariantCulture) + race.Unit, cellFont, new RectangleF(colD, r.Top, rw * 0.3f, r.Height), distanceColor,
+                Write(g, race.DLabel(row.D) + race.Unit, cellFont, new RectangleF(colD, r.Top, rw * 0.3f, r.Height), distanceColor,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
                 CellRight(g, row.T.HasValue ? SwimReference.FormatTime(row.T.Value) : "–", timeFont, colT, r,
                     warn ? SwimTheme.Red : (row.Marked ? Color.White : row.T.HasValue ? SwimTheme.Dim : SwimTheme.Faint));
@@ -1751,7 +1751,8 @@ namespace Kinovea.ScreenManager
             bool move = false;
             long? now = race == manager.Race ? manager.CurrentVideoTimestamp : null;
             int next = now.HasValue ? manager.SplitTargetAt(now.Value, out move) : race.NextCheckpoint();
-            string distance = next.ToString(CultureInfo.InvariantCulture) + race.Unit;
+            // (2.49.0) In a pool in yards the «15» of a length at the 15 m mark: «16.4yd».
+            string distance = race.DLabel(next) + race.Unit;
             Btn b = new Btn { Id = "split", Command = PlayerScreenCommands.SwimSplit, Primary = next >= 0, Dim = next < 0 };
             if (next < 0)
             {

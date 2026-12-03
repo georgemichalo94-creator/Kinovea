@@ -261,7 +261,8 @@ namespace Kinovea.ScreenManager
             {
                 Line(b, "feet off the block", Sec(c.BlockTime));
                 Line(b, "flight", Sec(c.FlightTime));
-                Line(b, "15 " + unit, Sec(c.Start15));
+                // (2.49.0) In a pool in yards the «15» is the 15 m mark (16.4 yd).
+                Line(b, race.IsYards ? race.DLabel(15) + " " + unit + " (the 15 m mark)" : "15 " + unit, Sec(c.Start15));
                 Line(b, "underwater after the start", Sec(c.StartUnderwaterTime));
                 Line(b, "kicks after the start", c.StartKicks.HasValue ? c.StartKicks.Value.ToString(CultureInfo.InvariantCulture) : "");
                 Line(b, "average velocity", Num(c.AvgVel, "0.00", " m/s"));
@@ -280,7 +281,7 @@ namespace Kinovea.ScreenManager
                 b.AppendLine("## Checkpoints (distance | time | split | velocity m/s | strokes | stroke rate /min | distance per stroke m | reference | difference)");
                 foreach (SwimRow r in c.Rows)
                 {
-                    b.AppendLine("- " + r.D.ToString(CultureInfo.InvariantCulture) + " " + unit + " | " + Sec(r.T) + " | " + Sec(r.SegTime) + " | " +
+                    b.AppendLine("- " + race.DLabel(r.D) + " " + unit + " | " + Sec(r.T) + " | " + Sec(r.SegTime) + " | " +
                         Num(r.Vel, "0.00", "") + " | " + Num(r.Strokes, "0.#", "") + " | " + Num(r.Sr, "0.0", "") + " | " + Num(r.Dps, "0.00", "") + " | " +
                         Sec(r.RefT) + " | " + (r.Delta.HasValue ? (r.Delta.Value >= 0 ? "+" : "") + r.Delta.Value.ToString("0.00", CultureInfo.InvariantCulture) : ""));
                 }
@@ -292,7 +293,7 @@ namespace Kinovea.ScreenManager
                 b.AppendLine("## Turns");
                 foreach (SwimTurnComputed t in c.Turns)
                 {
-                    b.AppendLine("- wall " + t.Wall.ToString(CultureInfo.InvariantCulture) + " " + unit + ": in 5 " + Sec(t.In5) + " · out 15 " + Sec(t.Out15) +
+                    b.AppendLine("- wall " + t.Wall.ToString(CultureInfo.InvariantCulture) + " " + unit + ": in 5 " + Sec(t.In5) + " · out " + race.DLabel(15) + " " + Sec(t.Out15) +
                         " · in-out " + Sec(t.InOut) + (t.Exchange ? " (relay exchange)" : ""));
                 }
             }

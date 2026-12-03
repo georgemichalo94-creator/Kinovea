@@ -172,6 +172,13 @@ namespace Kinovea.ScreenManager
         /// <summary>Meters per pool unit.</summary>
         public double K = 1.0;
         public string UnitShort = "m";
+
+        /// <summary>(2.49.0) The place of the «15» of every length (pool units): 16.4 in a pool in yards (the 15 m mark), else 15.</summary>
+        public double Mark15 = 15.0;
+
+        /// <summary>(2.49.0) The place of a checkpoint in the pool (SwimRace.Pos) and its label («16.4»).</summary>
+        public Func<double, double> Pos = d => d;
+        public Func<double, string> Label = d => d.ToString(CultureInfo.InvariantCulture);
         public int Distance;
         public int Pool = 50;
 
@@ -251,6 +258,9 @@ namespace Kinovea.ScreenManager
             SwimReel reel = new SwimReel();
             reel.K = computed.K;
             reel.UnitShort = race.IsYards ? "yd" : "m";
+            reel.Mark15 = race.Mark15;
+            reel.Pos = race.Pos;
+            reel.Label = race.DLabel;
             reel.Distance = race.Distance;
             reel.Pool = Math.Max(1, race.Pool);
             reel.LegDistance = race.IsRelayOfFour ? race.LegDistance : 0;
@@ -267,12 +277,14 @@ namespace Kinovea.ScreenManager
                 double raceTime = row.T.Value;
                 double video = double.IsNaN(row.OnVideo) ? raceTime : row.OnVideo;
                 int last = reel.knotT.Count - 1;
-                if (video <= reel.knotV[last] + 1e-6 || raceTime <= reel.knotT[last] + 1e-6 || row.D <= reel.knotD[last])
+                // (2.49.0) Each checkpoint at its place in the pool (in yards the «15» at the 15 m mark, 16.4 yd).
+                double at = race.Pos(row.D);
+                if (video <= reel.knotV[last] + 1e-6 || raceTime <= reel.knotT[last] + 1e-6 || at <= reel.knotD[last])
                     continue;
 
                 reel.knotT.Add(raceTime);
                 reel.knotV.Add(video);
-                reel.knotD.Add(row.D);
+                reel.knotD.Add(at);
                 reel.knotBreak.Add(row.D < race.Distance && row.D % reel.Pool == 0);
             }
 
@@ -286,7 +298,7 @@ namespace Kinovea.ScreenManager
             }
 
             double lastD = reel.knotD[reel.knotD.Count - 1];
-            reel.nextCheckpoint = computed.Rows.Where(r => r.D > lastD).Select(r => (double)r.D).DefaultIfEmpty(race.Distance).Min();
+            reel.nextCheckpoint = computed.Rows.Where(r => race.Pos(r.D) > lastD).Select(r => race.Pos(r.D)).DefaultIfEmpty(race.Distance).Min();
 
             // One time for each wall, also for a wall not marked between two checkpoints that are (the laps stay in order).
             int laps = Math.Max(1, (int)Math.Ceiling(reel.Distance / (double)reel.Pool - 1e-9));
@@ -594,10 +606,11 @@ namespace Kinovea.ScreenManager
                 if (next == null || after == null || next.D % Pool == 0)
                     continue;
 
-                double v = (after.D - next.D) / (after.OnVideo - next.OnVideo);
+                // (2.49.0) From the places of the checkpoints (in yards the «15» at 16.4).
+                double v = (Pos(after.D) - Pos(next.D)) / (after.OnVideo - next.OnVideo);
                 bool dive = lap == 0 || (race.Relay && Distance >= 4 && wall % (Distance / 4) == 0);
                 v *= BreakoutSpeedShare(dive, SwimPresets.StyleAt(race, next.D));
-                double d = next.D - v * (next.OnVideo - b) - wall;
+                double d = Pos(next.D) - v * (next.OnVideo - b) - wall;
 
                 // (2.9.5b) Past the most a breakout can be for the style by more than the error of the estimate: none (the breakout
                 // marked is not where the swimmer came up); up to it, that most.
@@ -706,9 +719,10 @@ namespace Kinovea.ScreenManager
                 }
                 else
                 {
-                    title = row.D.ToString(CultureInfo.InvariantCulture) + " " + UnitShort.ToUpperInvariant();
+                    // (2.49.0) In yards the «15» of a length at the 15 m mark: «16.4 YD», «41.4 YD», «16.4 yd μετά τον τοίχο».
+                    title = Label(row.D) + " " + UnitShort.ToUpperInvariant();
                     int fromWall = row.D % Pool;
-                    detail = row.D == 15 ? SwimLang.T("από την εκκίνηση") : (fromWall == 15 ? "15 " + UnitShort + SwimLang.T(" μετά τον τοίχο") : SwimLang.T("ενδιάμεσος"));
+                    detail = row.D == 15 ? SwimLang.T("από την εκκίνηση") : (fromWall == 15 ? Label(15) + " " + UnitShort + SwimLang.T(" μετά τον τοίχο") : SwimLang.T("ενδιάμεσος"));
                     tone = row.D % 25 == 0 ? SwimReelTone.Amber : SwimReelTone.Accent;
                 }
 
@@ -774,7 +788,7 @@ namespace Kinovea.ScreenManager
                         cyclesOfRate += row.Sr.Value * row.SegTime.Value / 60.0;
                         cyclesOfStrokes += row.Strokes.Value / SwimPresets.PressesPerCycle(row.Style);
                         cleanTime += row.SegTime.Value;
-                        cleanMetres += (row.D - row.PrevD) * K;
+                        cleanMetres += (Pos(row.D) - Pos(row.PrevD)) * K;
                     }
 
                     double cycles = SwimCalculator.LengthFromRate ? cyclesOfRate : cyclesOfStrokes;
@@ -852,10 +866,10 @@ namespace Kinovea.ScreenManager
                 {
                     double t0 = Map(Entry.Value, cpV, cpT);
                     double underTime = bo - t0, afterTime = at15 - bo;
-                    if (underTime > 0 && afterTime > 0 && out0 > entryDistance && out0 < 15)
+                    if (underTime > 0 && afterTime > 0 && out0 > entryDistance && out0 < Mark15)
                     {
                         startMean = (out0 - entryDistance) * K / underTime;
-                        startPeak = SwimSpeedRules.Peak(startMean, (15 - out0) * K / afterTime, underTime, afterTime);
+                        startPeak = SwimSpeedRules.Peak(startMean, (Mark15 - out0) * K / afterTime, underTime, afterTime);
                     }
                 }
             }
@@ -892,11 +906,11 @@ namespace Kinovea.ScreenManager
                 // the start even from there (on its mean or at the highest speed of the curve after the push); then a little farther.
                 double away = headOut;
                 if (!change && !race.Relay && !double.IsNaN(startMean) && !double.IsNaN(out1) && !double.IsNaN(at15) &&
-                    out1 - headOut >= SwimTechCalculator.UnderwaterMinSpan && out1 < 15)
+                    out1 - headOut >= SwimTechCalculator.UnderwaterMinSpan && out1 < Mark15)
                 {
                     double underTime = bo - Map(push, cpV, cpT), afterTime = at15 - bo;
                     if (underTime >= SwimTechCalculator.SpeedMinTime && afterTime > 0)
-                        away = SwimSpeedRules.PushAway(out1, underTime, (15 - out1) * K / afterTime, afterTime, K, startMean, startPeak,
+                        away = SwimSpeedRules.PushAway(out1, underTime, (Mark15 - out1) * K / afterTime, afterTime, K, startMean, startPeak,
                             out1 - SwimTechCalculator.UnderwaterMinSpan, headOut);
                 }
 
@@ -930,7 +944,7 @@ namespace Kinovea.ScreenManager
             if (!next.HasValue || double.IsNaN(breakout) || double.IsNaN(at15))
                 return new SwimBreakoutFix { Out = length };
 
-            return SwimSpeedRules.Breakout(length, at15 - breakout, next.Value, K, from, turn);
+            return SwimSpeedRules.Breakout(length, at15 - breakout, next.Value, K, from, turn, Mark15);
         }
 
         /// <summary>(2.38.6) The time of the race at a checkpoint (0 at the start), NaN without one.</summary>
@@ -1108,7 +1122,7 @@ namespace Kinovea.ScreenManager
             if (distance == 0)
                 return 0;
 
-            int i = knotD.IndexOf(distance);
+            int i = knotD.IndexOf(Pos(distance));
             return i >= 0 ? (double?)knotV[i] : null;
         }
 
@@ -1118,7 +1132,8 @@ namespace Kinovea.ScreenManager
             if (distance == 0)
                 return 0;
 
-            int i = knotD.IndexOf(distance);
+            // (2.49.0) The knot of the checkpoint at its place (in yards the «15» at 16.4).
+            int i = knotD.IndexOf(Pos(distance));
             return i >= 0 ? (double?)knotT[i] : null;
         }
         #endregion

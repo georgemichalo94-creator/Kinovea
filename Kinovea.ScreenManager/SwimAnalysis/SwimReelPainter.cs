@@ -741,7 +741,7 @@ namespace Kinovea.ScreenManager
                         {
                             for (int w = b.From; w < b.To; w += reel.Pool)
                             {
-                                double a = w + 15, e = Math.Min(w + reel.Pool, b.To);
+                                double a = w + reel.Mark15, e = Math.Min(w + reel.Pool, b.To);
                                 double right = finished ? e : Math.Min(e, now);
                                 if (e <= a || right <= a || e < x0 || a > x1)
                                     continue;
@@ -759,7 +759,8 @@ namespace Kinovea.ScreenManager
 
                 // The checkpoints: a dashed line over the speed (amber once passed; none where they are too close), each wall a white line
                 // over the speed and the ΔΑΚ with «ΣΤΡΟΦΗ» on its left where it fits.
-                List<SwimRow> shownRows = rows.Where(row => row.D < total && inView(row.D)).ToList();
+                // (2.49.0) Each checkpoint at its place in the pool (in yards the «15» at the 15 m mark, 16.4 yd).
+                List<SwimRow> shownRows = rows.Where(row => row.D < total && inView(reel.Pos(row.D))).ToList();
                 bool dense = shownRows.Count > 0 && plot.Width / shownRows.Count < 7 * k;
                 // (2.47.0) The walls of the exchanges of a relay: «ΑΛΛΑΓΗ», not «ΣΤΡΟΦΗ».
                 string turnText = SwimLang.Upper(SwimLang.T("ΣΤΡΟΦΗ")), exchangeText = SwimLang.Upper(SwimLang.T("ΑΛΛΑΓΗ"));
@@ -774,7 +775,7 @@ namespace Kinovea.ScreenManager
                     {
                         bool wall = row.D % reel.Pool == 0;
                         bool done = row.PassedAt(t);
-                        float x = X(row.D);
+                        float x = X(reel.Pos(row.D));
                         if (!wall)
                         {
                             if (!dense)
@@ -801,7 +802,7 @@ namespace Kinovea.ScreenManager
                 {
                     foreach (SwimRow row in steps)
                     {
-                        float xa = X(row.PrevD) + 1.5f * k, xb = X(row.D) - 1.5f * k;
+                        float xa = X(reel.Pos(row.PrevD)) + 1.5f * k, xb = X(reel.Pos(row.D)) - 1.5f * k;
                         if (xb > xa)
                             g.DrawLine(step, xa, Y(row.Vel.Value), xb, Y(row.Vel.Value));
                     }
@@ -835,7 +836,7 @@ namespace Kinovea.ScreenManager
                             g.DrawLine(dash, plot.Left, YD(mean.Value), plot.Right, YD(mean.Value));
                     }
 
-                    PointF[] through = done.Select(b => new PointF(X(DakMiddle(b)), YD(b.Dak.Value))).ToArray();
+                    PointF[] through = done.Select(b => new PointF(X(DakMiddle(b, reel.Mark15)), YD(b.Dak.Value))).ToArray();
                     if (through.Length >= 2)
                     {
                         using (Pen pen = new Pen(Color.FromArgb(225, SwimTheme.Amber), Math.Max(1.2f, 2f * k)) { LineJoin = LineJoin.Round })
@@ -847,7 +848,7 @@ namespace Kinovea.ScreenManager
                     foreach (SwimBlock b in done)
                     {
                         Color c = !mean.HasValue ? SwimTheme.Amber : b.Dak.Value <= mean.Value + 1e-9 ? dakBetter : dakWorse;
-                        float x = X(DakMiddle(b)), y = YD(b.Dak.Value);
+                        float x = X(DakMiddle(b, reel.Mark15)), y = YD(b.Dak.Value);
                         using (SolidBrush dot = new SolidBrush(c))
                             g.FillEllipse(dot, x - 4.2f * k, y - 4.2f * k, 8.4f * k, 8.4f * k);
                         using (Pen rim = new Pen(SwimTheme.Back, Math.Max(1f, 1.4f * k)))
@@ -900,7 +901,7 @@ namespace Kinovea.ScreenManager
             float stepH = stepFont.GetHeight(g);
             foreach (SwimRow row in steps)
             {
-                float xa = Math.Max(plot.Left, X(row.PrevD)), xb = Math.Min(plot.Right, X(row.D));
+                float xa = Math.Max(plot.Left, X(reel.Pos(row.PrevD))), xb = Math.Min(plot.Right, X(reel.Pos(row.D)));
                 string figure = row.Vel.Value.ToString("0.00", CultureInfo.InvariantCulture);
                 float fw = Width(g, figure, stepFont);
                 if (xb - xa < fw + 4 * k)
@@ -942,9 +943,9 @@ namespace Kinovea.ScreenManager
             };
             if (x0 <= 1e-6)
                 under("0", axis, SwimTheme.Faint, plot.Left);
-            List<SwimRow> ticks = rows.Where(row => inView(row.D)).ToList();
+            List<SwimRow> ticks = rows.Where(row => inView(reel.Pos(row.D))).ToList();
             foreach (SwimRow row in ticks.Where(row => row.D >= total || row.D % reel.Pool == 0).Concat(ticks.Where(row => row.D < total && row.D % reel.Pool != 0)))
-                under(row.D.ToString(CultureInfo.InvariantCulture), tick, row.PassedAt(t) ? SwimTheme.Amber : SwimTheme.Faint, X(row.D));
+                under(reel.Label(row.D), tick, row.PassedAt(t) ? SwimTheme.Amber : SwimTheme.Faint, X(reel.Pos(row.D)));
 
             // (2.40.0) The long events: the whole race under the chart, the part shown and where the swimmer is.
             if (longEvent)
@@ -1029,9 +1030,10 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>(2.40.0) The middle of the window of the ΔΑΚ of a 50 (from +15 after its first wall to its end).</summary>
-        private static double DakMiddle(SwimBlock b)
+        private static double DakMiddle(SwimBlock b, double mark15)
         {
-            return 0.5 * (b.From + 15 + b.To);
+            // (2.49.0) mark15: the place of the «15» (16.4 in a pool in yards).
+            return 0.5 * (b.From + mark15 + b.To);
         }
 
         /// <summary>(2.40.0) The checkpoint at d passed at the time t of the video.</summary>

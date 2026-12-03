@@ -2085,7 +2085,7 @@ namespace Kinovea.ScreenManager
                 SwimRow row = computed.Rows[i];
                 DataGridViewRow gr = grid.Rows[i];
                 gr.Tag = row.D;
-                gr.Cells["d"].Value = row.D + race.Unit + (row.Style != race.Style && race.Style == "im" ? " " + row.Style : "");
+                gr.Cells["d"].Value = race.DLabel(row.D) + race.Unit + (row.Style != race.Style && race.Style == "im" ? " " + row.Style : "");
                 gr.Cells["t"].Value = Format(row.T);
                 gr.Cells["t"].ToolTipText = row.Official
                     ? SwimLang.T("Ο επίσημος χρόνος των αποτελεσμάτων") + (row.MarkT.HasValue ? (row.MarkApart ? SwimLang.T(" · ⚠ το σημάδι στο βίντεο είναι στα ") : SwimLang.T(" (το σημάδι στο ")) +
@@ -2161,10 +2161,11 @@ namespace Kinovea.ScreenManager
             tileVel.Set(SwimLang.T("Μέση ταχύτητα"), Format(computed.AvgVel), race.IsYards && computed.AvgVel.HasValue ? (computed.AvgVel.Value / SwimRace.Yard).ToString("0.00", CultureInfo.InvariantCulture) + " yd/s" : "m/s", SwimTheme.Text, false);
             tileSr.Set(SwimLang.T("Συχνότητα"), Format(computed.AvgSr, "0.0"), SwimLang.T("κύκλοι/λεπτό"), SwimTheme.Accent, false);
             tileDps.Set(SwimLang.T("Μήκος χεριάς"), Format(computed.AvgDps), SwimLang.T("m/χεριά"), SwimTheme.Accent, false);
-            tileStart.Set(SwimLang.T("Εκκίνηση 0-15") + u, Format(computed.Start15), "s", SwimTheme.Text, false);
+            // (2.49.0) In a pool in yards the «15» is the 15 m mark (16.4 yd).
+            tileStart.Set(race.Mark15Text(SwimLang.T("Εκκίνηση 0-15")) + u, Format(computed.Start15), "s", SwimTheme.Text, false);
             double turns = computed.Turns.Where(t => t.InOut.HasValue).Sum(t => t.InOut.Value);
             bool anyTurn = computed.Turns.Any(t => t.InOut.HasValue);
-            tileTurns.Set(SwimLang.T("Στροφές −5/+15"), anyTurn ? turns.ToString("0.00", CultureInfo.InvariantCulture) : "",
+            tileTurns.Set(race.Mark15Text(SwimLang.T("Στροφές −5/+15")), anyTurn ? turns.ToString("0.00", CultureInfo.InvariantCulture) : "",
                 anyTurn && computed.FinalTime.HasValue && computed.FinalTime.Value > 0 ? (turns / computed.FinalTime.Value * 100).ToString("0.0", CultureInfo.InvariantCulture) + SwimLang.T("% του χρόνου") : "s", SwimTheme.Text, false);
 
             if (grid50.Rows.Count != computed.Blocks.Count)
@@ -2203,7 +2204,7 @@ namespace Kinovea.ScreenManager
             lblBreakout.Text = Seconds(computed.StartUnderwaterTime);
 
             SwimRow first = computed.Rows.FirstOrDefault();
-            lblFirstSplitTitle.Text = first != null ? SwimLang.T("Πέρασμα ") + first.D + race.Unit : SwimLang.T("Πρώτο πέρασμα");
+            lblFirstSplitTitle.Text = first != null ? SwimLang.T("Πέρασμα ") + race.DLabel(first.D) + race.Unit : SwimLang.T("Πρώτο πέρασμα");
             lblFirstSplit.Text = first != null ? Seconds(first.T) : "–";
             lblStartSpeeds.Text = BreakoutSpeedsText(PhaseOf(0), race);
             // (2.46.0) A relay: the start of the leg of the video (or the one chosen).
@@ -2250,7 +2251,10 @@ namespace Kinovea.ScreenManager
                 }
             }
 
-            // Turns.
+            // Turns. (2.49.0) In a pool in yards «Έξοδος → +16.4» (the 15 m mark).
+            string v15Header = race.Mark15Text(SwimLang.T("Έξοδος → +15 (m/s)"));
+            if (gridTurns.Columns["v15"].HeaderText != v15Header)
+                gridTurns.Columns["v15"].HeaderText = v15Header;
             if (!gridTurns.IsCurrentCellInEditMode)
             {
                 if (gridTurns.Rows.Count != computed.Turns.Count)
@@ -2419,7 +2423,7 @@ namespace Kinovea.ScreenManager
                 {
                     SwimRow last = manager.Computed.Rows.Where(r => r.Delta.HasValue && r.PassedAt(now.Value)).OrderBy(r => r.OnVideo).LastOrDefault();
                     if (last != null)
-                        chips.Add(new SwimChip(SwimLang.T("Δ ") + last.D + race.Unit, SwimReference.FormatDelta(last.Delta.Value), last.Delta.Value > 0.0049 ? SwimTheme.Red : SwimTheme.Green));
+                        chips.Add(new SwimChip(SwimLang.T("Δ ") + race.DLabel(last.D) + race.Unit, SwimReference.FormatDelta(last.Delta.Value), last.Delta.Value > 0.0049 ? SwimTheme.Red : SwimTheme.Green));
                 }
 
                 if (now.HasValue)
@@ -2500,14 +2504,26 @@ namespace Kinovea.ScreenManager
             try
             {
                 int pool = manager.PoolLength;
-                if (pool != calibrationPool)
+                // (2.49.0) In a pool in yards the 15 m marks of the ropes (8.6 and 16.4 yd) in place of 10 and 15, in their order.
+                bool yards = manager.Race != null && manager.Race.IsYards && pool == 25;
+                int key = yards ? -pool : pool;
+                if (key != calibrationPool)
                 {
-                    calibrationPool = pool;
+                    calibrationPool = key;
                     foreach (ComboBox combo in new ComboBox[] { cmbLine1, cmbLine2 })
                     {
                         combo.Items.Clear();
+                        List<double> lines = new List<double>();
                         for (int d = 0; d <= pool; d += 5)
-                            combo.Items.Add(d.ToString(CultureInfo.InvariantCulture));
+                        {
+                            if (!yards || (d != 10 && d != 15))
+                                lines.Add(d);
+                        }
+
+                        if (yards)
+                            lines.AddRange(new[] { 25 - SwimRace.MarkOf15, SwimRace.MarkOf15 });
+                        foreach (double d in lines.OrderBy(x => x))
+                            combo.Items.Add(d.ToString("0.#", CultureInfo.InvariantCulture));
                     }
                 }
 
@@ -3556,12 +3572,12 @@ namespace Kinovea.ScreenManager
             {
                 add(SwimLang.T("σήμα → είσοδος"), phase.Value("sigEntryVel"));
                 add(SwimLang.T("είσοδος → έξοδος"), phase.Value("uwVel"));
-                add(SwimLang.T("έξοδος → 15") + race.Unit, phase.Value("bo15Vel"));
+                add(race.Mark15Text(SwimLang.T("έξοδος → 15")) + race.Unit, phase.Value("bo15Vel"));
             }
             else
             {
                 add(SwimLang.T("αποκόλληση → έξοδος"), phase.Value("uwVel"));
-                add(SwimLang.T("έξοδος → +15") + race.Unit, phase.Value("bo15Vel"));
+                add(race.Mark15Text(SwimLang.T("έξοδος → +15")) + race.Unit, phase.Value("bo15Vel"));
             }
 
             string text = parts.Count > 0 ? string.Join(" · ", parts.ToArray()) + " m/s" : "–";

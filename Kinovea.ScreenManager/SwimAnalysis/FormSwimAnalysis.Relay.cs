@@ -460,7 +460,7 @@ namespace Kinovea.ScreenManager
                 ? Seconds(x.LegTime(x.Breakout)) + (x.Entry.HasValue ? SwimLang.T(" · κάτω από το νερό ") + Seconds(x.Breakout.Value - x.Entry.Value) : "") : "–";
             int d15 = wall + 15;
             SwimRow r15 = computed.Rows.FirstOrDefault(r => r.D == d15);
-            lblLegSplitTitle.Text = string.Format(CultureInfo.InvariantCulture, SwimLang.T("Πέρασμα {0}{1} (15 του σκέλους)"), d15, unit);
+            lblLegSplitTitle.Text = race.Mark15Text(string.Format(CultureInfo.InvariantCulture, SwimLang.T("Πέρασμα {0}{1} (15 του σκέλους)"), race.DLabel(d15), unit));
             lblLegSplit.Text = r15 != null && r15.T.HasValue && touched
                 ? Seconds(r15.T.Value - x.Touch.Value) + SwimLang.T(" από την επαφή · αγώνας ") + FormatRaceTime(r15.T.Value) : "–";
             lblLegSpeeds.Text = BreakoutSpeedsText(PhaseOf(wall), race, PhaseOf(0));

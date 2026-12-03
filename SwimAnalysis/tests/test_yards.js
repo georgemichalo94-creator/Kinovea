@@ -123,6 +123,12 @@ assert.ok(dv.m15race && G.swimV2PhaseRange_({ kind: 'start', from: 0, to: 15 }, 
 assert.strictEqual(G.swimV2PhaseRange_({ kind: 'turn', group: true, count: 3 }, 'yd', dv), '3 × −5/+16.4yd');
 assert.strictEqual(G.swimV2PhaseRange_({ kind: 'start', from: 0, to: 15 }, 'yd', G.swimV2Data_(old, anOld, {}, {})), '0–15yd');
 
+// 5c. A race to compare with in yards without mark15 (an older analysis, a reference) takes the mark of the race.
+const ref = G.swimSameMark_(G.swimNormalizeRace_(base), race);
+assert.ok(near(ref.mark15, MARK), 'the reference with the mark of the race');
+assert.strictEqual(G.swimSameMark_(G.swimNormalizeRace_(base), old).mark15, undefined, 'not from a race without it');
+assert.strictEqual(G.swimSameMark_(m50, race).mark15, undefined, 'not in metres');
+
 // 6. Through the web app: the race with mark15 is kept with it (its PB and the summary of later races).
 const call = body => JSON.parse(G.swimDoPost({ postData: { contents: JSON.stringify(Object.assign({ token: 'tok', app: 'kinovea-swim' }, body)) } }).text);
 const res = call({ action: 'update', race: withMark });

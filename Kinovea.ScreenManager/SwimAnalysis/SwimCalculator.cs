@@ -144,6 +144,12 @@ namespace Kinovea.ScreenManager
 
         /// <summary>(2.11.0) Sr is the rate from the stroke times (SrExact); otherwise it is strokes ÷ time.</summary>
         public bool SrFromTimes;
+
+        /// <summary>
+        /// (2.49.0) A pool in yards: SrExact is the rate of all the cycles of the length (from the wall or the signal to the next wall),
+        /// not of the segment (16.4–20 yd: 1–2 strokes).
+        /// </summary>
+        public bool SrLength;
         public string Style;
 
         /// <summary>Starts at least 15 m after the last wall (no start or turn underwater phase).</summary>
@@ -258,6 +264,12 @@ namespace Kinovea.ScreenManager
         /// <summary>Meters per pool unit (1 or 0.9144) and the label of the unit ("μ." or "yd").</summary>
         public double K = 1.0;
         public string Unit = SwimLang.T("μ.");
+
+        /// <summary>(2.49.0) The place of a checkpoint in the pool (in yards the «15» of a length at the 15 m mark, 16.4 yd): SwimRace.Pos.</summary>
+        public Func<double, double> Pos = d => d;
+
+        /// <summary>(2.49.0) The label of a checkpoint («16.4» for the 15 m mark in yards): SwimRace.DLabel.</summary>
+        public Func<double, string> Label = d => d.ToString(CultureInfo.InvariantCulture);
         /// <summary>First movement after the signal (marked on the video). The official reaction time of the
         /// touch pads corresponds to the block release (BlockTime).</summary>
         public double? ReactionTime;
@@ -372,6 +384,8 @@ namespace Kinovea.ScreenManager
             double k = race.K;
             result.K = k;
             result.Unit = race.Unit;
+            result.Pos = race.Pos;
+            result.Label = race.DLabel;
 
             if (race.Reference != null && race.Reference.Matches(race))
             {
@@ -494,6 +508,8 @@ namespace Kinovea.ScreenManager
                 int lastWall = (int)Math.Floor((row.PrevD + 1e-9) / pool) * pool;
                 row.IsSwim = row.PrevD >= lastWall + 15;
                 row.IsFree = row.IsSwim && row.D <= lastWall + pool - 5;
+                // (2.49.0) The length of the segment in the pool: in yards from the 15 m mark (16.4 yd), else D − PrevD.
+                double span = race.Pos(row.D) - race.Pos(row.PrevD);
 
                 if (tRow.HasValue && tPrev.HasValue)
                 {
@@ -501,16 +517,16 @@ namespace Kinovea.ScreenManager
                     if (row.SegTime.Value > 0)
                     {
                         // Velocities in m/s (in 25 yd pools also in yd/s).
-                        row.Vel = (row.D - row.PrevD) * k / row.SegTime.Value;
+                        row.Vel = span * k / row.SegTime.Value;
                         if (race.IsYards)
-                            row.VelYd = (row.D - row.PrevD) / row.SegTime.Value;
+                            row.VelYd = span / row.SegTime.Value;
                     }
                 }
 
                 if (row.T.HasValue)
                 {
                     if (lastT.HasValue && row.T.Value <= lastT.Value)
-                        result.Warnings.Add(string.Format(SwimLang.T("Ο χρόνος στα {0}{1} δεν είναι μεγαλύτερος από τον προηγούμενο."), row.D, race.Unit));
+                        result.Warnings.Add(string.Format(SwimLang.T("Ο χρόνος στα {0}{1} δεν είναι μεγαλύτερος από τον προηγούμενο."), race.DLabel(row.D), race.Unit));
                     lastT = row.T;
                 }
 
@@ -528,6 +544,19 @@ namespace Kinovea.ScreenManager
                     // (2.11.0) The rate from the stroke times with whole cycles (in freestyle and backstroke from a hand to the same
                     // hand), so that a difference between the two arms does not change it.
                     row.SrExact = CycleRate(msStrokes, barriers, vPrev.Value, vRow.Value, ppc);
+
+                    // (2.49.0) A pool in yards: the rate of the clean swimming from all the cycles of the length, from the wall (or the
+                    // signal) to the next wall (16.4–20 yd: 1–2 strokes). Without the times of the two walls the one of the segment.
+                    double wA = 0, wB;
+                    if (race.IsYards && row.IsFree && (lastWall == 0 || videoAt.TryGetValue(lastWall, out wA)) && videoAt.TryGetValue(lastWall + pool, out wB))
+                    {
+                        double? lengthRate = CycleRate(msStrokes, barriers, wA, wB, ppc);
+                        if (lengthRate.HasValue)
+                        {
+                            row.SrExact = lengthRate;
+                            row.SrLength = true;
+                        }
+                    }
                 }
 
                 row.StrokesAuto = row.Strokes;
@@ -563,13 +592,15 @@ namespace Kinovea.ScreenManager
                 {
                     double cycles = row.Strokes.Value / ppc;
                     row.Sr = cycles * 60.0 / row.SegTime.Value;
-                    row.Dps = (row.D - row.PrevD) * k / row.Strokes.Value;
-                    row.Sl = (row.D - row.PrevD) * k / cycles;
+                    row.Dps = span * k / row.Strokes.Value;
+                    row.Sl = span * k / cycles;
 
                     // (2.11.0) One rate: from the stroke times where the strokes of the segment are those of the times (not corrected by
                     // the analyst) and agree with them (the strokes the rate gives over the segment time within 0.75 of a stroke);
                     // otherwise strokes ÷ time (the correction of the analyst, presses missing or double). As the Apps Script.
-                    if (RateMatches(row.SrExact, row.SegTime.Value, ppc, row.Strokes.Value, row.StrokesAuto))
+                    // (2.49.0) The rate of the length (yards) while the strokes of the segment are those of the times (Apps Script 2.36.0).
+                    if (row.SrLength ? LengthRateMatches(row.SrExact, row.Strokes.Value, row.StrokesAuto)
+                        : RateMatches(row.SrExact, row.SegTime.Value, ppc, row.Strokes.Value, row.StrokesAuto))
                     {
                         row.Sr = row.SrExact;
                         row.SrFromTimes = true;
@@ -597,7 +628,7 @@ namespace Kinovea.ScreenManager
                 sumCycles += LengthFromRate ? cyclesOfRate : row.Strokes.Value / presses;
                 sumTime += row.SegTime.Value;
                 sumStrokes += LengthFromRate ? cyclesOfRate * presses : row.Strokes.Value;
-                sumDistance += (row.D - row.PrevD) * k;
+                sumDistance += (race.Pos(row.D) - race.Pos(row.PrevD)) * k;
             }
 
             if (sumTime > 0)
@@ -808,9 +839,9 @@ namespace Kinovea.ScreenManager
                         block.VelYd = 50 / block.Time.Value;
                 }
 
-                // ΔΑΚ: for every length of the 50, from +15 to the wall.
+                // ΔΑΚ: for every length of the 50, from +15 to the wall ((2.49.0) in yards from the 15 m mark, 16.4 yd).
                 double sumStrokes = 0, sumTime = 0;
-                int sumWidth = 0;
+                double sumWidth = 0;
                 bool ok = true, any = false;
                 for (int w = b; w < e; w += pool)
                 {
@@ -841,7 +872,7 @@ namespace Kinovea.ScreenManager
                     }
 
                     sumTime += Ms(aw.T.Value) - Ms(a15.T.Value);
-                    sumWidth += d1 - d0;
+                    sumWidth += race.Pos(d1) - race.Pos(d0);
                 }
 
                 if (ok && any && sumWidth > 0)
@@ -861,7 +892,7 @@ namespace Kinovea.ScreenManager
                     cycles += LengthFromRate ? cyclesOfRate : r.Strokes.Value / presses;
                     time += r.SegTime.Value;
                     strokes += LengthFromRate ? cyclesOfRate * presses : r.Strokes.Value;
-                    meters += (r.D - r.PrevD) * k;
+                    meters += (race.Pos(r.D) - race.Pos(r.PrevD)) * k;
                 }
 
                 if (time > 0)
@@ -886,12 +917,15 @@ namespace Kinovea.ScreenManager
             int d0 = 0;
             double t0 = 0;
             int pool = reference.Pool <= 0 ? 50 : reference.Pool;
-            double k = reference.PoolUnit == SwimRace.UnitYards ? SwimRace.Yard : 1.0;
+            bool yards = reference.PoolUnit == SwimRace.UnitYards;
+            double k = yards ? SwimRace.Yard : 1.0;
             foreach (SwimReferenceSplit s in reference.Times.OrderBy(x => x.D))
             {
                 if (s.D > d0 && s.T > t0)
                 {
-                    segments.Add(new SwimSegment { D0 = d0, D1 = s.D, V = (s.D - d0) * k / (s.T - t0), Free = IsFreeSegment(d0, s.D, pool) });
+                    // (2.49.0) In yards from the 15 m mark (16.4 yd).
+                    double span = SwimRace.PosIn(pool, yards, s.D) - SwimRace.PosIn(pool, yards, d0);
+                    segments.Add(new SwimSegment { D0 = d0, D1 = s.D, V = span * k / (s.T - t0), Free = IsFreeSegment(d0, s.D, pool) });
                     d0 = s.D;
                     t0 = s.T;
                 }
@@ -1017,7 +1051,7 @@ namespace Kinovea.ScreenManager
             {
                 double max = row.IsFree ? MaxCleanVelocity : MaxVelocity;
                 if (row.Vel.HasValue && (row.Vel.Value < MinVelocity || row.Vel.Value > max))
-                    found.Add(Format("{0}–{1}{2} ({3:0.00} m/s)", row.PrevD, row.D, result.Unit, row.Vel.Value));
+                    found.Add(Format("{0}–{1}{2} ({3:0.00} m/s)", result.Label(row.PrevD), result.Label(row.D), result.Unit, row.Vel.Value));
             }
 
             if (found.Count > 0)
@@ -1028,7 +1062,7 @@ namespace Kinovea.ScreenManager
         {
             List<string> found = result.Rows
                 .Where(r => r.Sr.HasValue && (r.Sr.Value < MinSr || r.Sr.Value > MaxSr))
-                .Select(r => Format("{0}–{1}{2} ({3:0.0})", r.PrevD, r.D, result.Unit, r.Sr.Value))
+                .Select(r => Format("{0}–{1}{2} ({3:0.0})", result.Label(r.PrevD), result.Label(r.D), result.Unit, r.Sr.Value))
                 .ToList();
             if (found.Count > 0)
                 result.Warnings.Add(SwimLang.T("Συχνότητα εκτός ορίων (15–80 κύκλοι/λεπτό) στο τμήμα ") + Join(found) + SwimLang.T(": έλεγξε τα πατήματα χεριάς και τα περάσματα."));
@@ -1039,7 +1073,7 @@ namespace Kinovea.ScreenManager
             {
                 int ppc = SwimPresets.PressesPerCycle(group.Key);
                 double cycles = group.Sum(r => r.Strokes.Value / ppc);
-                double distance = group.Sum(r => (double)(r.D - r.PrevD) * result.K);
+                double distance = group.Sum(r => (result.Pos(r.D) - result.Pos(r.PrevD)) * result.K);
                 if (cycles <= 0)
                     continue;
 
@@ -1065,8 +1099,8 @@ namespace Kinovea.ScreenManager
             List<string> found = result.Rows
                 .Where(r => r.StrokesChanged && r.Strokes.HasValue)
                 .Select(r => r.StrokesAuto.HasValue
-                    ? Format(SwimLang.T("{0}–{1}{2} (δέχτηκες {3:0.##}, τα σημάδια δίνουν {4:0.##})"), r.PrevD, r.D, result.Unit, r.Strokes.Value, r.StrokesAuto.Value)
-                    : Format(SwimLang.T("{0}–{1}{2} (δέχτηκες {3:0.##}, δεν υπάρχουν πια σημάδια χεριών)"), r.PrevD, r.D, result.Unit, r.Strokes.Value))
+                    ? Format(SwimLang.T("{0}–{1}{2} (δέχτηκες {3:0.##}, τα σημάδια δίνουν {4:0.##})"), result.Label(r.PrevD), result.Label(r.D), result.Unit, r.Strokes.Value, r.StrokesAuto.Value)
+                    : Format(SwimLang.T("{0}–{1}{2} (δέχτηκες {3:0.##}, δεν υπάρχουν πια σημάδια χεριών)"), result.Label(r.PrevD), result.Label(r.D), result.Unit, r.Strokes.Value))
                 .ToList();
             if (found.Count > 0)
                 result.Warnings.Add(SwimLang.T("Χεριές: τα σημάδια άλλαξαν μετά τον αριθμό που δέχτηκες στο τμήμα ") + Join(found) +
@@ -1234,11 +1268,17 @@ namespace Kinovea.ScreenManager
                 int wall = walls[i];
                 SwimRow row = result.Rows.FirstOrDefault(r => r.D >= wall + 15 && r.D < wall + pool && r.T.HasValue);
                 if (row != null && breakouts[i].Value > row.T.Value + 0.1)
-                    found.Add(Format(SwimLang.T("{0}: {1:0.00} s, μετά το πέρασμα των {2}{3} ({4:0.00} s)"), names[i], breakouts[i].Value, row.D, result.Unit, row.T.Value));
+                    found.Add(Format(SwimLang.T("{0}: {1:0.00} s, μετά το πέρασμα των {2}{3} ({4:0.00} s)"), names[i], breakouts[i].Value, result.Label(row.D), result.Unit, row.T.Value));
             }
 
             if (found.Count > 0)
-                result.Warnings.Add(SwimLang.T("Έξοδος από το νερό μετά τα 15") + result.Unit + " (" + Join(found) + SwimLang.T("). Έλεγξε το σημάδι εξόδου: το επόμενο τμήμα μετράει ως καθαρή κολύμβηση."));
+            {
+                // (2.49.0) In a pool in yards the «15» is the 15 m mark (16.4 yd).
+                string after = SwimLang.T("Έξοδος από το νερό μετά τα 15");
+                if (result.Label(15) != "15")
+                    after = SwimRace.Mark15In(after);
+                result.Warnings.Add(after + result.Unit + " (" + Join(found) + SwimLang.T("). Έλεγξε το σημάδι εξόδου: το επόμενο τμήμα μετράει ως καθαρή κολύμβηση."));
+            }
         }
 
         /// <summary>
@@ -1259,8 +1299,9 @@ namespace Kinovea.ScreenManager
 
             if (lengths.Count > 0)
             {
-                result.Warnings.Add(Format(SwimLang.T("Δεν υπάρχει τμήμα καθαρής κολύμβησης {0} {1}, οπότε εκεί δεν βγαίνουν συχνότητα και μήκος χεριάς. Χρειάζονται δύο σημεία ελέγχου ανάμεσα στα +15 και −5 από τους τοίχους (π.χ. {2} και {3}{4})."),
-                    lengths.Count == 1 ? SwimLang.T("στο μήκος") : SwimLang.T("στα μήκη"), Join(lengths), 15, pool - 5, result.Unit));
+                // (2.49.0) In a pool in yards the «+15» at the 15 m mark (16.4 yd).
+                result.Warnings.Add(Format(race.Mark15Text(SwimLang.T("Δεν υπάρχει τμήμα καθαρής κολύμβησης {0} {1}, οπότε εκεί δεν βγαίνουν συχνότητα και μήκος χεριάς. Χρειάζονται δύο σημεία ελέγχου ανάμεσα στα +15 και −5 από τους τοίχους (π.χ. {2} και {3}{4}).")),
+                    lengths.Count == 1 ? SwimLang.T("στο μήκος") : SwimLang.T("στα μήκη"), Join(lengths), race.DLabel(15), pool - 5, result.Unit));
             }
         }
 
@@ -1352,6 +1393,16 @@ namespace Kinovea.ScreenManager
             }
 
             return count > 0 && sum > 0 ? 60.0 * count / sum : (double?)null;
+        }
+
+        /// <summary>
+        /// (2.49.0) A pool in yards: the rate of all the cycles of the length stands while the strokes of the segment are those of the times
+        /// (within 0.25: not corrected by the analyst). As swimSrLengthMatches_ of the Apps Script 2.36.0.
+        /// </summary>
+        public static bool LengthRateMatches(double? rate, double strokes, double? auto)
+        {
+            return rate.HasValue && !double.IsNaN(rate.Value) && !double.IsInfinity(rate.Value) && rate.Value > 0 && strokes > 0 && auto.HasValue &&
+                Math.Abs(strokes - auto.Value) <= 0.25;
         }
 
         /// <summary>

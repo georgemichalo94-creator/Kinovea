@@ -59,7 +59,9 @@ namespace Kinovea.ScreenManager
             bool fromFar = !Race.IsTraining && pool > 0 && (calibration.Line1 + calibration.Line2) / 2 > pool / 2.0;
             foreach (int d in DistanceLineOffsets)
             {
-                double x = fromFar ? pool - d : d;
+                // (2.49.0) In a pool in yards the line «15» at the 15 m mark of the ropes (16.4 yd).
+                double at = Race.IsYards ? Race.Pos(d) : d;
+                double x = fromFar ? pool - at : at;
                 if (x < 0 || (pool > 0 && x > pool + 1e-6))
                     continue;
                 lines.Add(new KeyValuePair<int, double>(d, x));
@@ -147,7 +149,7 @@ namespace Kinovea.ScreenManager
                 // The label at the far rope (the end of the line higher in the image), out of the way of the swimmer.
                 PointF at = pa.Y < pb.Y ? pa : pb;
                 string text = (passed && offset < 0 ? "−" : passed && phase != null && phase.Kind == SwimPhaseKind.Turn ? "+" : "") +
-                    line.Key.ToString(CultureInfo.InvariantCulture) + " " + unit;
+                    Race.DLabel(line.Key) + " " + unit;
                 if (passed)
                 {
                     text += " · " + (offset < 0 ? "−" : "") + Math.Abs(time).ToString("0.00", CultureInfo.InvariantCulture) + " s";
@@ -209,6 +211,8 @@ namespace Kinovea.ScreenManager
                 return;
 
             List<KeyValuePair<string, double>> bars = new List<KeyValuePair<string, double>>();
+            // (2.49.0) In a pool in yards «10–16.4» (the 15 m mark).
+            Func<int, string> name = n => Race != null ? Race.DLabel(n) : n.ToString(CultureInfo.InvariantCulture);
             int previous = 0;
             foreach (int d in DistanceLineOffsets)
             {
@@ -218,7 +222,7 @@ namespace Kinovea.ScreenManager
                 if (phase.Kind == SwimPhaseKind.Turn && now < 0)
                     break;
                 if (LinePassed(phase, now, d, out offset, out time, out speed) && speed.HasValue)
-                    bars.Add(new KeyValuePair<string, double>(previous.ToString(CultureInfo.InvariantCulture) + "–" + d.ToString(CultureInfo.InvariantCulture), speed.Value));
+                    bars.Add(new KeyValuePair<string, double>(name(previous) + "–" + name(d), speed.Value));
                 previous = d;
             }
 
@@ -248,7 +252,7 @@ namespace Kinovea.ScreenManager
                 for (int i = 0; i < DistanceLineOffsets.Length; i++)
                 {
                     int d = DistanceLineOffsets[i];
-                    string label = (i == 0 ? 0 : DistanceLineOffsets[i - 1]).ToString(CultureInfo.InvariantCulture) + "–" + d.ToString(CultureInfo.InvariantCulture);
+                    string label = name(i == 0 ? 0 : DistanceLineOffsets[i - 1]) + "–" + name(d);
                     float cx = plot.Left + slot * (i + 0.5f);
                     SizeF ls = g.MeasureString(label, axis);
                     g.DrawString(label, axis, dim, cx - ls.Width / 2, plot.Bottom + 3 * scale);

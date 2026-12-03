@@ -48,7 +48,7 @@ namespace Kinovea.ScreenManager
 
             Dictionary<string, double> measures = new Dictionary<string, double>();
             measures["from"] = row.PrevD;
-            measures["len"] = Math.Round((row.D - row.PrevD) * (Race.K > 0 ? Race.K : 1.0), 2);
+            measures["len"] = Math.Round((Race.Pos(row.D) - Race.Pos(row.PrevD)) * (Race.K > 0 ? Race.K : 1.0), 2);
             measures["style"] = StyleCode(row.Style);
             measures["auto"] = auto;
             measures["hand"] = hand;

@@ -1074,6 +1074,56 @@ namespace Kinovea.ScreenManager
             get { return IsYards ? Yard : 1.0; }
         }
 
+        /// <summary>
+        /// (2.49.0) The place of the «15» of every length (15, 40, 65 …) in pool units: in a pool in yards the 15 m mark, at 16.4 yd (the
+        /// analyst: «the 15 in yards is at 15 metres»; the start, the turns and the window of the ΔΑΚ are measured there), else 15.
+        /// </summary>
+        [JsonIgnore]
+        public double Mark15
+        {
+            get { return IsYards ? MarkOf15 : 15.0; }
+        }
+
+        /// <summary>(2.49.0) The 15 m mark in yards (16.4042).</summary>
+        public const double MarkOf15 = 15.0 / Yard;
+
+        /// <summary>(2.49.0) The place of a checkpoint (or a distance) in the pool, in pool units: the «15» of a length in yards at 16.4.</summary>
+        public double Pos(double d)
+        {
+            return PosIn(Pool, IsYards, d);
+        }
+
+        /// <summary>(2.49.0) As Pos, for a pool (pool, yards) without a race (a reference).</summary>
+        public static double PosIn(int pool, bool yards, double d)
+        {
+            if (!yards || pool <= 0)
+                return d;
+            double off = d - Math.Floor((d + 1e-9) / pool) * pool;
+            return Math.Abs(off - 15) < 1e-9 ? d - 15 + MarkOf15 : d;
+        }
+
+        /// <summary>(2.49.0) The label of a checkpoint: «16.4» (41.4, 66.4 …) for the 15 m mark of a pool in yards, else its number.</summary>
+        public string DLabel(double d)
+        {
+            double p = Pos(d);
+            return p == d ? d.ToString(CultureInfo.InvariantCulture) : p.ToString("0.0", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>(2.49.0) A text with the «15» of the start or of a turn («15», «+15», «−5/+15», «0–15») with the 15 m mark in yards.</summary>
+        public string Mark15Text(string text)
+        {
+            return IsYards ? Mark15In(text) : text;
+        }
+
+        /// <summary>(2.49.0) As Mark15Text, for a pool in yards without a race: the «15» of a text as «16.4».</summary>
+        public static string Mark15In(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return text;
+            string label = MarkOf15.ToString("0.0", CultureInfo.InvariantCulture);
+            return System.Text.RegularExpressions.Regex.Replace(text, @"(^|[^0-9.,{])15(?![0-9]|[.,][0-9])", m => m.Groups[1].Value + label);
+        }
+
         /// <summary>"μ." or "yd" after a distance.</summary>
         [JsonIgnore]
         public string Unit
@@ -1701,9 +1751,17 @@ namespace Kinovea.ScreenManager
     /// </summary>
     public class SwimVideoFile
     {
-        /// <summary>2: pools in yards, technical analysis (training videos, angles, snapshots). Files of version 1 load as they are.</summary>
-        public const int CurrentVersion = 2;
+        /// <summary>
+        /// 2: pools in yards, technical analysis (training videos, angles, snapshots). Files of version 1 load as they are. 3 (2.49.0): in a
+        /// pool in yards the lines «15» and «10» of the calibrations at the 15 m marks of the ropes (16.4 and 8.6 yd) and the 📍 distances
+        /// measured with them (a file of version 2 is corrected once when it opens, SwimAnalysisManager.FixYardsMark).
+        /// </summary>
+        public const int CurrentVersion = 3;
         public int Version = CurrentVersion;
+
+        /// <summary>(2.49.0) The version of the file as it was read (Version is the current one after reading).</summary>
+        [JsonIgnore]
+        public int LoadedVersion = CurrentVersion;
         public string VideoPath;
         public string ActiveRaceId;
         public List<SwimRace> Races = new List<SwimRace>();

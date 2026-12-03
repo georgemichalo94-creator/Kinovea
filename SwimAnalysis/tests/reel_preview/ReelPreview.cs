@@ -292,6 +292,274 @@ public static class ReelPreview
         return v.HasValue ? v.Value.ToString("0.00", ci) : "-";
     }
 
+    /// <summary>
+    /// (2.49.0) The fictional 100 freestyle of 25 in yards against the same race in a pool of 25 m: the places, labels, speeds and rates
+    /// of the checkpoints (the rate of the length in yards), the ΔΑΚ, the cards, the phases of the start and the turns, the warnings,
+    /// the payload of the Google Sheet (mark15; all of it in yards-payload.json for the Apps Script), the texts with «15», the places of
+    /// the pilot, and the 📍 distances of a file of before with the line «15» of its calibration at the 15 m mark (MoveWithMarks against
+    /// the homography of the program). What is wrong goes to errors.txt.
+    /// </summary>
+    private static string YardsCheck(string folder, SwimRace yards, SwimComputed c, SwimReel reel, SwimTiming timing, StringBuilder errors)
+    {
+        StringBuilder b = new StringBuilder();
+        double mark = SwimRace.MarkOf15, k = SwimRace.Yard;
+        int pool = yards.Pool;
+        SwimRace metres = Freestyle100();
+        SwimComputed cm = SwimCalculator.Compute(metres, timing, 0.5);
+        b.AppendLine(string.Format(ci, "100 fs, 25 yd: the 15 of a length at {0:0.0000} yd (15 m) | the same race in a pool of 25 m", mark));
+        b.AppendLine("D | label | place | T | segment | m/s | yd/s | strokes | SR | dps | SL || 25 m: m/s | SR | dps");
+        for (int i = 0; i < c.Rows.Count; i++)
+        {
+            SwimRow r = c.Rows[i];
+            SwimRow m = i < cm.Rows.Count ? cm.Rows[i] : null;
+            b.AppendLine(string.Format(ci, "{0} | {1} | {2:0.0000} | {3} | {4} | {5} | {6} | {7} | {8}{9} | {10} | {11} || {12} | {13}{14} | {15}",
+                r.D, yards.DLabel(r.D), yards.Pos(r.D), F(r.T), F(r.SegTime), F(r.Vel), F(r.VelYd), F(r.Strokes), F(r.Sr),
+                r.SrLength ? " (length)" : r.SrFromTimes ? " (times)" : "", F(r.Dps), F(r.Sl),
+                m != null ? F(m.Vel) : "-", m != null ? F(m.Sr) : "-", m != null && m.SrLength ? " (length!)" : "", m != null ? F(m.Dps) : "-"));
+        }
+
+        // The places and the labels.
+        if (yards.DLabel(15) != "16.4" || yards.DLabel(40) != "41.4" || yards.DLabel(65) != "66.4" || yards.DLabel(90) != "91.4" ||
+            yards.DLabel(20) != "20" || yards.DLabel(25) != "25" || yards.DLabel(100) != "100")
+            errors.AppendLine("yards: labels " + yards.DLabel(15) + " " + yards.DLabel(40) + " " + yards.DLabel(90) + " " + yards.DLabel(20));
+        if (Math.Abs(yards.Pos(40) - (25 + mark)) > 1e-9 || yards.Pos(45) != 45 || yards.Mark15 != mark)
+            errors.AppendLine("yards: the place of 40 or 45");
+        if (metres.DLabel(15) != "15" || metres.Pos(15) != 15 || metres.Pos(40) != 40 || metres.Mark15 != 15)
+            errors.AppendLine("metres: the 15 moved: " + metres.DLabel(15));
+
+        // The speeds from the places: 0–16.4 and 16.4–20 (25–41.4, 41.4–45 …); 0–16.4 is 15 m over the time of the 15.
+        foreach (SwimRow r in c.Rows)
+        {
+            if (!r.Vel.HasValue || !r.SegTime.HasValue || r.SegTime.Value <= 0)
+                continue;
+            double want = (yards.Pos(r.D) - yards.Pos(r.PrevD)) * k / r.SegTime.Value;
+            if (Math.Abs(r.Vel.Value - want) > 1e-9)
+                errors.AppendLine(string.Format(ci, "yards: the speed of {0}-{1} is {2:0.0000}, want {3:0.0000}", yards.DLabel(r.PrevD), yards.DLabel(r.D), r.Vel.Value, want));
+        }
+
+        SwimRow first = c.Rows.FirstOrDefault(x => x.D == 15);
+        if (first == null || !first.T.HasValue || !first.Vel.HasValue || Math.Abs(first.Vel.Value - 15.0 / first.T.Value) > 1e-9)
+            errors.AppendLine("yards: the speed 0-16.4 is not 15 m over the time of the 15");
+
+        // The rate of the clean swimming: all the cycles of the length (the start or its wall → the next wall), in every segment of it.
+        List<double> strokes = yards.Marks.Where(x => x.Type == SwimMarkType.Stroke)
+            .Select(x => timing.Seconds(x.Timestamp, yards.StartTimestamp.Value)).OrderBy(x => x).ToList();
+        foreach (SwimRow r in c.Rows)
+        {
+            if (!r.IsFree || !r.Sr.HasValue)
+                continue;
+            int wall = (int)Math.Floor((r.PrevD + 1e-9) / pool) * pool;
+            double from = wall == 0 ? double.NegativeInfinity : RowTime(c, wall), to = RowTime(c, wall + pool);
+            double? want = LengthRate(strokes, from, to, 2);
+            b.AppendLine(string.Format(ci, "rate {0}-{1}: {2:0.000} ({3}), all the cycles of the length {4}", yards.DLabel(r.PrevD), yards.DLabel(r.D),
+                r.Sr.Value, r.SrLength ? "length" : r.SrFromTimes ? "times" : "strokes / time", want.HasValue ? want.Value.ToString("0.000", ci) : "-"));
+            if (!r.SrLength || !want.HasValue || Math.Abs(r.Sr.Value - want.Value) > 0.05)
+                errors.AppendLine(string.Format(ci, "yards: the rate of {0}-{1} is {2:0.000}, want the length {3}", yards.DLabel(r.PrevD), yards.DLabel(r.D),
+                    r.Sr.Value, want.HasValue ? want.Value.ToString("0.000", ci) : "-"));
+        }
+
+        if (cm.Rows.Any(x => x.SrLength))
+            errors.AppendLine("metres: a rate of the length in a pool of 25 m");
+
+        // The ΔΑΚ of each 50: the strokes and the seconds from the 16.4 of each length to its wall over its yards (8.6 a length).
+        foreach (SwimBlock blk in c.Blocks)
+        {
+            double sumStrokes = 0, sumTime = 0, sumWidth = 0;
+            bool ok = true;
+            for (int w = blk.From; w < blk.To && ok; w += pool)
+            {
+                int d0 = w + 15, d1 = Math.Min(w + pool, blk.To);
+                SwimRow a15 = c.Rows.FirstOrDefault(x => x.D == d0), aw = c.Rows.FirstOrDefault(x => x.D == d1);
+                if (a15 == null || aw == null || !a15.T.HasValue || !aw.T.HasValue)
+                {
+                    ok = false;
+                    break;
+                }
+
+                foreach (SwimRow seg in c.Rows.Where(x => x.PrevD >= d0 && x.D <= d1))
+                {
+                    if (!seg.Strokes.HasValue)
+                        ok = false;
+                    else
+                        sumStrokes += seg.Strokes.Value;
+                }
+
+                sumTime += aw.T.Value - a15.T.Value;
+                sumWidth += yards.Pos(d1) - yards.Pos(d0);
+            }
+
+            double? want = ok && sumWidth > 0 ? (sumStrokes + sumTime) / (sumWidth * k / 10.0) : (double?)null;
+            b.AppendLine(string.Format(ci, "ΔΑΚ {0}-{1}: {2} (want {3}, {4:0.0000} yd)", blk.From, blk.To, F(blk.Dak), F(want), sumWidth));
+            if (blk.Dak.HasValue != want.HasValue || (want.HasValue && Math.Abs(blk.Dak.Value - want.Value) > 0.01))
+                errors.AppendLine(string.Format(ci, "yards: the ΔΑΚ of {0}-{1} is {2}, want {3}", blk.From, blk.To, F(blk.Dak), F(want)));
+        }
+
+        // The cards and the curve of the video: «16.4 YD», «41.4 YD · 16.4 yd μετά τον τοίχο», the place of the swimmer at the 16.4.
+        foreach (SwimReelBadge badge in reel.Badges)
+        {
+            b.AppendLine(string.Format(ci, "card {0:0.00} {1} | {2} | {3}", badge.Time, badge.Title, badge.Value, badge.Detail));
+            string title = badge.Title ?? "";
+            if (title == "15 YD" || title == "40 YD" || title == "65 YD" || title == "90 YD" || (badge.Detail ?? "").StartsWith("15 yd"))
+                errors.AppendLine("yards: a card at 15 yd: " + title + " | " + badge.Detail);
+        }
+
+        if (!reel.Badges.Any(x => x.Title == "16.4 YD") || !reel.Badges.Any(x => x.Title == "41.4 YD"))
+            errors.AppendLine("yards: no card 16.4 YD or 41.4 YD");
+        if (first != null && !double.IsNaN(first.OnVideo))
+        {
+            double at = reel.DistanceAt(first.OnVideo);
+            b.AppendLine(string.Format(ci, "the swimmer at the 16.4 (video {0:0.00} s): {1:0.0000} yd", first.OnVideo, at));
+            if (Math.Abs(at - mark) > 0.01)
+                errors.AppendLine(string.Format(ci, "yards: the curve puts the swimmer at {0:0.000} yd at the time of the 16.4", at));
+        }
+
+        foreach (SwimReelPart p in reel.Parts)
+            b.AppendLine(string.Format(ci, "part {0}-{1}: {2} s, {3} strokes, tempo {4}, dps {5}, v {6}", p.From, p.To, F(p.Time), p.Strokes, F(p.Tempo), F(p.Dps), F(p.Speed)));
+        foreach (KeyValuePair<int, double> kv in reel.BreakoutDistances)
+            b.AppendLine(string.Format(ci, "breakout lap {0}: {1:0.00} yd {2}", kv.Key + 1, kv.Value, reel.BreakoutMeasured.Contains(kv.Key) ? "measured" : "estimated"));
+
+        // The phases of the start and the turns: their «15» at the mark.
+        List<SwimTechPhase> phases = SwimTechCalculator.Compute(yards, c, timing);
+        foreach (SwimTechPhase p in phases)
+        {
+            b.AppendLine(string.Format(ci, "phase {0} wall {1}: mark {2:0.0000} · t15 {3} · out15 {4} · v10_15 {5} · bo15Vel {6} · inOut15 {7}", p.Kind, p.Wall, p.Mark,
+                F(p.Value("t15")), F(p.Value("out15")), F(p.Value("v10_15")), F(p.Value("bo15Vel")), F(p.Value("inOut15"))));
+            if (Math.Abs(p.Mark - mark) > 1e-9)
+                errors.AppendLine("yards: the mark of a phase is " + p.Mark.ToString("0.0000", ci));
+        }
+
+        foreach (SwimTechPhase p in SwimTechCalculator.Compute(metres, cm, timing))
+        {
+            if (p.Mark != 15)
+                errors.AppendLine("metres: the mark of a phase is " + p.Mark.ToString("0.0000", ci));
+        }
+
+        foreach (string w in c.Warnings)
+            b.AppendLine("warning: " + w);
+
+        // The texts with the «15».
+        string[,] texts = new string[,]
+        {
+            { "Εκκίνηση 0-15", "Εκκίνηση 0-16.4" }, { "Στροφές −5/+15", "Στροφές −5/+16.4" }, { "ΠΕΡΑΣΜΑ 15yd", "ΠΕΡΑΣΜΑ 16.4yd" },
+            { "έξοδος → +15: {0:0.00}", "έξοδος → +16.4: {0:0.00}" }, { "{15} 150 1.15 15.5 2015", "{15} 150 1.15 15.5 2015" },
+            { "15", "16.4" }, { "μετά τα 15", "μετά τα 16.4" }
+        };
+        for (int i = 0; i < texts.GetLength(0); i++)
+        {
+            string got = yards.Mark15Text(texts[i, 0]);
+            b.AppendLine("text: " + texts[i, 0] + " → " + got);
+            if (got != texts[i, 1] || metres.Mark15Text(texts[i, 0]) != texts[i, 0])
+                errors.AppendLine("yards: the text " + texts[i, 0] + " → " + got + " (want " + texts[i, 1] + ")");
+        }
+
+        // The places of the pilot: the marks of the ropes at 8.6 and 16.4 yd in a pool of 25 yd.
+        double p15 = SwimSplitDetector.Place(15, 25, true), p10 = SwimSplitDetector.Place(10, 25, true);
+        b.AppendLine(string.Format(ci, "pilot: 15 → {0:0.0000}, 10 → {1:0.0000}, 20 → {2}", p15, p10, SwimSplitDetector.Place(20, 25, true)));
+        if (Math.Abs(p15 - mark) > 1e-9 || Math.Abs(p10 - (25 - mark)) > 1e-9 || SwimSplitDetector.Place(20, 25, true) != 20 ||
+            SwimSplitDetector.Place(15, 25, false) != 15 || SwimSplitDetector.Place(15, 50, true) != 15)
+            errors.AppendLine("yards: the places of the pilot");
+
+        // The Google Sheet: mark15 in yards only (the payload of the yards race for the Apps Script).
+        string body = SwimPayload.Build(yards, c, phases, timing, 0, new SwimSettings(), "fict_yards.mp4", "update", null, false, null);
+        string bodyMetres = SwimPayload.Build(metres, cm, new List<SwimTechPhase>(), timing, 0, new SwimSettings(), "fict_metres.mp4", "update", null, false, null);
+        File.WriteAllText(Path.Combine(folder, "yards-payload.json"), body, Encoding.UTF8);
+        bool hasMark = body.Contains("\"mark15\""), metresMark = bodyMetres.Contains("\"mark15\"");
+        b.AppendLine("payload: mark15 " + (hasMark ? "sent" : "missing") + " (25 m: " + (metresMark ? "sent!" : "none") + ")");
+        if (!hasMark || metresMark)
+            errors.AppendLine("yards: mark15 in the payload " + hasMark + ", in metres " + metresMark);
+
+        // A file of before: the line «15» of its calibrations clicked at the 15 m mark. The homography of the program with the lines at
+        // their places, against MoveWithMarks: the start (5–15 → 5–16.4) and a turn at the far wall (20–10 → 20–8.6).
+        b.Append(CalibrationMove(5, 15, 0, new double[] { 3.2, 7.5, 12.0, 14.6 }, errors));
+        b.Append(CalibrationMove(20, 10, 25, new double[] { 4.0, 8.0, 11.5 }, errors));
+        b.Append(CalibrationMove(5, 20, 0, new double[] { 12.0 }, errors));
+        return b.ToString();
+    }
+
+    /// <summary>(2.49.0) The time of the race at a checkpoint of the computed race (NaN without it).</summary>
+    private static double RowTime(SwimComputed c, int d)
+    {
+        SwimRow row = c.Rows.FirstOrDefault(x => x.D == d);
+        return row != null && row.T.HasValue ? row.T.Value : double.NaN;
+    }
+
+    /// <summary>(2.49.0) The rate of all the whole cycles between two times (as SwimCalculator.CycleRate, no wall between them).</summary>
+    private static double? LengthRate(List<double> strokes, double from, double to, int ppc)
+    {
+        double sum = 0;
+        int count = 0;
+        for (int j = 0; j + ppc < strokes.Count; j++)
+        {
+            if (strokes[j] < from - 1e-9)
+                continue;
+            if (strokes[j + ppc] > to + 1e-9)
+                break;
+            sum += strokes[j + ppc] - strokes[j];
+            count++;
+        }
+
+        return count > 0 && sum > 0 ? 60.0 * count / sum : (double?)null;
+    }
+
+    /// <summary>
+    /// (2.49.0) A calibration of the lines l1 and l2 made on a drawn perspective of the lane, distances from the wall wx measured with it,
+    /// then its lines at their places (15 → 16.4, 10 → 8.6) and the same clicks measured again: as MoveWithMarks says.
+    /// </summary>
+    private static string CalibrationMove(double l1, double l2, double wx, double[] distances, StringBuilder errors)
+    {
+        StringBuilder b = new StringBuilder();
+        // The lane seen from the side of the pool: pool (x, y) → image (pixels), a perspective.
+        double[] h = SwimHomography.Solve(new double[] { 0, 25, 0, 25 }, new double[] { 0, 0, 2.5, 2.5 },
+            new double[] { 120, 1790, 330, 1510 }, new double[] { 640, 690, 420, 445 });
+        Func<double, double, PointF> image = (px, py) =>
+        {
+            double ox, oy;
+            SwimHomography.Apply(h, px, py, out ox, out oy);
+            return new PointF((float)ox, (float)oy);
+        };
+
+        SwimCalibration cal = new SwimCalibration { Line1 = l1, Line2 = l2, LaneWidth = 2.5 };
+        cal.Points = new List<SwimPoint> { new SwimPoint(image(l1, 0)), new SwimPoint(image(l1, 2.5)), new SwimPoint(image(l2, 0)), new SwimPoint(image(l2, 2.5)) };
+        string error = cal.Validate();
+        if (error != null)
+        {
+            errors.AppendLine("yards calibration: " + error);
+            return "";
+        }
+
+        List<double> before = new List<double>();
+        foreach (double d in distances)
+        {
+            double x, y;
+            cal.TryPool(image(wx == 0 ? d : wx - d, 1.1), out x, out y);
+            before.Add(Math.Round(Math.Abs(x - wx), 2));
+        }
+
+        double n1 = Math.Abs(l1 - 15) < 1e-9 ? SwimRace.MarkOf15 : Math.Abs(l1 - 10) < 1e-9 ? 25 - SwimRace.MarkOf15 : l1;
+        double n2 = Math.Abs(l2 - 15) < 1e-9 ? SwimRace.MarkOf15 : Math.Abs(l2 - 10) < 1e-9 ? 25 - SwimRace.MarkOf15 : l2;
+        cal.Line1 = n1;
+        cal.Line2 = n2;
+        error = cal.Validate();
+        if (error != null)
+        {
+            errors.AppendLine("yards calibration (moved): " + error);
+            return "";
+        }
+
+        for (int i = 0; i < distances.Length; i++)
+        {
+            double x, y;
+            cal.TryPool(image(wx == 0 ? distances[i] : wx - distances[i], 1.1), out x, out y);
+            double again = Math.Abs(x - wx), moved = SwimAnalysisManager.MoveWithMarks(before[i], wx, l1, l2);
+            b.AppendLine(string.Format(ci, "calibration {0:0.##}-{1:0.##} → {2:0.####}-{3:0.####}, wall {4}: {5:0.00} → {6:0.000} measured again, {7:0.00} moved",
+                l1, l2, n1, n2, wx, before[i], again, moved));
+            if (Math.Abs(again - moved) > 0.012)
+                errors.AppendLine(string.Format(ci, "yards calibration {0}-{1}: {2:0.00} measured again {3:0.000}, moved {4:0.00}", l1, l2, before[i], again, moved));
+        }
+
+        return b.ToString();
+    }
+
     /// <summary>Draws the images in the folder (JPEG), with frames.txt (their names), model.txt and errors.txt.</summary>
     public static string Render(string folder)
     {
@@ -544,6 +812,24 @@ public static class ReelPreview
         catch (Exception e)
         {
             errors.AppendLine("relay: " + e);
+        }
+
+        try
+        {
+            // (2.49.0) A pool in yards: the «15» of every length at the 15 m mark (16.4 yd), the rate of the clean swimming from all the
+            // cycles of the length, the lines «15»/«10» of a calibration of a file of before at the marks (yards.txt, yards-payload.json;
+            // the fictional 100 freestyle of 25 in yards).
+            SwimRace yards = Freestyle100();
+            yards.PoolUnit = SwimRace.UnitYards;
+            computed[yards] = SwimCalculator.Compute(yards, timing, 0.5);
+            reels[yards] = SwimReel.Build(yards, computed[yards]);
+            foreach (double t in new double[] { 3.0, 6.6, 9.4, 18.6, 51.0 })
+                frames.Add(new Frame { Name = string.Format(ci, "yd-{0:00.0}", t), Race = yards, Time = t, Width = 960, Height = 540 });
+            File.WriteAllText(Path.Combine(folder, "yards.txt"), YardsCheck(folder, yards, computed[yards], reels[yards], timing, errors), Encoding.UTF8);
+        }
+        catch (Exception e)
+        {
+            errors.AppendLine("yards: " + e);
         }
 
         foreach (Frame frame in frames)

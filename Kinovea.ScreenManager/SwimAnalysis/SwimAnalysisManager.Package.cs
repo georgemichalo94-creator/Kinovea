@@ -745,7 +745,7 @@ namespace Kinovea.ScreenManager
                 list.Add(new KeyValuePair<long, string>(race.StartTimestamp.Value + RealSpan(0.8), SwimLang.T("Εκκίνηση")));
                 SwimMark m15 = race.GetSplit(15);
                 if (m15 != null)
-                    list.Add(new KeyValuePair<long, string>(m15.Timestamp, "15" + unit));
+                    list.Add(new KeyValuePair<long, string>(m15.Timestamp, race.DLabel(15) + unit));
                 List<SwimMark> walls = new List<SwimMark>();
                 for (int d = race.Pool; d < race.Distance; d += race.Pool)
                 {

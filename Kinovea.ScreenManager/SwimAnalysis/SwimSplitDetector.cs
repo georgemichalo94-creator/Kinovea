@@ -83,7 +83,8 @@ namespace Kinovea.ScreenManager
         /// the official time of the wall of the lap, null if none: the marks are named by where the official times put them and the
         /// ones far from that go (OfficialShare).
         /// </summary>
-        public static List<SwimSplitFound> Detect(SwimStrokeResult result, int direction, double fps, double lapStart, int pool, SwimOfficialLap official = null)
+        public static List<SwimSplitFound> Detect(SwimStrokeResult result, int direction, double fps, double lapStart, int pool, SwimOfficialLap official = null,
+            bool yards = false)
         {
             List<SwimSplitFound> found = new List<SwimSplitFound>();
             if (result == null || result.Path == null || result.Lanes.Count == 0 || fps <= 0)
@@ -112,6 +113,8 @@ namespace Kinovea.ScreenManager
             // Distances of the marks passed from the wall of the lap: 15, 25, 35 in a pool of 50 (the marks 15 from each wall and
             // the middle); 10 and 15 in a pool of 25 (the marks 15 from each wall).
             int[] distances = pool == 50 ? new[] { 15, 25, 35 } : new[] { 10, 15 };
+            // (2.49.0) Their places for the pace: in a pool in yards the marks 15 m from each wall are at 8.6 and 16.4 yd.
+            double[] places = distances.Select(d => Place(d, pool, yards)).ToArray();
             List<double> times = marks.Select(m => Time(m)).ToList();
 
             // The start of the red last 5 m, when seen, is on the pace of the swimmer too: the marks before it get the distances
@@ -126,13 +129,13 @@ namespace Kinovea.ScreenManager
 
             if (assigned == null && EndInAssign && ends.Count > 0)
             {
-                assigned = Assign(times, lapStart, fps, distances, Time(ends[0]), pool - 5);
+                assigned = Assign(times, lapStart, fps, distances, Time(ends[0]), pool - 5, places);
                 if (assigned.All(a => a <= 0))
                     assigned = null;
             }
 
             if (assigned == null)
-                assigned = Assign(times, lapStart, fps, distances, double.NaN, 0);
+                assigned = Assign(times, lapStart, fps, distances, double.NaN, 0, places);
             for (int i = 0; i < marks.Count; i++)
             {
                 if (assigned[i] <= 0)
@@ -222,6 +225,21 @@ namespace Kinovea.ScreenManager
         /// <summary>The 15 m of a lap after a turn with its delay (tests and lab variants).</summary>
         internal static bool FifteenDelays = true;
         internal static double FifteenMiddle = 0.17, FifteenOther = 0.07;
+
+        /// <summary>
+        /// (2.49.0) The place of a lap distance of the pilot in the pool (pool units from the wall of the lap): in a pool in yards the two
+        /// marks of the ropes are the 15 m marks of the two walls, at 16.4 yd («15») and at 25 − 16.4 = 8.6 yd («10»); else the distance.
+        /// </summary>
+        public static double Place(int lapDistance, int pool, bool yards)
+        {
+            if (!yards || pool != 25)
+                return lapDistance;
+            if (lapDistance == 15)
+                return SwimRace.MarkOf15;
+            if (lapDistance == 10)
+                return pool - SwimRace.MarkOf15;
+            return lapDistance;
+        }
 
         /// <summary>
         /// Frame where the search of the breakout of a length ends: the main time of its 15 m (MainFrame) before the FifteenDelay of
@@ -628,7 +646,7 @@ namespace Kinovea.ScreenManager
         /// With two checkpoints or more, what they are off by together (the start of the lap off) is not counted.
         /// </summary>
         public static void KeepWithLength(List<SwimSplitFound> found, Dictionary<string, double> wall, double lapStart, double fps, int pool,
-            bool dive, double previousSeconds, bool previousDive, bool sameStyle)
+            bool dive, double previousSeconds, bool previousDive, bool sameStyle, bool yards = false)
         {
             if (!LengthMarks || found == null || found.Count == 0 || pool <= 0 || fps <= 0 || double.IsNaN(lapStart) || previousSeconds <= 0)
                 return;
@@ -650,7 +668,7 @@ namespace Kinovea.ScreenManager
             {
                 if (found.Count < 2 || length <= 0)
                     return 0;
-                List<double> r = found.Select(f => Time(f.Cues) - lapStart - (f.LapDistance - h) / (pool - h) * length).ToList();
+                List<double> r = found.Select(f => Time(f.Cues) - lapStart - (Place(f.LapDistance, pool, yards) - h) / (pool - h) * length).ToList();
                 double m = SwimLearningMedian(r);
                 return Math.Max(-0.08 * length, Math.Min(0.08 * length, m));
             };
@@ -660,7 +678,7 @@ namespace Kinovea.ScreenManager
             found.RemoveAll(f =>
             {
                 double t = Time(f.Cues) - lapStart;
-                double share = (f.LapDistance - h) / (pool - h);
+                double share = (Place(f.LapDistance, pool, yards) - h) / (pool - h);
                 bool offPrevious = Math.Abs(t - share * expected - offPrevious0) > tolerance;
                 bool offWall = double.IsNaN(seenWall) || seenWall <= 0 || Math.Abs(t - share * seenWall - offWall0) > 0.06 * seenWall;
                 return offPrevious && offWall;
@@ -688,10 +706,14 @@ namespace Kinovea.ScreenManager
         /// analyst checks them), the wall gets the cue "pace". Needs two checkpoints found; only in the frames read (0 to frames − 1).
         /// Returns the wall of the pace (frames, also after the frames read: the reading goes on to it; NaN: no pace).
         /// </summary>
-        public static double AddPace(List<SwimSplitFound> found, Dictionary<string, double> wall, int pool, double lastFiveRatio, int frames)
+        public static double AddPace(List<SwimSplitFound> found, Dictionary<string, double> wall, int pool, double lastFiveRatio, int frames,
+            bool yards = false)
         {
             if (found == null || pool <= 0)
                 return double.NaN;
+
+            // (2.49.0) The pace on the places of the checkpoints (in yards the 15 m marks at 8.6 and 16.4 yd).
+            Func<int, double> P = d => Place(d, pool, yards);
 
             List<SwimSplitFound> seen = found.Where(x => x.Cues.Count > 0 && !(x.Cues.Count == 1 && x.Cues.ContainsKey(CuePace))).ToList();
             if (seen.Count < 2)
@@ -700,7 +722,7 @@ namespace Kinovea.ScreenManager
             // Time per metre and time at the wall of the lap (straight line through the checkpoints: medians of the slopes of
             // each pair and of the intercepts, so that one wrong checkpoint does not move it).
             double slope, intercept;
-            if (!PaceLine(seen, out slope, out intercept))
+            if (!PaceLine(seen, P, out slope, out intercept))
                 return double.NaN;
 
             // A checkpoint far from the pace of the others (more than PaceTolerance of the time of 10 m: a mark crossed at another
@@ -710,12 +732,12 @@ namespace Kinovea.ScreenManager
             double tolerance = PaceTolerance * 10 * slope;
             if (seen.Count >= 4)
             {
-                List<SwimSplitFound> far = seen.Where(f => Math.Abs(Time(f.Cues) - (intercept + slope * f.LapDistance)) > tolerance).ToList();
+                List<SwimSplitFound> far = seen.Where(f => Math.Abs(Time(f.Cues) - (intercept + slope * P(f.LapDistance))) > tolerance).ToList();
                 if (far.Count > 0 && seen.Count - far.Count >= 2)
                 {
                     List<SwimSplitFound> kept = seen.Where(f => !far.Contains(f)).ToList();
                     double s2, i2;
-                    if (PaceLine(kept, out s2, out i2))
+                    if (PaceLine(kept, P, out s2, out i2))
                     {
                         slope = s2;
                         intercept = i2;
@@ -723,7 +745,7 @@ namespace Kinovea.ScreenManager
                         foreach (SwimSplitFound f in far)
                         {
                             f.Cues.Clear();
-                            f.Cues[CuePace] = intercept + slope * f.LapDistance;
+                            f.Cues[CuePace] = intercept + slope * P(f.LapDistance);
                             f.Confidence = PaceConfidence;
                         }
 
@@ -744,10 +766,10 @@ namespace Kinovea.ScreenManager
                 foreach (SwimSplitFound f in seen)
                 {
                     double s3, i3;
-                    if (!PaceLine(seen.Where(x => x != f).ToList(), out s3, out i3))
+                    if (!PaceLine(seen.Where(x => x != f).ToList(), P, out s3, out i3))
                         continue;
 
-                    double ratio = Math.Abs(Time(f.Cues) - (i3 + s3 * f.LapDistance)) / (PaceLooTolerance * 10 * s3);
+                    double ratio = Math.Abs(Time(f.Cues) - (i3 + s3 * P(f.LapDistance))) / (PaceLooTolerance * 10 * s3);
                     if (ratio > worstRatio)
                     {
                         worst = f;
@@ -763,7 +785,7 @@ namespace Kinovea.ScreenManager
                     intercept = worstIntercept;
                     tolerance = PaceTolerance * 10 * slope;
                     worst.Cues.Clear();
-                    worst.Cues[CuePace] = intercept + slope * worst.LapDistance;
+                    worst.Cues[CuePace] = intercept + slope * P(worst.LapDistance);
                     worst.Confidence = PaceConfidence;
                     seen = seen.Where(x => x != worst).ToList();
                 }
@@ -775,7 +797,7 @@ namespace Kinovea.ScreenManager
                 if (found.Any(x => x.LapDistance == d))
                     continue;
 
-                double t = intercept + slope * d;
+                double t = intercept + slope * P(d);
                 if (t < 0 || t > frames - 1)
                     continue;
 
@@ -903,7 +925,7 @@ namespace Kinovea.ScreenManager
         internal static bool WallConsensus = false;
 
         /// <summary>Straight line time = intercept + slope × distance through checkpoints (medians of the pair slopes and of the intercepts).</summary>
-        private static bool PaceLine(List<SwimSplitFound> seen, out double slope, out double intercept)
+        private static bool PaceLine(List<SwimSplitFound> seen, Func<int, double> place, out double slope, out double intercept)
         {
             slope = intercept = 0;
             List<double> slopes = new List<double>();
@@ -911,7 +933,7 @@ namespace Kinovea.ScreenManager
             {
                 for (int j = i + 1; j < seen.Count; j++)
                 {
-                    int dd = seen[j].LapDistance - seen[i].LapDistance;
+                    double dd = place(seen[j].LapDistance) - place(seen[i].LapDistance);
                     if (dd != 0)
                         slopes.Add((Time(seen[j].Cues) - Time(seen[i].Cues)) / dd);
                 }
@@ -925,7 +947,7 @@ namespace Kinovea.ScreenManager
                 return false;
 
             slope = s;
-            intercept = SwimLearningMedian(seen.Select(x => Time(x.Cues) - s * x.LapDistance).ToList());
+            intercept = SwimLearningMedian(seen.Select(x => Time(x.Cues) - s * place(x.LapDistance)).ToList());
             return true;
         }
 
@@ -2259,7 +2281,7 @@ namespace Kinovea.ScreenManager
         /// (a mark 10 m further takes between 0.5 and 1.6 times the time of the previous 10 m) and, when 'endTime' is a number
         /// (frames), the time at 'endDistance' (the start of the red last 5 m) after them.
         /// </summary>
-        private static int[] Assign(List<double> times, double lapStart, double fps, int[] distances, double endTime, int endDistance)
+        private static int[] Assign(List<double> times, double lapStart, double fps, int[] distances, double endTime, int endDistance, double[] places)
         {
             int n = times.Count;
             int[] result = new int[n];
@@ -2318,7 +2340,8 @@ namespace Kinovea.ScreenManager
                 {
                     if (c[i] < 0)
                         continue;
-                    d.Add(distances[c[i]]);
+                    // (2.49.0) The place of the mark (in yards the 15 m marks at 8.6 and 16.4 yd).
+                    d.Add(places[c[i]]);
                     t.Add(times[i] / fps);
                 }
 

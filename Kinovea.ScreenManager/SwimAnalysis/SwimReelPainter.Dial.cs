@@ -543,7 +543,8 @@ namespace Kinovea.ScreenManager
                     any = true;
                     strokes += window.Sum(x => x.N.Value);
                     seconds += at[wall].T - at[a].T;
-                    width += wall - a;
+                    // (2.49.0) In yards from the 15 m mark (16.4 yd), as the Apps Script 2.36.0.
+                    width += SwimRace.PosIn(pool, reference.PoolUnit == SwimRace.UnitYards, wall) - SwimRace.PosIn(pool, reference.PoolUnit == SwimRace.UnitYards, a);
                 }
 
                 if (ok && any && width > 0)

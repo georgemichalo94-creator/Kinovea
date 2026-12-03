@@ -313,6 +313,9 @@ namespace Kinovea.ScreenManager
             d.T1 = Math.Max(d.T0 + 1, Timing.Seconds(p.WindowEnd, p.Origin));
             string u = UnitShort;
             double k = Race != null ? Race.K : 1;
+            // (2.49.0) The «15» at its place and with its label (16.4 in a pool in yards: the 15 m mark).
+            string m15 = Race != null ? Race.DLabel(15) : "15";
+            double mk = p.Mark;
             Func<int, double?> split = offset =>
             {
                 double t;
@@ -346,7 +349,7 @@ namespace Kinovea.ScreenManager
                 PanelGroup after = new PanelGroup { Title = SwimLang.T("ΜΕΤΑ ΤΟΝ ΤΟΙΧΟ") };
                 AddValue(after, "+5 " + u, o5, "0.00", "s", o5, 0);
                 AddValue(after, "+10 " + u, o10, "0.00", "s", o10, 0);
-                AddValue(after, "+15 " + u, o15, "0.00", "s", o15, 0);
+                AddValue(after, "+" + m15 + " " + u, o15, "0.00", "s", o15, 0);
                 AddValue(after, SwimLang.T("1η ΧΕΡΙΑ"), p.FirstStroke, "0.00", "s", p.FirstStroke, 0);
                 d.Groups.AddRange(new[] { approach, wall, under, after }.Where(x => x.Values.Count > 0));
 
@@ -359,20 +362,20 @@ namespace Kinovea.ScreenManager
                 AddMark(d.Events, p.Breakout, SwimLang.T("έξοδος"));
                 AddMark(d.Events, p.FirstStroke, SwimLang.T("1η χεριά"));
                 AddMark(d.Events, o10, "+10");
-                AddMark(d.Events, o15, "+15");
+                AddMark(d.Events, o15, "+" + m15);
                 AddMark(d.Lines, 0, SwimLang.T("ΕΠΑΦΗ"));
                 AddMark(d.Lines, p.Breakout, SwimLang.T("ΕΞΟΔΟΣ"));
                 AddMark(d.Measured, tIn, "−5 " + u);
                 AddMark(d.Measured, o5, "+5 " + u);
                 AddMark(d.Measured, o10, "+10 " + u);
-                AddMark(d.Measured, o15, "+15 " + u);
+                AddMark(d.Measured, o15, "+" + m15 + " " + u);
                 if (vIn.HasValue)
                     d.Segments.Add(new PanelSegment { From = tIn.Value, To = 0, Speed = vIn.Value });
                 AddSegment(d, 0, o5, p.Value("v0_5"));
                 AddSegment(d, o5, o10, p.Value("v5_10"));
                 AddSegment(d, o10, o15, p.Value("v10_15"));
                 d.MainTime = o15 ?? o10 ?? o5;
-                d.MainLabel = string.Format(SwimLang.T("ΤΟΙΧΟΣ → +{0} {1}"), o15.HasValue ? 15 : o10.HasValue ? 10 : 5, u);
+                d.MainLabel = string.Format(SwimLang.T("ΤΟΙΧΟΣ → +{0} {1}"), o15.HasValue ? m15 : o10.HasValue ? "10" : "5", u);
 
                 // The speed: to the wall at the mean of the approach, slowing down from the rotation (or the last 0.3 s) to the contact
                 // (the mean of −5 → wall as measured); on the wall from rest to the push-off; after it the line through the distances.
@@ -381,7 +384,7 @@ namespace Kinovea.ScreenManager
                 if (o10.HasValue)
                     marks.Add(new KeyValuePair<double, double>(o10.Value, 10 * k));
                 if (o15.HasValue)
-                    marks.Add(new KeyValuePair<double, double>(o15.Value, 15 * k));
+                    marks.Add(new KeyValuePair<double, double>(o15.Value, mk * k));
                 points.AddRange(marks);
                 if (p.Breakout.HasValue && breakoutDist.HasValue)
                     points.Add(new KeyValuePair<double, double>(p.Breakout.Value, breakoutDist.Value * k));
@@ -407,7 +410,7 @@ namespace Kinovea.ScreenManager
                 PanelGroup dist = new PanelGroup { Title = SwimLang.T("ΑΠΟΣΤΑΣΕΙΣ") };
                 AddValue(dist, "5 " + u, t5, "0.00", "s", t5, 0);
                 AddValue(dist, "10 " + u, t10, "0.00", "s", t10, 0);
-                AddValue(dist, "15 " + u, t15, "0.00", "s", t15, 0);
+                AddValue(dist, m15 + " " + u, t15, "0.00", "s", t15, 0);
                 AddValue(dist, SwimLang.T("1η ΧΕΡΙΑ"), p.FirstStroke, "0.00", "s", p.FirstStroke, 0);
                 d.Groups.AddRange(new[] { block, flight, under, dist }.Where(x => x.Values.Count > 0));
 
@@ -421,7 +424,7 @@ namespace Kinovea.ScreenManager
                 AddMark(d.Events, t10, "10 " + u);
                 AddMark(d.Events, p.Breakout, SwimLang.T("έξοδος"));
                 AddMark(d.Events, p.FirstStroke, SwimLang.T("1η χεριά"));
-                AddMark(d.Events, t15, "15 " + u);
+                AddMark(d.Events, t15, m15 + " " + u);
                 AddMark(d.Lines, release, SwimLang.T("ΑΠΟΔΕΣΜΕΥΣΗ"));
                 AddMark(d.Lines, p.Entry, SwimLang.T("ΕΙΣΟΔΟΣ"));
                 AddMark(d.Lines, p.Breakout, SwimLang.T("ΕΞΟΔΟΣ"));
@@ -429,12 +432,12 @@ namespace Kinovea.ScreenManager
                     AddMark(d.Measured, p.Entry, SwimLang.T("είσοδος"));
                 AddMark(d.Measured, t5, "5 " + u);
                 AddMark(d.Measured, t10, "10 " + u);
-                AddMark(d.Measured, t15, "15 " + u);
+                AddMark(d.Measured, t15, m15 + " " + u);
                 AddSegment(d, 0, t5, p.Value("v0_5"));
                 AddSegment(d, t5, t10, p.Value("v5_10"));
                 AddSegment(d, t10, t15, p.Value("v10_15"));
                 d.MainTime = t15 ?? t10 ?? t5;
-                d.MainLabel = string.Format(SwimLang.T("ΣΗΜΑ → {0} {1}"), t15.HasValue ? 15 : t10.HasValue ? 10 : 5, u);
+                d.MainLabel = string.Format(SwimLang.T("ΣΗΜΑ → {0} {1}"), t15.HasValue ? m15 : t10.HasValue ? "10" : "5", u);
 
                 // The speed: from rest at the first movement on the block, the line through the distances (the entry, 5, 10, the
                 // breakout, 15).
@@ -449,7 +452,7 @@ namespace Kinovea.ScreenManager
                 if (t10.HasValue)
                     marks.Add(new KeyValuePair<double, double>(t10.Value, 10 * k));
                 if (t15.HasValue)
-                    marks.Add(new KeyValuePair<double, double>(t15.Value, 15 * k));
+                    marks.Add(new KeyValuePair<double, double>(t15.Value, mk * k));
                 points.AddRange(marks);
                 if (p.Breakout.HasValue && breakoutDist.HasValue)
                     points.Add(new KeyValuePair<double, double>(p.Breakout.Value, breakoutDist.Value * k));

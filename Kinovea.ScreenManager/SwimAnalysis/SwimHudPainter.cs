@@ -91,7 +91,7 @@ namespace Kinovea.ScreenManager
     public static partial class SwimHudPainter
     {
         /// <summary>The version of the swim analysis shown on the panel.</summary>
-        public const string AppVersion = "2.48.1";
+        public const string AppVersion = "2.49.0";
 
         // The colours of the demo.
         private static readonly Color C = Color.FromArgb(56, 225, 255);
@@ -536,7 +536,8 @@ namespace Kinovea.ScreenManager
             int lap = reel.LapAt(t);
             double breakout;
             bool hasBreakout = TryBreakoutTime(s, lap, out breakout);
-            if (lap == 0 && (!hasBreakout || t < breakout) && st.D < 15)
+            // (2.49.0) The «15» at its place (16.4 in a pool in yards: the 15 m mark).
+            if (lap == 0 && (!hasBreakout || t < breakout) && st.D < s.Race.Mark15)
             {
                 st.Phase = SwimLang.T("ΕΚΚΙΝΗΣΗ");
                 st.Phase2 = reel.Entry.HasValue && t < reel.Entry.Value ? SwimLang.T("βουτιά") : SwimLang.T("υποβρύχια φάση");
@@ -556,7 +557,7 @@ namespace Kinovea.ScreenManager
 
             // (2.42.0) The wall at the end of a leg of a relay is an exchange, not a turn: the phase says so (before it the last 5 of the leg).
             double intoLength = st.D - Math.Floor(st.D / pool + 1e-9) * pool;
-            if (lap > 0 && (!hasBreakout || t < breakout) && intoLength < 15)
+            if (lap > 0 && (!hasBreakout || t < breakout) && intoLength < s.Race.Mark15)
             {
                 bool exchange = SwimRelay.ExchangeAt(s.Race, (int)Math.Round(lap * pool)) > 0;
                 st.Phase = exchange ? SwimLang.T("ΑΛΛΑΓΗ") : SwimLang.T("ΣΤΡΟΦΗ");
@@ -962,8 +963,12 @@ namespace Kinovea.ScreenManager
                 SwimTheme.GlowLine(g, C, 3f, new PointF(r.Left, cy), new PointF(r.Left + fill, cy));
             using (Pen tick = new Pen(Color.FromArgb(140, 143, 243, 255), 1f))
             {
+                // (2.49.0) Each checkpoint at its place (in yards the «15» at the 15 m mark, 16.4 yd).
                 foreach (SwimRow row in st.Rows)
-                    g.DrawLine(tick, r.Left + row.D * k, r.Top + 5, r.Left + row.D * k, r.Top + 17);
+                {
+                    float x = s.Race.IsYards ? r.Left + (float)s.Race.Pos(row.D) * k : r.Left + row.D * k;
+                    g.DrawLine(tick, x, r.Top + 5, x, r.Top + 17);
+                }
             }
         }
 
@@ -1524,9 +1529,10 @@ namespace Kinovea.ScreenManager
             {
                 foreach (int m in marks.Where(m => m < pool))
                 {
-                    float x = p.Left + m * p.Width / pool;
+                    // (2.49.0) In a pool in yards the 15 m mark at 16.4.
+                    float x = s.Race.IsYards ? p.Left + (float)(s.Race.Pos(m) * p.Width / pool) : p.Left + m * p.Width / pool;
                     g.DrawLine(mark, x, p.Top, x, p.Bottom);
-                    Text(g, m.ToString(CultureInfo.InvariantCulture) + unit, Ui(9), Color.FromArgb(153, 143, 243, 255), x, p.Bottom + 1, 0);
+                    Text(g, s.Race.DLabel(m) + unit, Ui(9), Color.FromArgb(153, 143, 243, 255), x, p.Bottom + 1, 0);
                 }
             }
 
@@ -1888,7 +1894,7 @@ namespace Kinovea.ScreenManager
                 {
                     Time = row.OnVideo,
                     Key = wall ? SwimLang.T("ΣΤΡΟΦΗ ") + row.D.ToString(CultureInfo.InvariantCulture) + " " + unit
-                               : SwimLang.T("ΠΕΡΑΣΜΑ ") + row.D.ToString(CultureInfo.InvariantCulture) + " " + unit,
+                               : SwimLang.T("ΠΕΡΑΣΜΑ ") + s.Race.DLabel(row.D) + " " + unit,
                     Number = SwimReference.FormatTime(row.T.Value),
                     Sub = string.Join(" · ", sub)
                 });
@@ -2290,7 +2296,7 @@ namespace Kinovea.ScreenManager
             else
                 tiles.Add(new[] { SwimLang.T("ΑΝΤΙΔΡΑΣΗ"), c.ReactionTime.HasValue ? c.ReactionTime.Value.ToString("0.00", CultureInfo.InvariantCulture) : "–", "s" });
             SwimRow r15 = st.Rows.FirstOrDefault(r => r.D == 15 && r.T.HasValue);
-            tiles.Add(new[] { string.Format(CultureInfo.InvariantCulture, SwimLang.T("ΠΕΡΑΣΜΑ 15{0}"), unit), r15 != null ? r15.T.Value.ToString("0.00", CultureInfo.InvariantCulture) : (c.Start15.HasValue ? c.Start15.Value.ToString("0.00", CultureInfo.InvariantCulture) : "–"),
+            tiles.Add(new[] { s.Race.Mark15Text(string.Format(CultureInfo.InvariantCulture, SwimLang.T("ΠΕΡΑΣΜΑ 15{0}"), unit)), r15 != null ? r15.T.Value.ToString("0.00", CultureInfo.InvariantCulture) : (c.Start15.HasValue ? c.Start15.Value.ToString("0.00", CultureInfo.InvariantCulture) : "–"),
                 r15 != null && r15.Vel.HasValue ? "s · " + r15.Vel.Value.ToString("0.00", CultureInfo.InvariantCulture) + " m/s" : "s" });
             if (reel.BreakoutDistances.TryGetValue(1, out bd))
                 tiles.Add(new[] { SwimLang.T("ΥΠΟΒΡΥΧΙΑ ΣΤΡΟΦΗΣ"), (reel.BreakoutMeasured.Contains(1) ? "" : "≈") + bd.ToString("0.0", CultureInfo.InvariantCulture),
@@ -2333,6 +2339,8 @@ namespace Kinovea.ScreenManager
             float left = b.Left + 60, right = b.Right - 40, top = b.Top + 70, bottom = b.Bottom - 70;
             Func<double, float> X = d => left + (float)(d / Math.Max(1, s.Race.Distance) * (right - left));
             Func<double, float> Y = v => bottom - (float)((v - lo) / (hi - lo) * (bottom - top));
+            // (2.49.0) Each checkpoint at its place (in yards the «15» at the 15 m mark, 16.4 yd).
+            Func<double, double> P = d => s.Race.Pos(d);
             using (Pen grid = new Pen(A(Color.FromArgb(26, 56, 225, 255), a), 1f))
             {
                 double step = hi - lo > 1.2 ? 0.4 : 0.2;
@@ -2357,7 +2365,7 @@ namespace Kinovea.ScreenManager
             for (int i = 0; i < rows.Count; i++)
             {
                 if (i % every == 0 || i == rows.Count - 1)
-                    Text(g, rows[i].D.ToString(CultureInfo.InvariantCulture), Ui(11), A(Color.FromArgb(153, 143, 243, 255), a), X(rows[i].D), bottom + 10, 0);
+                    Text(g, s.Race.DLabel(rows[i].D), Ui(11), A(Color.FromArgb(153, 143, 243, 255), a), X(P(rows[i].D)), bottom + 10, 0);
             }
 
             // Step line: each segment at its mean speed, drawn along the race.
@@ -2366,10 +2374,10 @@ namespace Kinovea.ScreenManager
             List<PointF> pts = new List<PointF>();
             foreach (SwimRow r in rows)
             {
-                if (r.PrevD > shownD)
+                if (P(r.PrevD) > shownD)
                     break;
-                pts.Add(new PointF(X(r.PrevD), Y(V(r))));
-                pts.Add(new PointF(X(Math.Min(r.D, shownD)), Y(V(r))));
+                pts.Add(new PointF(X(P(r.PrevD)), Y(V(r))));
+                pts.Add(new PointF(X(Math.Min(P(r.D), shownD)), Y(V(r))));
             }
 
             if (pts.Count >= 2)
@@ -2394,10 +2402,10 @@ namespace Kinovea.ScreenManager
 
             foreach (SwimRow r in rows)
             {
-                float pa = Clamp((shownD - r.D + 4) / 6, 0, 1) * a;
+                float pa = Clamp((shownD - P(r.D) + 4) / 6, 0, 1) * a;
                 if (pa <= 0.01f)
                     continue;
-                float cx = X((r.PrevD + r.D) / 2.0), cy = Y(V(r));
+                float cx = X((P(r.PrevD) + P(r.D)) / 2.0), cy = Y(V(r));
                 using (SolidBrush dot = new SolidBrush(A(Color.White, pa)))
                     g.FillEllipse(dot, cx - 4, cy - 4, 8, 8);
                 if (rows.Count <= 16)
@@ -2451,7 +2459,7 @@ namespace Kinovea.ScreenManager
             {
                 double? t0 = at(d0), t1 = at(d1);
                 if (t0.HasValue && t1.HasValue && t1.Value > t0.Value)
-                    list.Add(Tuple.Create(name, string.Format(CultureInfo.InvariantCulture, "{0}–{1}{2}", d0, d1, u), t1.Value - t0.Value));
+                    list.Add(Tuple.Create(name, string.Format(CultureInfo.InvariantCulture, "{0}–{1}{2}", s.Race.DLabel(d0), s.Race.DLabel(d1), u), t1.Value - t0.Value));
             };
 
             add(SwimLang.T("ΕΚΚΙΝΗΣΗ"), 0, 15);
@@ -2472,7 +2480,7 @@ namespace Kinovea.ScreenManager
                 Func<string, double> sum = name => list.Where(x => x.Item1 == name).Sum(x => x.Item3);
                 list = new List<Tuple<string, string, double>>
                 {
-                    Tuple.Create(SwimLang.T("ΕΚΚΙΝΗΣΗ"), "0–15" + u, sum(SwimLang.T("ΕΚΚΙΝΗΣΗ"))),
+                    Tuple.Create(SwimLang.T("ΕΚΚΙΝΗΣΗ"), "0–" + s.Race.DLabel(15) + u, sum(SwimLang.T("ΕΚΚΙΝΗΣΗ"))),
                     Tuple.Create(SwimLang.T("ΚΟΛΥΜΒΗΣΗ"), SwimLang.T("όλα τα μήκη"), sum(SwimLang.T("ΚΟΛΥΜΒΗΣΗ"))),
                     Tuple.Create(SwimLang.T("ΣΤΡΟΦΕΣ"), string.Format(CultureInfo.InvariantCulture, SwimLang.T("{0} στροφές"), list.Count(x => x.Item1 == SwimLang.T("ΣΤΡΟΦΗ"))), sum(SwimLang.T("ΣΤΡΟΦΗ"))),
                     Tuple.Create(SwimLang.T("ΤΕΡΜΑΤΙΣΜΟΣ"), string.Format(CultureInfo.InvariantCulture, "{0}–{1}{2}", distance - 5, distance, u), sum(SwimLang.T("ΤΕΡΜΑΤΙΣΜΟΣ")))
@@ -2521,9 +2529,11 @@ namespace Kinovea.ScreenManager
                 {
                     foreach (int m in marks.Where(m => m < pool))
                     {
-                        g.DrawLine(mark, P(m, 0), P(m, lanes));
-                        PointF lp = P(m, lanes);
-                        Text(g, m.ToString(CultureInfo.InvariantCulture), Ui(13, true), A(C2, a), lp.X, lp.Y + 4, 0);
+                        // (2.49.0) In a pool in yards the 15 m mark at 16.4.
+                        double at = s.Race.Pos(m);
+                        g.DrawLine(mark, P(at, 0), P(at, lanes));
+                        PointF lp = P(at, lanes);
+                        Text(g, s.Race.DLabel(m), Ui(13, true), A(C2, a), lp.X, lp.Y + 4, 0);
                     }
                 }
 

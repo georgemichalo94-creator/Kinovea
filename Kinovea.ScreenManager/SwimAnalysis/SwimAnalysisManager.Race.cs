@@ -1203,7 +1203,7 @@ namespace Kinovea.ScreenManager
                 return "";
 
             double distance = Math.Min(implied.Value, limit);
-            if (distance < 2 || distance > (checkpoint - wall) * Race.K)
+            if (distance < 2 || distance > (Race.Pos(checkpoint) - wall) * Race.K)
                 return "";
 
             distance = Math.Round(distance / Race.K, 1);
@@ -1220,7 +1220,7 @@ namespace Kinovea.ScreenManager
             }
 
             return string.Format(CultureInfo.InvariantCulture, SwimLang.T(" · κάτω από το νερό {0:0.0}{1} (εκτίμηση από τον χρόνο ως τα {2}· για ακρίβεια 📍 Μέτρηση)"),
-                distance, Race.Unit, checkpoint);
+                distance, Race.Unit, Race.DLabel(checkpoint));
         }
 
         /// <summary>
@@ -1259,13 +1259,14 @@ namespace Kinovea.ScreenManager
             if (next.Count == 2 && next[1].Item2 > next[0].Item2)
             {
                 checkpoint = next[0].Item1;
-                double speed = (next[1].Item1 - next[0].Item1) * Race.K / (next[1].Item2 - next[0].Item2);
+                // (2.49.0) From the places of the checkpoints (in yards the «15» at the 15 m mark, 16.4 yd).
+                double speed = (Race.Pos(next[1].Item1) - Race.Pos(next[0].Item1)) * Race.K / (next[1].Item2 - next[0].Item2);
                 bool dive = wall == 0 || (Race.Relay && Race.Distance >= 4 && wall % (Race.Distance / 4) == 0);
                 double share = SwimReel.BreakoutSpeedShare(dive, SwimPresets.StyleAt(Race, next[0].Item1));
-                return (next[0].Item1 - wall) * Race.K - share * speed * (next[0].Item2 - tb);
+                return (Race.Pos(next[0].Item1) - wall) * Race.K - share * speed * (next[0].Item2 - tb);
             }
 
-            return passed >= 0 ? (passed - wall) * Race.K : (double?)null;
+            return passed >= 0 ? (Race.Pos(passed) - wall) * Race.K : (double?)null;
         }
 
         /// <summary>(2.9.5b) The most a breakout after this wall (0: the start) can be from it (m), by the style of its length.</summary>
@@ -1398,7 +1399,8 @@ namespace Kinovea.ScreenManager
                 // (2.9.7) The official time of the wall of the length names and checks its checkpoints.
                 l.Official = OfficialLap(s, lapStart);
                 bool byOfficial = SwimSplitDetector.OfficialUsable(l.Official, Race.Pool, s.Fps);
-                l.Found = SwimSplitDetector.Detect(result, s.Detector.Direction, s.Fps, lapStart, Race.Pool, byOfficial ? l.Official : null);
+                // (2.49.0) In a pool in yards the marks of the ropes are the 15 m marks (8.6 and 16.4 yd).
+                l.Found = SwimSplitDetector.Detect(result, s.Detector.Direction, s.Fps, lapStart, Race.Pool, byOfficial ? l.Official : null, Race.IsYards);
                 SwimSplitDetector.AddFifteenDelay(l.Found, s.Fps, Race.Pool, l.LapFrom > 0 && !IsDive(l.LapFrom), SwimPresets.StyleAt(Race, s.Wall));
                 double last = l.Found.Count > 0 ? l.Found.Max(f => f.Cues.Values.Max()) : double.NaN;
                 l.Wall = SwimSplitDetector.WallCues(result, s.Detector.Direction, s.Fps, last, lapStart, Race.Pool, s.Shortest);
@@ -1410,7 +1412,7 @@ namespace Kinovea.ScreenManager
                 int foundBefore = l.Found.Count;
                 if (!byOfficial)
                     SwimSplitDetector.KeepWithLength(l.Found, l.Wall, lapStart, s.Fps, Race.Pool, IsDive(lapFrom), s.PreviousSeconds,
-                        lapFrom > 0 && IsDive(lapFrom - Race.Pool), sameStyle);
+                        lapFrom > 0 && IsDive(lapFrom - Race.Pool), sameStyle, Race.IsYards);
                 if (l.Found.Count != foundBefore)
                 {
                     last = l.Found.Count > 0 ? l.Found.Max(f => f.Cues.Values.Max()) : double.NaN;
@@ -1419,7 +1421,7 @@ namespace Kinovea.ScreenManager
 
                 // The pace of the swimmer: the checkpoints not seen and the wall from the ones found.
                 double ratio = SwimSplitDetector.LastFiveRatio(WallKind(s.Wall), SwimPresets.StyleAt(Race, s.Wall));
-                l.PaceWall = SwimSplitDetector.AddPace(l.Found, l.Wall, Race.Pool, ratio, n);
+                l.PaceWall = SwimSplitDetector.AddPace(l.Found, l.Wall, Race.Pool, ratio, n, Race.IsYards);
 
                 // One checkpoint only (the swimmer far or hidden): the wall from it and the start of the length.
                 if (double.IsNaN(l.PaceWall))
@@ -3575,13 +3577,13 @@ namespace Kinovea.ScreenManager
                 }
 
                 double t = Timing.Seconds(timestamp, Race.StartTimestamp.Value);
-                done = string.Format(CultureInfo.InvariantCulture, SwimLang.T("✓ Πέρασμα {0}{1}: {2:0.00} s"), distance, Race.Unit, t);
+                done = string.Format(CultureInfo.InvariantCulture, SwimLang.T("✓ Πέρασμα {0}{1}: {2:0.00} s"), Race.DLabel(distance), Race.Unit, t);
 
                 // (2.9.5) The analyst's frame however far from the proposal: a time out of order is kept with the warning of S.
                 if (!SplitInOrder(distance, timestamp))
                 {
                     System.Media.SystemSounds.Exclamation.Play();
-                    done = "⚠ " + string.Format(CultureInfo.InvariantCulture, SwimLang.T("Πέρασμα {0}{1}: {2:0.00} s"), distance, Race.Unit, t) +
+                    done = "⚠ " + string.Format(CultureInfo.InvariantCulture, SwimLang.T("Πέρασμα {0}{1}: {2:0.00} s"), Race.DLabel(distance), Race.Unit, t) +
                         SwimLang.T("  ⚠ ο χρόνος δεν είναι ανάμεσα στα γειτονικά σημεία.");
                 }
 
@@ -3618,7 +3620,7 @@ namespace Kinovea.ScreenManager
             chosenSplit = distance;
             chosenSplitRace = Race;
             Status(string.Format(CultureInfo.InvariantCulture, SwimLang.T("Πέρασμα {0}{1}: {2:0.00} s · για αλλαγή: το σωστό καρέ με ← → και S («Πέρασμα»)· Backspace: η προηγούμενη τιμή."),
-                distance, Race.Unit, Timing.Seconds(split.Timestamp, Race.StartTimestamp.Value)), false);
+                Race.DLabel(distance), Race.Unit, Timing.Seconds(split.Timestamp, Race.StartTimestamp.Value)), false);
         }
 
         /// <summary>The checkpoint asked for: the row chosen (the latest choice), else the one of the proposal being checked (-1 none).</summary>
@@ -3694,7 +3696,7 @@ namespace Kinovea.ScreenManager
 
             double t = Timing.Seconds(timestamp, Race.StartTimestamp.Value);
             string message = string.Format(CultureInfo.InvariantCulture, SwimLang.T("Πέρασμα {0}{1}: {2:0.00} s (ήταν {3:0.00} s) · Backspace: η προηγούμενη τιμή."),
-                distance, Race.Unit, t, was);
+                Race.DLabel(distance), Race.Unit, t, was);
             bool warn = !SplitInOrder(distance, timestamp);
             if (warn)
             {

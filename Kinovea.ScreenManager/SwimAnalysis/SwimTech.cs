@@ -30,6 +30,12 @@ namespace Kinovea.ScreenManager
         /// <summary>Race: distance of the wall (0 for the start). Training: 0.</summary>
         public int Wall;
 
+        /// <summary>
+        /// (2.49.0) The place of the «15» (+15) of the phase from its wall, pool units: in a pool in yards the 15 m mark, 16.4 yd
+        /// (SwimRace.Mark15), else 15. The speeds to it and the rule of the breakout are measured there.
+        /// </summary>
+        public double Mark = 15.0;
+
         /// <summary>Training: number of the attempt of this kind (1, 2, …). Race: 0.</summary>
         public int Attempt;
 
@@ -406,6 +412,9 @@ namespace Kinovea.ScreenManager
             if (label.EndsWith(" 5", StringComparison.Ordinal) || label.EndsWith(" 10", StringComparison.Ordinal) || label.EndsWith(" 15", StringComparison.Ordinal) ||
                 label.EndsWith("+5", StringComparison.Ordinal) || label.EndsWith("+10", StringComparison.Ordinal) || label.EndsWith("+15", StringComparison.Ordinal))
                 label += unit;
+            // (2.49.0) In a pool in yards the «15» is the 15 m mark («Χρόνος 16.4yd», «−5 → +16.4»).
+            if (unit == "yd")
+                label = SwimRace.Mark15In(label);
 
             switch (metric.Unit)
             {
@@ -873,6 +882,7 @@ namespace Kinovea.ScreenManager
             double k = race.K;
             Dictionary<string, double> v = p.Values;
             v.Clear();
+            p.Mark = race.Mark15;
             p.SpeedNote = null;
             p.RuleNote = null;
             p.OutForSpeeds = p.OutDist;
@@ -914,7 +924,7 @@ namespace Kinovea.ScreenManager
                 set("t15", t15);
                 set("v0_5", vel(5, t5));
                 set("v5_10", vel(5, diff(t10, t5)));
-                set("v10_15", vel(5, diff(t15, t10)));
+                set("v10_15", vel(p.Mark - 10, diff(t15, t10)));
                 set("underwater", diff(p.Breakout, p.Entry));
                 // Distances are in pool units (μ. or yd), velocities in m/s.
                 // (2.35.0) The phases of a start the analyst's way: from the signal to the entry, from the entry to the breakout and from
@@ -975,7 +985,7 @@ namespace Kinovea.ScreenManager
                 set("inOut15", diff(o15, tIn));
                 set("v0_5", vel(5, o5));
                 set("v5_10", vel(5, diff(o10, o5)));
-                set("v10_15", vel(5, diff(o15, o10)));
+                set("v10_15", vel(p.Mark - 10, diff(o15, o10)));
                 set("underwater", diff(p.Breakout, p.Pushoff));
                 // (2.9.8) The speed from the push-off to the breakout (the "underwater" speed of a turn) and from the breakout to the head
                 // at +15; not from a distance estimated from the times (the speed after the breakout would be the one the estimate took).
@@ -1139,7 +1149,7 @@ namespace Kinovea.ScreenManager
             bool start = p.Kind == SwimPhaseKind.Start;
             // Where the underwater part starts: where the head went in (start) or is at the push-off (turn).
             double? headFrom = start ? HeadAtEntry(p) : p.HeadAtPushoff;
-            SwimBreakoutFix fix = SwimSpeedRules.Breakout(p.OutDist.Value, time, p.NextSpeed.Value, k, headFrom ?? 0, !start);
+            SwimBreakoutFix fix = SwimSpeedRules.Breakout(p.OutDist.Value, time, p.NextSpeed.Value, k, headFrom ?? 0, !start, p.Mark);
             if (!fix.Slower)
                 return;
 
@@ -1147,18 +1157,18 @@ namespace Kinovea.ScreenManager
             {
                 p.SlowAfterBreakout = true;
                 AddRule(p, string.Format(CultureInfo.InvariantCulture,
-                    SwimLang.T(start ? "⚠ έξοδος → 15: {0:0.00}, πιο αργά από την κολύμβηση μετά τα 15 ({1:0.00}): χάνει ταχύτητα στην έξοδο ή η απόσταση εξόδου μετρήθηκε πιο μακριά (έλεγξέ τη με 📍)"
-                        : "⚠ έξοδος → +15: {0:0.00}, πιο αργά από την κολύμβηση μετά τα +15 ({1:0.00}): χάνει ταχύτητα στην έξοδο ή η απόσταση εξόδου μετρήθηκε πιο μακριά (έλεγξέ τη με 📍)"),
-                    (15 - p.OutDist.Value) * k / time, p.NextSpeed.Value));
+                    MarkText(p, SwimLang.T(start ? "⚠ έξοδος → 15: {0:0.00}, πιο αργά από την κολύμβηση μετά τα 15 ({1:0.00}): χάνει ταχύτητα στην έξοδο ή η απόσταση εξόδου μετρήθηκε πιο μακριά (έλεγξέ τη με 📍)"
+                        : "⚠ έξοδος → +15: {0:0.00}, πιο αργά από την κολύμβηση μετά τα +15 ({1:0.00}): χάνει ταχύτητα στην έξοδο ή η απόσταση εξόδου μετρήθηκε πιο μακριά (έλεγξέ τη με 📍)")),
+                    (p.Mark - p.OutDist.Value) * k / time, p.NextSpeed.Value));
                 return;
             }
 
             p.OutForSpeeds = fix.Out;
             p.PushShift = fix.Shift;
             string note = string.Format(CultureInfo.InvariantCulture,
-                SwimLang.T(start ? "έξοδος → 15: {0:0.00} από τα σημάδια, γράφεται {1:0.00}, όσο η κολύμβηση μετά τα 15 (κανόνας: όχι πιο αργά)"
-                    : "έξοδος → +15: {0:0.00} από τα σημάδια, γράφεται {1:0.00}, όσο η κολύμβηση μετά τα +15 (κανόνας: όχι πιο αργά)"),
-                (15 - p.OutDist.Value) * k / time, (15 - fix.Out) * k / time);
+                MarkText(p, SwimLang.T(start ? "έξοδος → 15: {0:0.00} από τα σημάδια, γράφεται {1:0.00}, όσο η κολύμβηση μετά τα 15 (κανόνας: όχι πιο αργά)"
+                    : "έξοδος → +15: {0:0.00} από τα σημάδια, γράφεται {1:0.00}, όσο η κολύμβηση μετά τα +15 (κανόνας: όχι πιο αργά)")),
+                (p.Mark - p.OutDist.Value) * k / time, (p.Mark - fix.Out) * k / time);
             if (fix.Shift > 1e-9)
                 note += string.Format(CultureInfo.InvariantCulture, SwimLang.T("· όλη η υποβρύχια φάση {0:0.00} πιο κοντά στον τοίχο (και η αποκόλληση), η ταχύτητά της όπως από τα σημάδια"), fix.Shift);
             AddRule(p, note);
@@ -1301,18 +1311,19 @@ namespace Kinovea.ScreenManager
             if (!p.Breakout.HasValue || !at15.HasValue || !Usable(p))
                 return null;
 
-            string name = p.Kind == SwimPhaseKind.Start ? SwimLang.T("έξοδος → 15") : SwimLang.T("έξοδος → +15");
-            double span = 15 - Out(p);
+            // (2.49.0) To the «15» at its place (16.4 in a pool in yards: the 15 m mark).
+            string name = MarkText(p, p.Kind == SwimPhaseKind.Start ? SwimLang.T("έξοδος → 15") : SwimLang.T("έξοδος → +15"));
+            double span = p.Mark - Out(p);
             if (span <= 0)
             {
-                Note(p, string.Format(CultureInfo.InvariantCulture, SwimLang.T("{0}: η έξοδος ({1:0.0}) δεν είναι πριν από τα 15"), name, p.OutDist.Value));
+                Note(p, string.Format(CultureInfo.InvariantCulture, MarkText(p, SwimLang.T("{0}: η έξοδος ({1:0.0}) δεν είναι πριν από τα 15")), name, p.OutDist.Value));
                 return null;
             }
 
             double time = at15.Value - p.Breakout.Value;
             if (time <= 0)
             {
-                Note(p, string.Format(CultureInfo.InvariantCulture, SwimLang.T("{0}: το σημάδι της εξόδου είναι μετά το κεφάλι στα 15· έλεγξε τα σημάδια"), name));
+                Note(p, string.Format(CultureInfo.InvariantCulture, MarkText(p, SwimLang.T("{0}: το σημάδι της εξόδου είναι μετά το κεφάλι στα 15· έλεγξε τα σημάδια")), name));
                 return null;
             }
 
@@ -1322,6 +1333,12 @@ namespace Kinovea.ScreenManager
 
             Note(p, string.Format(CultureInfo.InvariantCulture, SwimLang.T("{0}: {1:0.00} m/s δεν γίνεται· έλεγξε την απόσταση της εξόδου και τα σημάδια"), name, speed));
             return null;
+        }
+
+        /// <summary>(2.49.0) A note with the «15» of the phase: in a pool in yards the 15 m mark («16.4»).</summary>
+        private static string MarkText(SwimTechPhase p, string text)
+        {
+            return p == null || Math.Abs(p.Mark - 15) < 1e-9 ? text : SwimRace.Mark15In(text);
         }
 
         /// <summary>(2.9.8) The distance where the head came out can give the speeds (else the note says why).</summary>
@@ -1503,12 +1520,13 @@ namespace Kinovea.ScreenManager
         /// after it (nextSpeed, m/s). k: metres per pool unit. (2.39.3) As fast to a millionth of a m/s (the same speed, other roundings
         /// of the times): not slower.
         /// </summary>
-        public static bool SlowerAfterBreakout(double outDist, double timeTo15, double nextSpeed, double k)
+        public static bool SlowerAfterBreakout(double outDist, double timeTo15, double nextSpeed, double k, double mark = 15)
         {
-            if (!(timeTo15 > 0) || !(nextSpeed > 0) || !(outDist > 0) || !(outDist < 15) || !(k > 0))
+            // (2.49.0) mark: the place of the «15» (16.4 in a pool in yards: the 15 m mark).
+            if (!(timeTo15 > 0) || !(nextSpeed > 0) || !(outDist > 0) || !(outDist < mark) || !(k > 0))
                 return false;
 
-            return (15 - outDist) * k / timeTo15 < nextSpeed - 1e-6;
+            return (mark - outDist) * k / timeTo15 < nextSpeed - 1e-6;
         }
 
         /// <summary>
@@ -1519,14 +1537,14 @@ namespace Kinovea.ScreenManager
         /// the water stays the one of the marks; not past the wall (then the marks are off). Not nearer than LeastOut from a wall, or than
         /// where the underwater part starts + the shortest way under the water. Moved false: as measured (Slower: the warning).
         /// </summary>
-        public static SwimBreakoutFix Breakout(double outDist, double timeTo15, double nextSpeed, double k, double from, bool turn)
+        public static SwimBreakoutFix Breakout(double outDist, double timeTo15, double nextSpeed, double k, double from, bool turn, double mark = 15)
         {
             SwimBreakoutFix fix = new SwimBreakoutFix { Out = outDist };
-            if (!SlowerAfterBreakout(outDist, timeTo15, nextSpeed, k))
+            if (!SlowerAfterBreakout(outDist, timeTo15, nextSpeed, k, mark))
                 return fix;
 
             fix.Slower = true;
-            double nearer = 15 - nextSpeed * timeTo15 / k;
+            double nearer = mark - nextSpeed * timeTo15 / k;
             double shift = outDist - nearer;
             double head = double.IsNaN(from) ? 0 : Math.Max(0, from);
             if (turn && head > 0 && shift > head + 1e-9)

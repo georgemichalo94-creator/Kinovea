@@ -694,7 +694,7 @@ namespace Kinovea.ScreenManager
             ResolveProposalsByMark(SwimMarkType.Split, timestamp);
 
             double t = Timing.Seconds(timestamp, Race.StartTimestamp.Value);
-            string message = string.Format(CultureInfo.InvariantCulture, SwimLang.T("Πέρασμα {0}{1}: {2:0.00} s"), distance, unit, t);
+            string message = string.Format(CultureInfo.InvariantCulture, SwimLang.T("Πέρασμα {0}{1}: {2:0.00} s"), Race.DLabel(distance), unit, t);
 
             // Sanity check against the neighbour checkpoints.
             SwimMark previous = Race.Checkpoints.Where(d => d < distance).Select(d => Race.GetSplit(d)).LastOrDefault(m => m != null);
@@ -1211,8 +1211,27 @@ namespace Kinovea.ScreenManager
             }
 
             pendingMeasure = SwimPickTarget.None;
+            // (2.49.0) In a pool in yards «16.4» and «8.6» are the 15 m marks (16.404, 8.596), and so are «15» and «10» (the analyst:
+            // «the 15 in yards is at 15 metres»; no mark at 15 or 10 yd).
+            if (Race.IsYards)
+            {
+                line1 = SnapMark(line1);
+                line2 = SnapMark(line2);
+            }
+
             StartCalibration(line1, line2);
             Status(CalibrationPrompt(), false);
+        }
+
+        /// <summary>(2.49.0) A line of a pool in yards near a 15 m mark (16.4, 8.6), or «15» or «10» (as in the files of before), at the mark.</summary>
+        private static double SnapMark(double line)
+        {
+            line = MarkLine(line);
+            if (Math.Abs(line - SwimRace.MarkOf15) < 0.06)
+                return SwimRace.MarkOf15;
+            if (Math.Abs(line - (25 - SwimRace.MarkOf15)) < 0.06)
+                return 25 - SwimRace.MarkOf15;
+            return line;
         }
 
         /// <summary>
@@ -1608,8 +1627,12 @@ namespace Kinovea.ScreenManager
             if (i >= 2)
                 rope = i % 2 == 0 ? SwimLang.T("στο σχοινί Α") : SwimLang.T("στο σχοινί Β");
 
-            return string.Format(CultureInfo.InvariantCulture,
+            string text = string.Format(CultureInfo.InvariantCulture,
                 SwimLang.T("📐 Κλικ {0}/4: η γραμμή των {1:0.##} {3} {2}, στην επιφάνεια του νερού. Esc: ακύρωση."), i + 1, line, rope, UnitLabel);
+            // (2.49.0) In a pool in yards the 15 m mark: which one it is.
+            if (Race != null && Race.IsYards && (Math.Abs(line - SwimRace.MarkOf15) < 1e-6 || Math.Abs(line - (25 - SwimRace.MarkOf15)) < 1e-6))
+                text += SwimLang.T(" (Το σημάδι των 15 μ. στα σχοινιά.)");
+            return text;
         }
 
         private string MeasurePrompt(SwimPickTarget target, int wall)
@@ -1815,15 +1838,16 @@ namespace Kinovea.ScreenManager
                     }
                 case SwimPickTarget.StartUnderwater:
                 case SwimPickTarget.StartBreakout:
+                    // (2.49.0) In a pool in yards the 15 m mark of the ropes (16.4 yd).
                     line1 = 5;
-                    line2 = Math.Min(15, pool);
+                    line2 = Race != null && Race.IsYards ? Race.Mark15 : Math.Min(15, pool);
                     break;
                 case SwimPickTarget.TurnUnderwater:
                     {
                         double wx = WallX(wall);
                         double dir = wx == 0 ? 1 : -1;
                         line1 = wx + dir * 5;
-                        line2 = wx + dir * Math.Min(15, pool);
+                        line2 = wx + dir * (Race != null && Race.IsYards ? Race.Mark15 : Math.Min(15, pool));
                         break;
                     }
                 case SwimPickTarget.FinishLastStroke:
@@ -3866,6 +3890,8 @@ namespace Kinovea.ScreenManager
         /// </summary>
         private string CheckOnOpen()
         {
+            // (2.49.0) An analysis in yards of before: the 15 m mark in its calibrations and its 📍 distances (once).
+            string yards = FixYardsMark();
             string gone = CheckPilotBreakouts();
             if (gone.Length > 0)
             {
@@ -3874,7 +3900,159 @@ namespace Kinovea.ScreenManager
             }
 
             string far = UnderwaterWarnings();
-            return gone + (gone.Length > 0 && far.Length > 0 ? "  " : "") + far;
+            string text = gone + (gone.Length > 0 && far.Length > 0 ? "  " : "") + far;
+            return yards + (yards.Length > 0 && text.Length > 0 ? "  " : "") + text;
+        }
+
+        /// <summary>
+        /// (2.49.0) The analyses in yards of a file saved before 2.49.0 (version 2): the analyst clicked the line «15» of the calibrations
+        /// on the 15 m mark of the ropes (16.4 yd; «10» = 25 − 15, on the 15 m mark of the far wall: 8.6 yd), which the calibration took for
+        /// 15 (10) yd. Once, when the file opens: the lines at their places and every distance measured with them (📍: the entry and the
+        /// breakout of the start, the breakouts of the turns, the entry after an exchange, the last stroke, the attempts of a training video)
+        /// moved with them. Along the pool the correction is exact (the perspective of the four clicks with the lines elsewhere is the same
+        /// one with an affine map of the x). A distance estimated from the times (≈) is not measured and stays; with a moving camera a
+        /// distance whose frame has no calibration stays. The text for the status ("" if nothing).
+        /// </summary>
+        private string FixYardsMark()
+        {
+            if (VideoFile == null || VideoFile.LoadedVersion >= 3)
+                return "";
+
+            VideoFile.LoadedVersion = SwimVideoFile.CurrentVersion;
+            List<SwimRace> yards = VideoFile.Races.Where(r => r != null && r.IsYards && r.Pool == 25).ToList();
+            List<SwimCalibration> old = VideoFile.Calibrations.Where(c => c != null && (MarkLine(c.Line1) != c.Line1 || MarkLine(c.Line2) != c.Line2)).ToList();
+            if (yards.Count == 0 || old.Count == 0)
+                return "";
+
+            int moved = 0;
+            foreach (SwimRace r in yards)
+                moved += FixYardsDistances(r);
+            foreach (SwimCalibration c in old)
+            {
+                c.Line1 = MarkLine(c.Line1);
+                c.Line2 = MarkLine(c.Line2);
+                // The homography again with the lines at their places (it is kept once made).
+                c.Validate();
+            }
+
+            MarkDirty();
+            Recompute();
+            return string.Format(CultureInfo.InvariantCulture, SwimLang.T("Γιάρδες: η γραμμή «15» της βαθμονόμησης είναι το σημάδι των 15 μ. (16.4 yd) και διορθώθηκαν {0} αποστάσεις του 📍."), moved);
+        }
+
+        /// <summary>(2.49.0) The place of a line of a calibration of a pool in yards: «15» the 15 m mark (16.4), «10» that of the far wall (8.6).</summary>
+        private static double MarkLine(double line)
+        {
+            if (Math.Abs(line - 15) < 1e-6)
+                return SwimRace.MarkOf15;
+            if (Math.Abs(line - 10) < 1e-6)
+                return 25 - SwimRace.MarkOf15;
+            return line;
+        }
+
+        /// <summary>
+        /// (2.49.0) A distance from a wall (wx: its x, 0 or the pool) measured with a calibration of the lines l1 and l2 of a pool in yards,
+        /// with the lines at their places (MarkLine: «15» at the 15 m mark, «10» at the one of the far wall). The four clicks stay, so the
+        /// new homography is the old one and then the affine map of x that takes l1 and l2 to their places: exact along the pool. Rounded
+        /// as a measurement (0.01).
+        /// </summary>
+        public static double MoveWithMarks(double value, double wx, double l1, double l2)
+        {
+            double n1 = MarkLine(l1), n2 = MarkLine(l2);
+            if ((n1 == l1 && n2 == l2) || Math.Abs(l2 - l1) < 1e-9)
+                return value;
+
+            double x = wx == 0 ? value : wx - value;
+            double moved = n1 + (x - l1) * (n2 - n1) / (l2 - l1);
+            return Math.Round(Math.Abs(moved - wx), 2);
+        }
+
+        /// <summary>(2.49.0) The 📍 distances of a race in yards with the lines of its calibrations at the 15 m marks (FixYardsMark). How many moved.</summary>
+        private int FixYardsDistances(SwimRace r)
+        {
+            int pool = 25, moved = 0;
+            Func<int, double> wallX = w => ((w / pool) % 2 == 1) ? pool : 0;
+            List<long> splits = r.Checkpoints.Where(d => d % pool == 0).Select(d => r.GetSplit(d)).Where(m => m != null).Select(m => m.Timestamp).OrderBy(t => t).ToList();
+            long start = r.StartTimestamp ?? long.MinValue;
+            long firstWall = splits.Count > 0 ? splits[0] : long.MaxValue;
+            Func<SwimMarkType, long, long, long?> first = (type, after, before) => r.Marks
+                .Where(m => m.Type == type && m.Timestamp > after && m.Timestamp < before)
+                .OrderBy(m => m.Timestamp).Select(m => (long?)m.Timestamp).FirstOrDefault();
+
+            // The calibration a distance was measured with: the one of the video (a fixed camera, a single calibration), else the one of
+            // the frame of its mark (null: none, the distance stays).
+            Func<long?, SwimCalibration> calibrationAt = frame =>
+            {
+                List<SwimCalibration> all = VideoFile.Calibrations.Where(c => c != null && c.IsValid).ToList();
+                if (all.Count == 0)
+                    return null;
+                if (Settings.FixedCamera || all.Count == 1)
+                    return frame.HasValue ? NearestCalibration(frame.Value) : all[0];
+                return frame.HasValue ? all.FirstOrDefault(c => SameFrame(c.Timestamp, frame.Value)) : null;
+            };
+
+            // A distance from a wall (x of the wall) measured with c, at the places of the 15 m marks.
+            Func<double?, double, SwimCalibration, double?> fix = (value, wx, c) =>
+            {
+                if (!value.HasValue || c == null)
+                    return value;
+
+                double result = MoveWithMarks(value.Value, wx, c.Line1, c.Line2);
+                if (Math.Abs(result - value.Value) > 1e-9)
+                    moved++;
+                return result;
+            };
+
+            if (r.StartTimestamp.HasValue)
+            {
+                SwimCalibration atEntry = calibrationAt(first(SwimMarkType.Entry, start, firstWall));
+                r.EntryDistHead = fix(r.EntryDistHead, 0, atEntry);
+                r.EntryDistHands = fix(r.EntryDistHands, 0, atEntry);
+                r.EntryDistHips = fix(r.EntryDistHips, 0, atEntry);
+                SwimCalibration atBreakout = calibrationAt(first(SwimMarkType.Breakout, start, firstWall));
+                r.BreakoutDist = fix(r.BreakoutDist, 0, atBreakout);
+                if (!r.UnderwaterEstimated)
+                    r.UnderwaterDist = fix(r.UnderwaterDist, 0, atBreakout);
+
+                if (r.Turns != null)
+                {
+                    foreach (KeyValuePair<int, SwimTurnManual> t in r.Turns.ToList())
+                    {
+                        if (t.Value == null)
+                            continue;
+
+                        SwimMark split = r.GetSplit(t.Key);
+                        long? frame = null;
+                        if (split != null)
+                        {
+                            long next = splits.Where(x => x > split.Timestamp).DefaultIfEmpty(long.MaxValue).First();
+                            frame = first(SwimMarkType.Breakout, split.Timestamp, next);
+                        }
+
+                        SwimCalibration at = calibrationAt(frame);
+                        if (!t.Value.UnderwaterEstimated)
+                            t.Value.UnderwaterDist = fix(t.Value.UnderwaterDist, wallX(t.Key), at);
+                        // The entry after an exchange: with a fixed camera (its frame is the one of the analysis).
+                        if (Settings.FixedCamera || VideoFile.Calibrations.Count == 1)
+                            t.Value.EntryDist = fix(t.Value.EntryDist, wallX(t.Key), at ?? calibrationAt(null));
+                    }
+                }
+
+                if (Settings.FixedCamera || VideoFile.Calibrations.Count == 1)
+                    r.FinishLastStrokeDist = fix(r.FinishLastStrokeDist, wallX(r.Distance), calibrationAt(r.GetSplit(r.Distance) != null ? (long?)r.GetSplit(r.Distance).Timestamp : null));
+            }
+
+            // The attempts of a training video: from the line 0, with a fixed camera.
+            if (r.PhaseValues != null && (Settings.FixedCamera || VideoFile.Calibrations.Count == 1))
+            {
+                foreach (SwimPhaseManual p in r.PhaseValues.Values.Where(v => v != null))
+                {
+                    p.EntryDist = fix(p.EntryDist, 0, calibrationAt(null));
+                    p.BreakoutDist = fix(p.BreakoutDist, 0, calibrationAt(null));
+                }
+            }
+
+            return moved;
         }
 
         private void RefreshTiming()
@@ -4151,6 +4329,7 @@ namespace Kinovea.ScreenManager
             file.Races.RemoveAll(r => r == null);
             foreach (SwimRace race in file.Races)
                 race.EnsureLists();
+            file.LoadedVersion = file.Version;
             file.Version = SwimVideoFile.CurrentVersion;
             file.VideoPath = path;
             if (file.Calibrations == null)

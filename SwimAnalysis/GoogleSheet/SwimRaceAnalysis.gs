@@ -7644,6 +7644,16 @@ function swimFormatTime_(t) {
  * { pb: {id, label, race, analysis}, elite: {...}, finalists: [{label, race, analysis}], benchmarks: {...} }.
  * compare.pb: το Race ID μιας άλλης ανάλυσης, "auto" για τον καλύτερο χρόνο του αθλητή ή κενό.
  */
+/**
+ * (2.36.0) Ένας αγώνας σύγκρισης (ΑΡ, αναφορά, φιναλίστ) σε γιάρδες χωρίς mark15 (μια ανάλυση πριν από το Kinovea 2.49.0, μια αναφορά)
+ * με το σημάδι των 15 μ. του αγώνα: οι αποστάσεις και οι ταχύτητες όπως του αγώνα. Ο ίδιος αγώνας.
+ */
+function swimSameMark_(other, race) {
+  if (other && race && race.mark15 !== undefined && other.poolUnit === 'yd' && other.mark15 === undefined && Number(other.pool) === Number(race.pool))
+    other.mark15 = race.mark15;
+  return other;
+}
+
 function swimComparisons_(race) {
   var out = { pb: null, elite: null, finalists: [], benchmarks: null };
   var pbId = race.compare && race.compare.pb ? String(race.compare.pb) : '';
@@ -7654,7 +7664,7 @@ function swimComparisons_(race) {
     try {
       var stored = swimStoredRace_(pbId);
       if (stored) {
-        var pr = swimNormalizeRace_(stored.race);
+        var pr = swimSameMark_(swimNormalizeRace_(stored.race), race);
         if (swimSameEvent_(pr, race)) {
           var pa = swimAnalyze_(pr);
           // 2.34.0: στα αγγλικά η φάση του αγώνα στα αγγλικά (Final, Heats…), όπως στις σελίδες.
@@ -7665,7 +7675,7 @@ function swimComparisons_(race) {
   }
 
   if (race.reference && race.reference.times && race.reference.times.length) {
-    var er = swimReferenceRace_(race.reference);
+    var er = swimSameMark_(swimReferenceRace_(race.reference), race);
     if (swimSameEvent_(er, race)) {
       out.elite = { id: String(race.reference.id || ''), label: String(race.reference.name || 'Elite'), race: er, analysis: swimAnalyze_(er) };
       // Ο τελικός: όλες οι αναφορές του ίδιου αγωνίσματος με την ίδια πηγή (π.χ. οι 8 φιναλίστ).
@@ -7675,7 +7685,7 @@ function swimComparisons_(race) {
           swimReferences_().references.forEach(function (r) {
             if (String(r.source || '').trim() !== source || !swimSameEvent_(r, race)) return;
             if (swimGenderCode_(r.gender) && swimGenderCode_(race.gender) && swimGenderCode_(r.gender) !== swimGenderCode_(race.gender)) return;
-            var fr = swimReferenceRace_(r);
+            var fr = swimSameMark_(swimReferenceRace_(r), race);
             out.finalists.push({ label: r.name, race: fr, analysis: swimAnalyze_(fr) });
           });
         } catch (e) { out.finalists = []; }
@@ -7691,6 +7701,7 @@ function swimComparisons_(race) {
       try {
         var fr = swimReferenceRace_({ id: 'final:' + (s.rank || '') + ':' + s.name, name: s.name, gender: race.gender, style: race.style,
           relay: race.relay, distance: race.distance, pool: race.pool, poolUnit: race.poolUnit, times: s.times });
+        swimSameMark_(fr, race);
         if (!swimSameEvent_(fr, race)) return;
         fromKinovea.push({ label: (s.rank ? s.rank + '. ' : '') + s.name, race: fr, analysis: swimAnalyze_(fr) });
       } catch (e) { /* χωρίς αυτόν */ }
