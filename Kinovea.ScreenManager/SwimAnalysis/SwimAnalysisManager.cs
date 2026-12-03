@@ -3959,7 +3959,7 @@ namespace Kinovea.ScreenManager
 
             MarkDirty();
             Recompute();
-            return string.Format(CultureInfo.InvariantCulture, SwimLang.T("Γιάρδες: η γραμμή «15» της βαθμονόμησης είναι το σημάδι των 15 μ. (16.4 yd) και διορθώθηκαν {0} αποστάσεις του 📍."), moved);
+            return string.Format(CultureInfo.InvariantCulture, SwimLang.T("Γιάρδες: η γραμμή «15» της βαθμονόμησης είναι το σημάδι των 15 μ. (16.4 yd)· αποστάσεις του 📍 που διορθώθηκαν: {0}."), moved);
         }
 
         /// <summary>
@@ -3983,7 +3983,7 @@ namespace Kinovea.ScreenManager
             MarkDirty();
             Recompute();
             return changed == 0 ? "" : string.Format(CultureInfo.InvariantCulture,
-                SwimLang.T("Γιάρδες: {0} αποστάσεις κάτω από το νερό ≈ (εκτίμηση από τους χρόνους) ξαναβγήκαν με το σημάδι των 15 μ. (16.4 yd)."), changed);
+                SwimLang.T("Γιάρδες: αποστάσεις κάτω από το νερό ≈ (εκτίμηση από τους χρόνους) που ξαναβγήκαν με το σημάδι των 15 μ. (16.4 yd): {0}."), changed);
         }
 
         /// <summary>(2.49.0) The place of a line of a calibration of a pool in yards: «15» the 15 m mark (16.4), «10» that of the far wall (8.6).</summary>
