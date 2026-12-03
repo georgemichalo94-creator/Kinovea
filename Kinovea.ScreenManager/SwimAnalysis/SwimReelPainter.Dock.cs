@@ -662,7 +662,9 @@ namespace Kinovea.ScreenManager
                 foreach (int at in d.DeltaAt)
                 {
                     bool done = d.Deltas.Any(p => p.D == at);
-                    g.DrawLine(done ? passed : coming, X(at), y - 4 * k, X(at), y + 4 * k);
+                    // (2.49.0) Each checkpoint at its place, as the swimmer (in yards the «15» at the 15 m mark, 16.4 yd).
+                    float xa = X(s.Race.Pos(at));
+                    g.DrawLine(done ? passed : coming, xa, y - 4 * k, xa, y + 4 * k);
                 }
             }
 
@@ -689,14 +691,14 @@ namespace Kinovea.ScreenManager
                 float h = Math.Max(2 * k, Math.Min(8 * k, (float)Math.Abs(p.Delta) * 60 * k)) * grow;
                 bool faster = p.Delta <= 0;
                 using (SolidBrush bar = new SolidBrush(faster ? zoneColors[1] : zoneColors[3]))
-                    g.FillRectangle(bar, X(p.D) - 4 * k, faster ? y - h : y, 8 * k, h);
+                    g.FillRectangle(bar, X(s.Race.Pos(p.D)) - 4 * k, faster ? y - h : y, 8 * k, h);
 
                 // The values of the last three (the one of the finish in the pill), each where it does not touch the next.
                 int fromLast = d.Deltas.Count - 1 - i;
                 if (fromLast > 2 || p.D >= distance || texts <= 0.01f)
                     continue;
                 string text = SwimReference.FormatDelta(p.Delta);
-                float lx = X(p.D) + 8 * k, lw = Width(g, text, value);
+                float lx = X(s.Race.Pos(p.D)) + 8 * k, lw = Width(g, text, value);
                 if (lx + lw > lastLabel - 6 * k)
                     continue;
                 Color c = faster ? SwimTheme.Green : Color.FromArgb(255, 122, 112);

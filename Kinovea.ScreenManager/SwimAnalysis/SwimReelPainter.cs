@@ -417,7 +417,8 @@ namespace Kinovea.ScreenManager
             if (last != null)
             {
                 bool finished = last.D >= s.Race.Distance;
-                string label = finished ? SwimLang.T("ΤΕΛΙΚΟΣ") : last.D.ToString(CultureInfo.InvariantCulture) + " " + UnitCaps(s.Race);
+                // (2.49.0) In a pool in yards the «15» of a length at the 15 m mark: «16.4 YD», «41.4 YD».
+                string label = finished ? SwimLang.T("ΤΕΛΙΚΟΣ") : s.Race.DLabel(last.D) + " " + UnitCaps(s.Race);
                 float labelWidth = SwimTheme.TrackedWidth(g, SwimLang.Upper(label), caption, 0.12f);
                 titleRight -= labelWidth + 14 * k;
                 float cp = ig.Fade(0.95);
@@ -701,7 +702,7 @@ namespace Kinovea.ScreenManager
             List<RectangleF> taken = new List<RectangleF>();
 
             List<SwimRow> rows = s.Computed.Rows.Where(row => row.D > 0 && row.D <= total).OrderBy(row => row.D).ToList();
-            List<SwimRow> steps = rows.Where(row => row.Vel.HasValue && row.D > row.PrevD && row.PassedAt(t) && row.D > x0 && row.PrevD < x1).ToList();
+            List<SwimRow> steps = rows.Where(row => row.Vel.HasValue && row.D > row.PrevD && row.PassedAt(t) && reel.Pos(row.D) > x0 && reel.Pos(row.PrevD) < x1).ToList();
             Font small = F(6.75f, k, false, FontStyle.Bold);
             float smallH = small.GetHeight(g);
             GraphicsState clipState = g.Save();
