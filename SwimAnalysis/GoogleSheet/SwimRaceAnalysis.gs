@@ -139,9 +139,15 @@
  *      Στο ύπτιο η πρώτη στιγμή της εκκίνησης «Ώθηση» (λωρίδα, φάσεις, διαφάνειες, posts), όπως ο πίνακας («Ώθηση από τον τοίχο»).
  * 2.35.1 (με το Kinovea 2.48.1): χωρίς την κάρτα σύνοψης του βίντεο στην πρώτη σελίδα του PDF του φύλλου (δεν τη θέλουμε πια): μια
  *      εικόνα «summary» που στέλνει ένα Kinovea πριν από την 2.48.1 δεν κρατιέται· οι πίνακες ξεκινούν πάλι στη γραμμή 12.
+ * 2.36.0 (με το Kinovea 2.49.0, μόνο οι πισίνες των γιαρδών): το «15» κάθε μήκους μετριέται στο σημάδι των 15 μ., στα 16.4 yd (ο
+ *      αναλυτής: «τα 15 στις γιάρδες είναι όντως στα 15 μέτρα»· race.mark15 = 15 ÷ 0.9144). Οι αποστάσεις και οι ταχύτητες από αυτό
+ *      (swimPos_: 0–16.4, 16.4–20, ο ΔΑΚ από τα 16.4 ως τον τοίχο), οι ετικέτες «16.4 yd» στο φύλλο, στο PDF, στις διαφάνειες και στα
+ *      posts (swimDLabel_, swimMark15Text_). Η συχνότητα της καθαρής κολύμβησης από όλους τους κύκλους του μήκους, από τον τοίχο (ή το
+ *      σήμα) ως τον επόμενο (τα 16.4–20 yd έχουν μόνο 1–2 χεριές), όσο ο αναλυτής δεν διόρθωσε τις χεριές του τμήματος· το μήκος κύκλου
+ *      ταχύτητα × 60 ÷ συχνότητα. Οι πισίνες των μέτρων και ένας αγώνας σε γιάρδες χωρίς mark15 (πριν από το Kinovea 2.49.0) όπως πριν.
  */
 
-var SWIM_VERSION = '2.35.1';
+var SWIM_VERSION = '2.36.0';
 var SWIM_APP_ID = 'kinovea-swim';
 var SWIM_INDEX_SHEET = 'Αγώνες';
 var SWIM_SUMMARY_SHEET = 'Αναλύσεις Αγώνων';
@@ -1954,6 +1960,10 @@ function swimNormalizeRace_(raw) {
   // από αυτήν (όπως στο Kinovea), αφού η είσοδος είναι κι αυτή χρόνος του βίντεο. Μόνο όταν υπάρχει (ίδιο αντικείμενο αλλιώς).
   var releaseMark = swimNum_(r.releaseMark);
   if (releaseMark !== null) race.releaseMark = releaseMark;
+  // (2.36.0) Στις γιάρδες το «15» κάθε μήκους μετριέται στο σημάδι των 15 μ. (Kinovea 2.49.0: mark15 = 16.4042, η θέση του σε yd):
+  // οι αποστάσεις, οι ταχύτητες και οι ετικέτες από αυτό (swimPos_). Μόνο όταν το στέλνει (ο αγώνας χωρίς αυτό μένει όπως ήταν).
+  var mark15 = swimNum_(r.mark15);
+  if (unit === 'yd' && mark15 !== null && mark15 > 10 && mark15 < 20) race.mark15 = mark15;
 
   var seen = {};
   (r.checkpoints || []).forEach(function (cp) {
@@ -2157,6 +2167,39 @@ function swimUnitLabel_(race) {
   return race && race.poolUnit === 'yd' ? 'yd' : swimT_('μ.');
 }
 
+/**
+ * (2.36.0) Η θέση ενός σημείου ελέγχου d στην πισίνα (σε μονάδες της πισίνας). Στις γιάρδες, με το mark15 του Kinovea (2.49.0), το «15»
+ * κάθε μήκους (15, 40, 65 …) είναι το σημάδι των 15 μ. στα 16.4 yd: εκεί μετρήθηκε ο χρόνος του. Σε όλες τις άλλες πισίνες, και στις
+ * γιάρδες χωρίς mark15 (μια ανάλυση πριν από αυτό), d.
+ */
+function swimPos_(race, d) {
+  var m = race && race.poolUnit === 'yd' ? race.mark15 : undefined;
+  if (m === undefined || m === null || !isFinite(m) || !(race.pool > 0)) return d;
+  var off = d - Math.floor((d + 1e-9) / race.pool) * race.pool;
+  return Math.abs(off - 15) < 1e-9 ? d - 15 + m : d;
+}
+
+/** (2.36.0) Το σημάδι των 15 μ. στις γιάρδες (mark15 του Kinovea 2.49.0): οι αποστάσεις και η συχνότητα του μήκους (swimAnalyze_). */
+function swimYdMark_(race) {
+  return swimPos_(race, 15) !== 15;
+}
+
+/** (2.36.0) Η ετικέτα ενός σημείου ελέγχου: «16.4» (41.4, 66.4 …) για το σημάδι των 15 μ. στις γιάρδες, αλλιώς ο αριθμός του. */
+function swimDLabel_(race, d) {
+  var p = swimPos_(race, d);
+  return p === d ? String(d) : (Math.round(p * 10) / 10).toFixed(1);
+}
+
+/**
+ * (2.36.0) Ένα κείμενο με το «15» της εκκίνησης ή της στροφής («0-15», «+15yd», «-5/+15», «έξοδος → 15») με το σημάδι των 15 μ. στις
+ * γιάρδες («0-16.4», «+16.4yd» …). Όπως είναι σε όλες τις άλλες πισίνες.
+ */
+function swimMark15Text_(race, s) {
+  if (!swimYdMark_(race)) return s;
+  var lab = swimDLabel_(race, 15);
+  return String(s).replace(/(^|[^0-9.,])15(?![0-9]|[.,][0-9])/g, function (all, pre) { return pre + lab; });
+}
+
 /** "50μ.", "25μ.", "25yd" (η τιμή της στήλης Πισίνα)· shown: στη γλώσσα του report ("50m"). */
 function swimPoolLabel_(race, shown) {
   return race.pool + (race.poolUnit === 'yd' ? 'yd' : (shown ? swimT_('μ.') : 'μ.'));
@@ -2333,6 +2376,15 @@ function swimSrMatches_(rate, segTime, ppc, strokes, auto) {
 }
 
 /**
+ * (2.36.0) Γιάρδες: ισχύει η συχνότητα από όλους τους κύκλους του μήκους όσο οι χεριές του τμήματος είναι αυτές των χρόνων (auto, ως
+ * 0.25: όχι διορθωμένες από τον αναλυτή).
+ */
+function swimSrLengthMatches_(rate, strokes, auto) {
+  return rate !== null && rate !== undefined && isFinite(rate) && rate > 0 && strokes > 0 &&
+    auto !== null && auto !== undefined && Math.abs(strokes - auto) <= 0.25;
+}
+
+/**
  * 2.11.0: ο τύπος της συχνότητας ενός τμήματος (στήλη I, γραμμή r): η συχνότητα από τους χρόνους των χεριών (row.srExact) και οι
  * χεριές τους (row.strokesAuto), γραμμένες μέσα στον τύπο, όσο οι χεριές της στήλης H είναι αυτές (όχι διορθωμένες) και συμφωνούν
  * με τη συχνότητα στον χρόνο της στήλης K (όπως το swimSrMatches_)· αλλιώς χεριές ÷ χρόνο. Έτσι μια διόρθωση των χεριών και στο
@@ -2345,7 +2397,9 @@ function swimSrFormula_(r, row) {
   var body = byStrokes;
   if (t !== null && t !== undefined && isFinite(t) && t > 0 && n !== null && n !== undefined && isFinite(n)) {
     var tv = swimFixed_(t, 4);
-    body = 'IF(AND(ABS(' + H + '-' + swimFixed_(n, 2) + ')<=0.25,ABS(' + tv + '*' + K + '/60*IF(' + two + ',2,1)-' + H + ')<=0.75),' + tv + ',' + byStrokes + ')';
+    // (2.36.0) Γιάρδες: η συχνότητα του μήκους όσο οι χεριές της στήλης H είναι αυτές των χρόνων (swimSrLengthMatches_).
+    if (row.srLength) body = 'IF(ABS(' + H + '-' + swimFixed_(n, 2) + ')<=0.25,' + tv + ',' + byStrokes + ')';
+    else body = 'IF(AND(ABS(' + H + '-' + swimFixed_(n, 2) + ')<=0.25,ABS(' + tv + '*' + K + '/60*IF(' + two + ',2,1)-' + H + ')<=0.75),' + tv + ',' + byStrokes + ')';
   }
   return '=IF(OR(' + H + '="",' + H + '=0,' + K + '=""),"",' + body + ')';
 }
@@ -2390,6 +2444,9 @@ function swimAnalyze_(race) {
 
   var hasStrokes = race.strokes.length > 0;
   var step = race.strokeRounding;
+  // (2.36.0) Η θέση κάθε σημείου στην πισίνα: στις γιάρδες με το mark15 το «15» κάθε μήκους στα 16.4 yd (swimPos_), αλλιώς d.
+  var P = function (d) { return swimPos_(race, d); };
+  var ydMark = swimYdMark_(race);
 
   // ---- Σημεία ελέγχου / τμήματα
   var lastT = null;
@@ -2406,12 +2463,12 @@ function swimAnalyze_(race) {
 
     // Ταχύτητες σε m/s (στις γιάρδες και σε yd/s).
     row.segTime = (row.t !== null && tPrev !== null) ? row.t - tPrev : null;
-    row.vel = row.segTime !== null && row.segTime > 0 ? (row.d - row.prevD) * k / row.segTime : null;
-    row.velYd = yards && row.segTime !== null && row.segTime > 0 ? (row.d - row.prevD) / row.segTime : null;
-    row.avgVel = row.t !== null && row.t > 0 ? row.d * k / row.t : null;
+    row.vel = row.segTime !== null && row.segTime > 0 ? (P(row.d) - P(row.prevD)) * k / row.segTime : null;
+    row.velYd = yards && row.segTime !== null && row.segTime > 0 ? (P(row.d) - P(row.prevD)) / row.segTime : null;
+    row.avgVel = row.t !== null && row.t > 0 ? P(row.d) * k / row.t : null;
 
     if (row.t !== null) {
-      if (lastT !== null && row.t <= lastT) warnings.push(swimTF_('Ο χρόνος στα {0} δεν είναι μεγαλύτερος από τον προηγούμενο.', row.d + swimUnitLabel_(race)));
+      if (lastT !== null && row.t <= lastT) warnings.push(swimTF_('Ο χρόνος στα {0} δεν είναι μεγαλύτερος από τον προηγούμενο.', swimDLabel_(race, row.d) + swimUnitLabel_(race)));
       lastT = row.t;
     }
 
@@ -2430,6 +2487,16 @@ function swimAnalyze_(race) {
       // 2.11.0: η συχνότητα από τους χρόνους των χεριών με ολόκληρους κύκλους (στο ελεύθερο και στο ύπτιο από ένα χέρι στο
       // ίδιο χέρι), ώστε η διαφορά ανάμεσα στα δύο χέρια να μην αλλάζει την τιμή.
       row.srExact = swimCycleRate_(race.strokes, barriers, vPrev, vRow, row.ppc);
+      // (2.36.0) Στις γιάρδες (mark15) η συχνότητα της καθαρής κολύμβησης από όλους τους κύκλους του μήκους, από τον τοίχο (ή το σήμα)
+      // ως τον επόμενο τοίχο: τα 16.4–20 yd έχουν μόνο 1–2 χεριές. Χωρίς τους χρόνους των δύο τοίχων όπως στα μέτρα (του τμήματος).
+      if (ydMark && row.isFree) {
+        var wA = lastWall === 0 ? 0 : videoAt[lastWall], wB = videoAt[nextWall];
+        var lenRate = wA !== undefined && wB !== undefined ? swimCycleRate_(race.strokes, barriers, wA, wB, row.ppc) : null;
+        if (lenRate !== null) {
+          row.srExact = lenRate;
+          row.srLength = true;
+        }
+      }
     }
     // Χεριές ανά τμήμα όπως γράφτηκαν: αναφορές χωρίς πατήματα (π.χ. από το Excel) ή αριθμοί που επιβεβαίωσε / διόρθωσε
     // ο αναλυτής στο Kinovea σε κάθε πέρασμα. Έχουν προτεραιότητα από το μέτρημα των πατημάτων.
@@ -2448,7 +2515,10 @@ function swimAnalyze_(race) {
     // αναλυτή) και συμφωνούν μαζί τους (οι χεριές που δίνει η συχνότητα στον χρόνο του τμήματος απέχουν ως 0.75 χεριά)· αλλιώς
     // χεριές ÷ χρόνο: η διόρθωση του αναλυτή, πατήματα που λείπουν ή είναι διπλά. Ο ίδιος κανόνας στον τύπο της στήλης I
     // (swimSrFormula_) και στο Kinovea.
-    row.srTimes = row.sr !== null && swimSrMatches_(row.srExact, row.segTime, row.ppc, row.strokes, row.strokesAuto);
+    // (2.36.0) Η συχνότητα του μήκους (γιάρδες) όσο οι χεριές του τμήματος είναι αυτές των χρόνων (όχι διορθωμένες από τον αναλυτή)·
+    // αλλιώς χεριές ÷ χρόνο, όπως στα μέτρα (ο ίδιος κανόνας στον τύπο της στήλης I).
+    row.srTimes = row.sr !== null && (row.srLength ? swimSrLengthMatches_(row.srExact, row.strokes, row.strokesAuto)
+      : swimSrMatches_(row.srExact, row.segTime, row.ppc, row.strokes, row.strokesAuto));
     if (row.srTimes) row.sr = row.srExact;
     // 2.19.0: το μήκος κύκλου από την ταχύτητα και τη συχνότητα του τμήματος (ταχύτητα × 60 ÷ συχνότητα), η απόσταση ανά χεριά το
     // μισό του στο ελεύθερο / ύπτιο. Με τη συχνότητα από χεριές ÷ χρόνο είναι ο ίδιος αριθμός με τα μέτρα ÷ χεριές· με τη συχνότητα
@@ -2570,7 +2640,7 @@ function swimAnalyze_(race) {
   // 2.19.0: οι κύκλοι και οι χεριές κάθε τμήματος από τη συχνότητά του, ώστε το μήκος όλου να είναι η ταχύτητα της καθαρής
   // κολύμβησης ÷ τη συχνότητά της, όπως σε κάθε τμήμα.
   var cyc = 0, cycT = 0, cs = 0, cd = 0, cc = 0;
-  rows.forEach(function (r) { if (r.sr !== null) { var c = r.sr * r.segTime / 60; cyc += c; cycT += r.segTime; cc += c; cs += c * r.ppc; cd += (r.d - r.prevD) * k; } });
+  rows.forEach(function (r) { if (r.sr !== null) { var c = r.sr * r.segTime / 60; cyc += c; cycT += r.segTime; cc += c; cs += c * r.ppc; cd += (P(r.d) - P(r.prevD)) * k; } });
   var daks = blocks.filter(function (b) { return b.dak !== null; }).map(function (b) { return b.dak; });
   var summary = {
     finalTime: finish.tFinish,
@@ -2609,6 +2679,8 @@ function swimAnalyze_(race) {
  */
 function swimBlocks50_(race, rows) {
   var pool = race.pool, k = race.k || 1, dist = race.distance;
+  // (2.36.0) Οι αποστάσεις στην πισίνα (γιάρδες με mark15: το «15» στα 16.4 yd).
+  var P = function (d) { return swimPos_(race, d); };
   var byD = {};
   rows.forEach(function (r) { byD[r.d] = r; });
   var inRange = function (r, a, b) { return r.prevD >= a - 1e-9 && r.d <= b + 1e-9; };
@@ -2641,7 +2713,7 @@ function swimBlocks50_(race, rows) {
       if (!win.length || !complete(win)) { ok = false; break; }
       win.forEach(function (r) { if (r.strokes !== null) { any = true; sumS += r.strokes; } });
       sumT += aw.t - a15.t;
-      sumW += aw.d - a15.d;
+      sumW += P(aw.d) - P(a15.d);
     }
     if (ok && any && sumW > 0) {
       blk.dak = (sumS + sumT) / (sumW * k / 10);
@@ -2654,7 +2726,7 @@ function swimBlocks50_(race, rows) {
       if (r.sr === null || !inRange(r, b, e)) return;
       // 2.19.0: οι κύκλοι και οι χεριές από τη συχνότητα του τμήματος (όπως στο σύνολο).
       var c = r.sr * r.segTime / 60;
-      cyc += c; ct += r.segTime; cc += c; cs += c * r.ppc; cd += (r.d - r.prevD) * k;
+      cyc += c; ct += r.segTime; cc += c; cs += c * r.ppc; cd += (P(r.d) - P(r.prevD)) * k;
     });
     blk.sr = ct > 0 ? cyc * 60 / ct : null;
     blk.dps = cs > 0 ? cd / cs : null;
@@ -3074,7 +3146,8 @@ function swimCleanFormulas_(rowsSel, T0, K) {
     // 2.19.0: οι κύκλοι και οι χεριές του τμήματος από τη συχνότητά του (I × χρόνος ÷ 60), όπως το swimAnalyze_.
     cyc.push('IF(' + okI + ',I' + r + '*K' + r + '/60,0)');
     str.push('IF(' + okI + ',I' + r + '*K' + r + '/60' + (x.row.ppc === 1 ? '' : '*' + x.row.ppc) + ',0)');
-    dst.push('IF(' + okI + ',' + (x.row.d - x.row.prevD) + mult + ',0)');
+    // (2.36.0) Η απόσταση του τμήματος στην πισίνα (γιάρδες με mark15: από τα 16.4 yd, x.len).
+    dst.push('IF(' + okI + ',' + (x.len !== undefined ? x.len : x.row.d - x.row.prevD) + mult + ',0)');
     rate.push('IF(' + okI + ',I' + r + '*K' + r + ',0)');
     rateT.push('IF(' + okI + ',K' + r + ',0)');
   });
@@ -3144,7 +3217,8 @@ function swimDakFormula_(race, rowOf, b, perYard) {
     counts.push('COUNT(H' + (r15 + 1) + ':H' + rw + ')');
     missing.push(swimStrokesMissing_(race, 'H' + (r15 + 1) + ':H' + rw));
     blanks.push('B' + rw + '=""', 'B' + r15 + '=""');
-    width += Math.min(w + pool, e) - (w + 15);
+    // (2.36.0) Γιάρδες με mark15: από τα 16.4 yd (swimPos_) ως τον τοίχο.
+    width += swimPos_(race, Math.min(w + pool, e)) - swimPos_(race, w + 15);
   }
   if (!times.length || width <= 0) return '';
   var div = perYard ? width / 10 : width * race.k / 10;
@@ -3224,7 +3298,13 @@ function swimBuildRaceLayout_(race, analysis, extras, paging) {
   L.rN = L.rowOf[race.distance] !== undefined ? L.rowOf[race.distance] : L.lastRow;
   L.FT = '$B$' + L.rN;
   L.cleanSel = [];
-  L.rows.forEach(function (row, i) { if (row.isFree && i > 0) L.cleanSel.push({ i: i, row: row }); });
+  L.rows.forEach(function (row, i) {
+    if (!(row.isFree && i > 0)) return;
+    var x = { i: i, row: row };
+    // (2.36.0) Γιάρδες με mark15: η απόσταση του τμήματος από τη θέση του «15» (16.4 yd), για τους τύπους της καθαρής κολύμβησης.
+    if (swimYdMark_(race)) x.len = Math.round((swimPos_(race, row.d) - swimPos_(race, row.prevD)) * 1e6) / 1e6;
+    L.cleanSel.push(x);
+  });
 
   swimLayoutHeader_(L);
   swimLayoutTiles_(L, false);
@@ -3308,8 +3388,8 @@ function swimLayoutTiles_(L, values) {
       sub: L.yards ? '=IF(' + L.FT + '="","m/s",TEXT(' + race.distance + '/' + L.FT + ',"0.00")&" yd/s")' : 'm/s', key: 'avgVel' },
     { cap: swimT_('ΣΥΧΝΟΤΗΤΑ'), val: cleanAll.sr, fmt: SWIM_FMT.sr, sub: swimT_(race.strokesPer50 ? 'κύκλοι/λεπτό · ολόκληρα 50άρια' : 'κύκλοι/λεπτό · καθαρή κολύμβηση'), key: 'sr' },
     { cap: swimT_('ΜΗΚΟΣ ΧΕΡΙΑΣ'), val: cleanAll.dps, fmt: SWIM_FMT.dps, sub: swimT_(L.yards ? 'm/χεριά (yd: ÷0.9144)' : (race.strokesPer50 ? 'm/χεριά · ολόκληρα 50άρια' : 'm/χεριά · καθαρή κολύμβηση')), key: 'dps' },
-    { cap: swimT_('ΕΚΚΙΝΗΣΗ 0-15') + L.U.replace('.', '').toUpperCase(), val: r15 !== undefined ? '=IF(B' + r15 + '="","",B' + r15 + ')' : '', fmt: SWIM_FMT.time, sub: swimT_('δευτερόλεπτα από το σήμα'), key: 'start15' },
-    { cap: swimT_('ΣΤΡΟΦΕΣ'), val: values && L.turnFirst !== null ? '=IF(C' + (L.c1 + 1) + '="","",C' + (L.c1 + 1) + ')' : '', fmt: SWIM_FMT.pct, sub: swimT_('% του χρόνου (-5/+15)'), key: 'turnsPct' }
+    { cap: swimMark15Text_(race, swimT_('ΕΚΚΙΝΗΣΗ 0-15')) + L.U.replace('.', '').toUpperCase(), val: r15 !== undefined ? '=IF(B' + r15 + '="","",B' + r15 + ')' : '', fmt: SWIM_FMT.time, sub: swimT_('δευτερόλεπτα από το σήμα'), key: 'start15' },
+    { cap: swimT_('ΣΤΡΟΦΕΣ'), val: values && L.turnFirst !== null ? '=IF(C' + (L.c1 + 1) + '="","",C' + (L.c1 + 1) + ')' : '', fmt: SWIM_FMT.pct, sub: swimMark15Text_(race, swimT_('% του χρόνου (-5/+15)')), key: 'turnsPct' }
   ];
   tiles.forEach(function (t, i) {
     var c = 1 + 2 * i;
@@ -3388,7 +3468,7 @@ function swimEntryHead_(race) {
  * έξοδος → 15), μαζί οι ταχύτητες των φάσεων (2.20.0) εκεί που τελειώνει η καθεμιά· όχι η είσοδος των ισχίων ούτε οι ταχύτητες
  * ισχίων και ποδιών. [κλειδί, είδος, μορφή, τίτλος]· 'formula': τύπος του φύλλου.
  */
-function swimStartColumns_(U, head) {
+function swimStartColumns_(U, head, race) {
   // 2.27.0: η είσοδος του κεφαλιού (Kinovea 2.41.0: manual.entryHead, entryDistHead, entryVelHead)· οι αναλύσεις πριν από αυτό με
   // την είσοδο των χεριών όπως ήταν.
   return [
@@ -3407,15 +3487,16 @@ function swimStartColumns_(U, head) {
     ['breakoutDist', 'manual', SWIM_FMT.vel, swimTF_('Απόσταση Εξόδου από το νερό (κεφάλι) ({0})', U)],
     ['entryBreakoutVel', 'auto', SWIM_FMT.vel, swimT_('Ταχύτητα: είσοδος → έξοδος (m/s)')],
     ['signalBreakoutVel', 'auto', SWIM_FMT.vel, swimT_('Μέση ταχύτητα από το σήμα έως την έξοδο (m/s)')],
-    ['t15', 'formula', SWIM_FMT.time, swimTF_('Χρόνος 15{0} (sec)', U)],
-    ['breakout15Vel', 'auto', SWIM_FMT.vel, swimTF_('Ταχύτητα: έξοδος → 15{0} (m/s)', U)]
+    // (2.36.0) Στις γιάρδες με mark15 το σημάδι των 15 μ. (16.4yd).
+    ['t15', 'formula', SWIM_FMT.time, swimMark15Text_(race, swimTF_('Χρόνος 15{0} (sec)', U))],
+    ['breakout15Vel', 'auto', SWIM_FMT.vel, swimMark15Text_(race, swimTF_('Ταχύτητα: έξοδος → 15{0} (m/s)', U))]
   ];
 }
 
 function swimLayoutStart_(L) {
   var g = L.g, U = L.U, r0 = L.startRow;
   g.section(r0, swimT_('Εκκίνηση (χρόνοι από το σήμα εκκίνησης)'), L.LAST);
-  var defs = swimStartColumns_(U, swimEntryHead_(L.race));
+  var defs = swimStartColumns_(U, swimEntryHead_(L.race), L.race);
   g.headers(r0 + 1, defs.map(function (d) { return d[3]; }));
   var rv = r0 + 2;
   // Η στήλη κάθε τιμής (για τους τύπους της σύγκρισης, swimLayoutCompare_).
@@ -3453,7 +3534,7 @@ function swimLayoutTiming_(L) {
   var sec = T0 - 2;
   g.section(sec, swimT_('Χρόνοι & Χεριές (Timing Data)'), L.WIDE);
   var labels = [
-    'Distance (' + (L.yards ? 'yd' : 'm') + ')', 'Time (s)', 'Vel (m/s)', 'Dif Time 25', 'Dif 50', 'Turn time -5/+15',
+    'Distance (' + (L.yards ? 'yd' : 'm') + ')', 'Time (s)', 'Vel (m/s)', 'Dif Time 25', 'Dif 50', swimMark15Text_(race, 'Turn time -5/+15'),
     'Swolf / Total Strokes by 50', swimT_('Χεριές τμήματος'), 'StrRate (Cycles/min)', 'Distance Per Stroke (m/stroke)',
     // 2.9.5: στη στήλη L ο ΔΑΚ κάθε 50άρι (στη γραμμή όπου τελειώνει, από τον πίνακα «Ανά 50») αντί για τη μέση ταχύτητα από την εκκίνηση.
     // 2.11.0: μία στήλη συχνότητας (η StrRate, swimSrFormula_)· το μήκος κύκλου στη θέση της «SR από χρόνους χεριών».
@@ -3472,7 +3553,9 @@ function swimLayoutTiming_(L) {
     var r = T0 + i;
     var p = r - 1;
     var B = 'B' + r, Bp = 'B' + p;
-    g.set(r, 1, row.d, swimF_(null, 'label'));
+    // (2.36.0) Στις γιάρδες με mark15 το «15» κάθε μήκους στη θέση του (16.4 yd): οι ταχύτητες της στήλης C (και O) από τη στήλη A.
+    var pos = swimPos_(race, row.d);
+    g.set(r, 1, pos, swimF_(pos !== row.d ? '0.0' : null, 'label'));
     g.set(r, 2, '', swimF_(SWIM_FMT.time, 'input'));
 
     // Ταχύτητα τμήματος. Στα τμήματα εκκίνησης / στροφής / τελευταίων 5μ. (πορτοκαλί) είναι συμβατική:
@@ -3678,10 +3761,11 @@ function swimLayoutTurns_(L) {
   head[TC.kicks] = swimT_('Δελφινισμοί');
   head[TC.uwDist] = swimTF_('Μέτρα κάτω από το νερό ({0})', U);
   head[TC.uwSpeed] = swimT_(SWIM_TURN_UW_SPEED ? 'Υποβρύχια ταχύτητα: αποκόλληση → έξοδος (m/s)' : 'Μέση ταχύτητα από στροφή έως έξοδο (m/s)');
-  head[TC.out15] = swimTF_('Τοίχος → κεφάλι στα +15{0} (s)', U);
-  head[TC.bo15] = swimTF_('Ταχύτητα: έξοδος → +15{0} (m/s)', U);
-  head[TC.inOut] = swimTF_('Χρόνος -5/+15{0} (s)', U);
-  head[TC.inOutVel] = swimTF_('Μέση ταχύτητα -5/+15{0} (m/s)', U);
+  // (2.36.0) Στις γιάρδες με mark15 το +15 είναι το σημάδι των 15 μ. (+16.4yd).
+  head[TC.out15] = swimMark15Text_(race, swimTF_('Τοίχος → κεφάλι στα +15{0} (s)', U));
+  head[TC.bo15] = swimMark15Text_(race, swimTF_('Ταχύτητα: έξοδος → +15{0} (m/s)', U));
+  head[TC.inOut] = swimMark15Text_(race, swimTF_('Χρόνος -5/+15{0} (s)', U));
+  head[TC.inOutVel] = swimMark15Text_(race, swimTF_('Μέση ταχύτητα -5/+15{0} (m/s)', U));
   head[TC.pct] = swimT_('Ποσοστό στον τελικό χρόνο');
   g.headers(cur + 1, head.slice(1).concat(['']));
   // Το ποσοστό, τελευταίο, στις στήλες 14–15.
@@ -3807,7 +3891,7 @@ function swimLayoutComposition_(L) {
   cur = swimKeep_(L, cur, 'composition');
   g.section(cur, swimT_('Σύνθεση αγώνα (ποσοστό του συνολικού χρόνου)'), L.LAST);
   g.headers(cur + 1, [swimT_('Φάση'), swimT_('Χρόνος (s)'), swimT_('Ποσοστό')]);
-  g.set(cur + 1, 5, swimTF_('Εκκίνηση: 0-15{0} · Στροφές: -5/+15{0} · Τερματισμός: τελευταία 5{0}', U), { italic: true, color: '#555555', size: 9 });
+  g.set(cur + 1, 5, swimMark15Text_(race, swimTF_('Εκκίνηση: 0-15{0} · Στροφές: -5/+15{0} · Τερματισμός: τελευταία 5{0}', U)), { italic: true, color: '#555555', size: 9 });
   g.merge(cur + 1, 5, cur + 1, L.LAST);
   var c1 = cur + 2;
   var r15first = rowOf[15];
@@ -3834,13 +3918,15 @@ function swimLayoutComposition_(L) {
 
   // Σημειώσεις δίπλα στη σύνθεση
   var notes = [
-    swimTF_('ΔΑΚ = (Χεριές + Χρόνος από τα 15{0} έως τον τοίχο) / (μέτρα / 10), για κάθε μήκος: σε πισίνα 50μ. /3,5 όπως στο Excel, σε πισίνα 25 /1,0 ανά μήκος.', U) +
+    swimMark15Text_(race, swimTF_('ΔΑΚ = (Χεριές + Χρόνος από τα 15{0} έως τον τοίχο) / (μέτρα / 10), για κάθε μήκος: σε πισίνα 50μ. /3,5 όπως στο Excel, σε πισίνα 25 /1,0 ανά μήκος.', U)) +
       (L.yards ? swimT_(' Σε γιάρδες και «ανά 10yd».') : ''),
-    swimTF_('StrRate, DPS, SL μόνο στην καθαρή κολύμβηση (15{0} μετά τον τοίχο έως 5{0} πριν τον επόμενο). DPS: μέτρα ανά χεριά (ελ./υπτ. ανά χέρι) · SL: μέτρα ανά κύκλο = ταχύτητα × 60 ÷ StrRate.', U),
+    swimMark15Text_(race, swimTF_('StrRate, DPS, SL μόνο στην καθαρή κολύμβηση (15{0} μετά τον τοίχο έως 5{0} πριν τον επόμενο). DPS: μέτρα ανά χεριά (ελ./υπτ. ανά χέρι) · SL: μέτρα ανά κύκλο = ταχύτητα × 60 ÷ StrRate.', U)),
     swimTF_('Πορτοκαλί ταχύτητα: τμήμα εκκίνησης / στροφής / τελευταίων 5{0} – συμβατική (στον τοίχο μετράει η επαφή, όχι το κεφάλι). Σύγκρινε εκεί τους χρόνους.', U),
     swimT_('Χρόνος στροφής: ανάποδη (ελεύθερο/ύπτιο) από την τελευταία είσοδο χεριού έως την αποκόλληση · ανοιχτή (πεταλούδα, πρόσθιο, αλλαγή στυλ) από την επαφή στον τοίχο · σκυταλοδρομία: χρόνος αλλαγής.'),
     swimT_('StrRate: από τους χρόνους των χεριών (60 ÷ χρόνος κύκλου, όπως η συχνότητα του βίντεο) όπου συμφωνούν με τις χεριές του τμήματος, αλλιώς χεριές ÷ χρόνο · Λευκά: πληκτρολόγηση · Γαλάζια: αυτόματα από το Kinovea · Γκρι: τύποι.') +
-      (L.yards ? swimT_(' Ταχύτητες σε m/s (1yd = 0,9144μ.), με τις τιμές σε yd/s στις τελευταίες στήλες.') : '')
+      (L.yards ? swimT_(' Ταχύτητες σε m/s (1yd = 0,9144μ.), με τις τιμές σε yd/s στις τελευταίες στήλες.') : '') +
+      // (2.36.0) Γιάρδες με mark15: το «15» στο σημάδι των 15 μ. και η συχνότητα από όλους τους κύκλους του μήκους.
+      (swimYdMark_(race) ? swimT_(' Το «15» είναι το σημάδι των 15μ. (16.4yd)· η StrRate από όλους τους κύκλους κάθε μήκους.') : '')
   ];
   notes.forEach(function (t, i) {
     g.set(c1 + i, 5, t, { italic: true, color: '#555555', size: 9, wrap: true });
@@ -3907,7 +3993,8 @@ function swimLayoutCompare_(L) {
   g.merge(cur + 1, 1, cur + 1, L.LAST);
   cur += 2;
 
-  var hdr = function (labels) { g.headers(cur, labels.map(swimT_)); cur++; };
+  // (2.36.0) Στις γιάρδες με mark15 το «15» των τίτλων ως το σημάδι των 15 μ. (16.4yd), μετά τη μετάφραση.
+  var hdr = function (labels) { g.headers(cur, labels.map(function (h) { return swimMark15Text_(race, swimT_(h)); })); cur++; };
   var cell = function (r, c, v, fmt, kind) { g.set(r, c, v, swimF_(fmt, kind || 'formula')); };
   // 2.15.0: οι τιμές ενός τμήματος (χρόνος, ταχύτητα, χεριές, συχνότητα) του PB / της αναφοράς μόνο για το ίδιο τμήμα: μια αναφορά με
   // χρόνους μόνο ανά 50 έχει στα 50 το 0–50, όχι το 45–50 του αγώνα. Οι χρόνοι στα σημεία (αθροιστικοί) συγκρίνονται πάντα.
@@ -3933,7 +4020,9 @@ function swimLayoutCompare_(L) {
     var r = cur + i, tr = T0 + i;
     var pr = swimRowAt_(pbA, row.d), er = swimRowAt_(elA, row.d);
     var ps = same(pbA, row), es = same(elA, row);
-    g.set(r, 1, row.d, swimF_(null, 'label'));
+    // (2.36.0) Γιάρδες με mark15: το «15» στη θέση του (16.4).
+    var pos = swimPos_(race, row.d);
+    g.set(r, 1, pos, swimF_(pos !== row.d ? '0.0' : null, 'label'));
     cell(r, 2, pr ? swimV_(pr.t) : '', SWIM_FMT.time, 'auto');
     cell(r, 3, '=IF(B' + tr + '="","",B' + tr + ')', SWIM_FMT.time);
     cell(r, 4, er ? swimV_(er.t) : '', SWIM_FMT.time, 'auto');
@@ -3965,7 +4054,8 @@ function swimLayoutCompare_(L) {
   rows.forEach(function (row, i) {
     var r = cur + i, tr = T0 + i;
     var pr = same(pbA, row), er = same(elA, row);
-    g.set(r, 1, row.d, swimF_(null, 'label'));
+    var pos = swimPos_(race, row.d);
+    g.set(r, 1, pos, swimF_(pos !== row.d ? '0.0' : null, 'label'));
     cell(r, 2, pr ? swimV_(pr.sr) : '', SWIM_FMT.sr, 'auto');
     cell(r, 3, '=IF(I' + tr + '="","",I' + tr + ')', SWIM_FMT.sr);
     cell(r, 4, er ? swimV_(er.sr) : '', SWIM_FMT.sr, 'auto');
@@ -4154,12 +4244,12 @@ function swimLayoutBenchmarks_(L) {
   };
   if (b.start) {
     var r15 = L.rowOf[15];
-    bench.start = addRow(swimTF_('Εκκίνηση 0-15{0}', U), b.start.values, r15 !== undefined ? '=IF(B' + r15 + '="","",B' + r15 + ')' : '');
+    bench.start = addRow(swimMark15Text_(L.race, swimTF_('Εκκίνηση 0-15{0}', U)), b.start.values, r15 !== undefined ? '=IF(B' + r15 + '="","",B' + r15 + ')' : '');
   }
   if (b.turn && L.turnFirst !== null) {
-    bench.turn = addRow(swimTF_('Στροφή → +15{0} (μ.ό.)', U), b.turn.values,
+    bench.turn = addRow(swimMark15Text_(L.race, swimTF_('Στροφή → +15{0} (μ.ό.)', U)), b.turn.values,
       '=IFERROR(AVERAGE(' + swimTurnColL_('out15') + L.turnFirst + ':' + swimTurnColL_('out15') + L.turnLast + '),"")');
-    bench.turnBest = addRow(swimTF_('Στροφή → +15{0} (καλύτερη)', U), b.turn.values,
+    bench.turnBest = addRow(swimMark15Text_(L.race, swimTF_('Στροφή → +15{0} (καλύτερη)', U)), b.turn.values,
       '=IF(COUNT(' + swimTurnColL_('out15') + L.turnFirst + ':' + swimTurnColL_('out15') + L.turnLast + ')=0,"",MIN(' +
       swimTurnColL_('out15') + L.turnFirst + ':' + swimTurnColL_('out15') + L.turnLast + '))');
   }
@@ -4395,14 +4485,14 @@ function swimLayoutCharts_(L) {
   }
   if (L.turnFirst !== null) {
     if (hasCmp && cmp.turnFirst) {
-      add({ type: 'column', title: swimTF_('Στροφές -5/+15{0}: PB – αγώνας – elite (s)', U), ranges: ['A' + cmp.turnFirst + ':A' + cmp.turnLast, 'B' + cmp.turnFirst + ':D' + cmp.turnLast],
+      add({ type: 'column', title: swimMark15Text_(L.race, swimTF_('Στροφές -5/+15{0}: PB – αγώνας – elite (s)', U)), ranges: ['A' + cmp.turnFirst + ':A' + cmp.turnLast, 'B' + cmp.turnFirst + ':D' + cmp.turnLast],
         colors: trio, vTitle: 's', labels: tl(['PB', 'Αγώνας', 'Elite']) });
-      add({ type: 'column', title: swimTF_('Στροφές τοίχος → +15{0}: PB – αγώνας – elite (s)', U), ranges: ['A' + cmp.turnFirst + ':A' + cmp.turnLast, 'E' + cmp.turnFirst + ':G' + cmp.turnLast],
+      add({ type: 'column', title: swimMark15Text_(L.race, swimTF_('Στροφές τοίχος → +15{0}: PB – αγώνας – elite (s)', U)), ranges: ['A' + cmp.turnFirst + ':A' + cmp.turnLast, 'E' + cmp.turnFirst + ':G' + cmp.turnLast],
         colors: trio, vTitle: 's', labels: tl(['PB', 'Αγώνας', 'Elite']) });
     }
     var tcr = function (key) { return swimTurnColL_(key) + L.turnFirst + ':' + swimTurnColL_(key) + L.turnLast; };
-    add({ type: 'combo', title: swimTF_('Στροφές: χρόνος -5/+15{0} και μέση ταχύτητα', U), ranges: ['A' + L.turnFirst + ':A' + L.turnLast, tcr('inOut'), tcr('inOutVel')],
-      colors: [C.athlete, C.dak], seriesTypes: ['bars', 'line'], secondAxis: [1], vTitle: 's', v2Title: 'm/s', labels: tl(['Χρόνος -5/+15', 'Μέση ταχύτητα']) });
+    add({ type: 'combo', title: swimMark15Text_(L.race, swimTF_('Στροφές: χρόνος -5/+15{0} και μέση ταχύτητα', U)), ranges: ['A' + L.turnFirst + ':A' + L.turnLast, tcr('inOut'), tcr('inOutVel')],
+      colors: [C.athlete, C.dak], seriesTypes: ['bars', 'line'], secondAxis: [1], vTitle: 's', v2Title: 'm/s', labels: tl(['Χρόνος -5/+15', 'Μέση ταχύτητα']).map(function (t) { return swimMark15Text_(L.race, t); }) });
   }
   add({ type: 'pie', title: swimT_('Σύνθεση αγώνα'), ranges: ['A' + L.c1 + ':A' + (L.c1 + 3), 'B' + L.c1 + ':B' + (L.c1 + 3)],
     colors: [C.athlete, C.dak, C.elite, C.sr] });
@@ -4414,12 +4504,12 @@ function swimLayoutCharts_(L) {
   if (L.bench) {
     var bh = L.bench;
     if (bh.helper && bh.start) {
-      add({ type: 'column', title: swimTF_('Εκκίνηση 0-15{0}: επίπεδα και αθλητής (s)', U), stacked: true,
+      add({ type: 'column', title: swimMark15Text_(L.race, swimTF_('Εκκίνηση 0-15{0}: επίπεδα και αθλητής (s)', U)), stacked: true,
         ranges: ['A' + bh.helper.first + ':A' + bh.helper.last, 'B' + bh.helper.first + ':C' + bh.helper.last],
         colors: [C.elite, C.dak], vTitle: 's', labels: tl(['Επίπεδα 2015–2024', 'Αθλητής']) });
     }
     if (bh.helper && bh.turn) {
-      add({ type: 'column', title: swimTF_('Στροφή τοίχος → +15{0}: επίπεδα και αθλητής (s)', U), stacked: true,
+      add({ type: 'column', title: swimMark15Text_(L.race, swimTF_('Στροφή τοίχος → +15{0}: επίπεδα και αθλητής (s)', U)), stacked: true,
         ranges: ['A' + bh.helper.first + ':A' + bh.helper.last, 'D' + bh.helper.first + ':E' + bh.helper.last],
         colors: [C.elite, C.dak], vTitle: 's', labels: tl(['Επίπεδα 2015–2024', 'Αθλητής']) });
     }
@@ -5482,31 +5572,33 @@ function swimTechMeans_(phases, kind) {
  * Οι τιμές που βγαίνουν από άλλες, για σήμερα, την προηγούμενη και το elite με τον ίδιο τρόπο: η ταχύτητα της προσέγγισης και οι
  * ταχύτητες ανά φάση του γραφήματος με elite (ως την έξοδο, από την έξοδο ως τα 15, όλο το τμήμα). k: μέτρα ανά μονάδα πισίνας.
  */
-function swimTechDerive_(v, kind, k) {
+function swimTechDerive_(v, kind, k, mk) {
   var num = function (x) { return x !== null && x !== undefined && isFinite(x) ? Number(x) : null; };
+  // (2.36.0) Η θέση του «15» (μονάδες πισίνας): στις γιάρδες με mark15 το σημάδι των 15 μ. (16.4yd), αλλιώς 15.
+  var M = mk > 0 ? mk : 15;
   var div = function (a, b) { return a !== null && b !== null && b > 0 ? a / b : null; };
   var bd = num(v.breakoutDist), bt = num(v.breakoutTime);
   var t5 = num(kind === 'turn' ? v.out5 : v.t5), t10 = num(kind === 'turn' ? v.out10 : v.t10), t15x = num(kind === 'turn' ? v.out15 : v.t15);
   if (v.v0_5 === undefined && div(5 * k, t5) !== null) v.v0_5 = div(5 * k, t5);
   if (v.v5_10 === undefined && t5 !== null && t10 !== null && div(5 * k, t10 - t5) !== null) v.v5_10 = div(5 * k, t10 - t5);
-  if (v.v10_15 === undefined && t10 !== null && t15x !== null && div(5 * k, t15x - t10) !== null) v.v10_15 = div(5 * k, t15x - t10);
+  if (v.v10_15 === undefined && t10 !== null && t15x !== null && div((M - 10) * k, t15x - t10) !== null) v.v10_15 = div((M - 10) * k, t15x - t10);
   // 2.27.2: η έξοδος για τις ταχύτητες όπως στο Kinovea (ο κανόνας της εξόδου, swimSpeedsBreakout_): τα τμήματα ως την έξοδο και από
   // αυτή ως τα 15 (+15) δίνουν μαζί όλο το τμήμα. Ως το 2.27.1 το «τοίχος → έξοδος» της στροφής από την έξοδο που μετρήθηκε, ενώ το
   // «έξοδος → +15» του Kinovea από αυτή του κανόνα: γρηγορότερο από του πάνελ, του PDF και του βίντεο όπου ο κανόνας την έφερε πιο κοντά.
   var b15 = num(v.bo15Vel);
   if (kind === 'turn') {
     var in5 = num(v.in5), o15 = num(v.out15);
-    var bs = swimSpeedsBreakout_(bd, b15, bt, o15, k);
+    var bs = swimSpeedsBreakout_(bd, b15, bt, o15, k, M);
     if (v.vApproach === undefined && div(5 * k, in5) !== null) v.vApproach = div(5 * k, in5);
     v.segOut = bs !== null ? div(bs * k, bt) : null;
-    v.seg15 = b15 !== null ? b15 : (bd !== null && o15 !== null && bt !== null ? div((15 - bd) * k, o15 - bt) : null);
-    v.segAll = div(15 * k, o15);
+    v.seg15 = b15 !== null ? b15 : (bd !== null && o15 !== null && bt !== null ? div((M - bd) * k, o15 - bt) : null);
+    v.segAll = div(M * k, o15);
   } else {
     var block = num(v.blockTime), t15 = num(v.t15);
-    var bs0 = swimSpeedsBreakout_(bd, b15, bt, t15, k);
+    var bs0 = swimSpeedsBreakout_(bd, b15, bt, t15, k, M);
     v.segOut = num(v.pushVel) !== null ? num(v.pushVel) : (bs0 !== null && bt !== null && block !== null ? div(bs0 * k, bt - block) : null);
-    v.seg15 = b15 !== null ? b15 : (bd !== null && t15 !== null && bt !== null ? div((15 - bd) * k, t15 - bt) : null);
-    v.segAll = t15 !== null && block !== null ? div(15 * k, t15 - block) : null;
+    v.seg15 = b15 !== null ? b15 : (bd !== null && t15 !== null && bt !== null ? div((M - bd) * k, t15 - bt) : null);
+    v.segAll = t15 !== null && block !== null ? div(M * k, t15 - block) : null;
   }
   ['segOut', 'seg15', 'segAll'].forEach(function (key) { if (v[key] === null) delete v[key]; });
   return v;
@@ -5520,11 +5612,12 @@ function swimTechDerive_(v, kind, k) {
  * όταν ο κανόνας δεν την άλλαξε (ως τις στρογγυλοποιήσεις), πιο κοντά όταν την άλλαξε. bd: αυτή που μετρήθηκε· k: μέτρα ανά μονάδα.
  * Αυτή που μετρήθηκε όταν κάτι λείπει (μια ανάλυση πριν από το Kinovea 2.35.0 ή χωρίς ταχύτητα ως τα 15).
  */
-function swimSpeedsBreakout_(bd, v15, bt, t15, k) {
+function swimSpeedsBreakout_(bd, v15, bt, t15, k, mk) {
   var num = function (x) { return x !== null && x !== undefined && isFinite(x) ? Number(x) : null; };
   bd = num(bd); v15 = num(v15); bt = num(bt); t15 = num(t15); k = num(k);
   if (bd === null || v15 === null || bt === null || t15 === null || k === null || !(v15 > 0) || !(t15 > bt) || !(k > 0)) return bd;
-  var d = 15 - v15 * (t15 - bt) / k;
+  // (2.36.0) Στις γιάρδες με mark15 ως το σημάδι των 15 μ. (mk = 16.4yd).
+  var d = (mk > 0 ? mk : 15) - v15 * (t15 - bt) / k;
   // Μόνο πιο κοντά (ο κανόνας δεν την πάει ποτέ πιο μακριά), πέρα από τις στρογγυλοποιήσεις των τιμών (3 δεκαδικά).
   return d > 0 && d < bd - 0.01 ? d : bd;
 }
@@ -6537,7 +6630,7 @@ function swimBuildTechLayout2_(race, analysis, extras, paging) {
   if (race.poolUnit === 'yd') ['turn', 'start'].forEach(function (k) {
     var v = L.means[k].values;
     ['vApproach', 'segOut', 'seg15', 'segAll'].forEach(function (x) { delete v[x]; });
-    swimTechDerive_(v, k, 0.9144);
+    swimTechDerive_(v, k, 0.9144, swimPos_(race, 15));
   });
   L.cmp = extras.techCompare && typeof extras.techCompare === 'object' ? extras.techCompare : { prev: null, elite: null, levels: {} };
   if (!L.cmp.levels) L.cmp.levels = {};
@@ -9043,7 +9136,7 @@ function swimQuickPoints_(race, d) {
 
   if (d.t15 !== null || d.reaction !== null) {
     var parts = [];
-    if (d.t15 !== null) parts.push(swimTF_('15{0} σε {1}', U, T(d.t15)) + (d.ref15 !== null ? swimTF_(' ({0} από την αναφορά)', swimQuickDelta_(d.t15 - d.ref15)) : ''));
+    if (d.t15 !== null) parts.push(swimMark15Text_(race, swimTF_('15{0} σε {1}', U, T(d.t15))) + (d.ref15 !== null ? swimTF_(' ({0} από την αναφορά)', swimQuickDelta_(d.t15 - d.ref15)) : ''));
     if (d.reaction !== null) parts.push(swimTF_('αντίδραση {0}', swimQuickFixed_(d.reaction, 2)));
     if (d.breakoutDist !== null) parts.push(swimTF_('έξοδος από το νερό στα {0}{1}', swimQuickFixed_(d.breakoutDist, 1), U));
     if (d.kicks !== null && d.kicks > 0) parts.push(swimTF_('{0} υποβρύχιοι δελφινισμοί', d.kicks));
@@ -9054,8 +9147,8 @@ function swimQuickPoints_(race, d) {
 
   if (d.turnAvg !== null) {
     var turnText = d.turns.filter(function (t) { return t.inOut !== null; }).length > 1
-      ? swimTF_('Στροφές (-5/+15): μέσος όρος {0} · η πιο γρήγορη στα {1}{2} ({3})', swimQuickFixed_(d.turnAvg, 2), d.turnBest.wall, U, swimQuickFixed_(d.turnBest.inOut, 2))
-      : swimTF_('Στροφή (-5/+15) στα {0}{1}: {2}', d.turnBest.wall, U, swimQuickFixed_(d.turnAvg, 2));
+      ? swimMark15Text_(race, swimTF_('Στροφές (-5/+15): μέσος όρος {0} · η πιο γρήγορη στα {1}{2} ({3})', swimQuickFixed_(d.turnAvg, 2), d.turnBest.wall, U, swimQuickFixed_(d.turnBest.inOut, 2)))
+      : swimMark15Text_(race, swimTF_('Στροφή (-5/+15) στα {0}{1}: {2}', d.turnBest.wall, U, swimQuickFixed_(d.turnAvg, 2)));
     if (d.refTurnDelta !== null) turnText += swimTF_(' ({0} από την αναφορά)', swimQuickDelta_(d.refTurnDelta));
     add(swimT_('ΣΤΡΟΦΕΣ'), turnText + '.', d.refTurnDelta !== null && d.refTurnDelta <= 0 ? 'good' : 'neutral');
   }
@@ -9202,11 +9295,11 @@ function swimQuickLayout_(race, analysis, extras, kpi, W, level, spacer) {
   if (dak50 && swimTextLines_(dak50, swimQuickWidth_(9, 10) - 5, swimFontSize_(8) * 4 / 3, false) > 1) dak50 = '';
   var tiles = [
     { cap: swimT_('ΑΝΤΙΔΡΑΣΗ'), val: swimQuickFixed_(d.reaction, 2), sub: 'sec' },
-    { cap: swimTF_('ΕΚΚΙΝΗΣΗ 0-15{0}', d.U.replace('.', '').toUpperCase()), val: d.t15 !== null ? T(d.t15) : '', sub: swimT_('από το σήμα') },
+    { cap: swimMark15Text_(race, swimTF_('ΕΚΚΙΝΗΣΗ 0-15{0}', d.U.replace('.', '').toUpperCase())), val: d.t15 !== null ? T(d.t15) : '', sub: swimT_('από το σήμα') },
     { cap: swimT_('ΣΥΧΝΟΤΗΤΑ'), val: swimQuickFixed_(d.sr, 1), sub: swimT_('κύκλοι/λεπτό') },
     { cap: swimT_('ΜΗΚΟΣ ΧΕΡΙΑΣ'), val: swimQuickFixed_(d.dps, 2), sub: swimT_('m/χεριά') },
     { cap: swimT_(dak50 ? 'ΔΑΚ (μ.ο.)' : 'ΔΑΚ'), val: swimQuickFixed_(d.dak, 2), sub: dak50 || swimT_('μ.ο. 50άρι'), accent: true },
-    { cap: swimT_('ΣΤΡΟΦΕΣ -5/+15'), val: swimQuickFixed_(d.turnAvg, 2), sub: swimT_('μέσος όρος (sec)') },
+    { cap: swimMark15Text_(race, swimT_('ΣΤΡΟΦΕΣ -5/+15')), val: swimQuickFixed_(d.turnAvg, 2), sub: swimT_('μέσος όρος (sec)') },
     { cap: swimTF_('ΤΕΛΕΥΤΑΙΑ 5{0}', d.U.replace('.', '').toUpperCase()), val: swimQuickFixed_(d.last5, 2), sub: 'sec' }
   ];
   var k1 = row(20), k2 = row(38), k3 = row(22);
@@ -9314,11 +9407,11 @@ function swimQuickLayout_(race, analysis, extras, kpi, W, level, spacer) {
     var panels = [
       { c1: 1, c2: 5, title: swimT_('Εκκίνηση'), lines: [
         [swimT_('Αντίδραση'), swimQuickFixed_(d.reaction, 2)],
-        [swimTF_('Χρόνος 15{0}', d.U), d.t15 !== null ? T(d.t15) : ''],
+        [swimMark15Text_(race, swimTF_('Χρόνος 15{0}', d.U)), d.t15 !== null ? T(d.t15) : ''],
         [swimT_('Έξοδος από το νερό'), [d.breakout !== null ? swimQuickFixed_(d.breakout, 2) + ' s' : '', d.breakoutDist !== null ? swimQuickFixed_(d.breakoutDist, 1) + ' ' + d.U : ''].filter(function (v) { return v; }).join(' · ')],
         [swimT_('Υποβρύχιοι δελφινισμοί'), d.kicks !== null ? String(d.kicks) : '']
       ] },
-      { c1: 6, c2: 10, title: swimT_('Στροφές'), lines: swimQuickTurnLines_(d) },
+      { c1: 6, c2: 10, title: swimT_('Στροφές'), lines: swimQuickTurnLines_(d).map(function (l) { return [swimMark15Text_(race, l[0]), l[1]]; }) },
       { c1: 11, c2: W, title: swimT_('Τερματισμός'), lines: [
         [swimTF_('Τελευταία 5{0}', d.U), swimQuickFixed_(d.last5, 2)],
         [swimTF_('Τελευταία 15{0}', d.U), swimQuickFixed_(d.last15, 2)],
@@ -9611,18 +9704,26 @@ function swimV2PhaseName_(p, U) {
   return swimT_('Κολύμβηση');
 }
 
-function swimV2PhaseRange_(p, U) {
-  if (p.group && p.kind === 'turn') return swimTF_('{0} × −5/+15{1}', p.count, U);
-  if (p.group && p.kind === 'swim') return p.count > 1 ? swimT_('όλα τα μήκη') : p.from + '–' + p.to + U;
-  return p.from + '–' + p.to + U;
+/** (2.36.0) Ένα κείμενο της 2ης έκδοσης του φύλλου με το «15» ως το σημάδι των 15 μ. στις γιάρδες με mark15 (d.m15race). */
+function swimV2M_(d, s) {
+  return d && d.m15race ? swimMark15Text_(d.m15race, s) : s;
+}
+
+function swimV2PhaseRange_(p, U, d) {
+  if (p.group && p.kind === 'turn') return swimV2M_(d, swimTF_('{0} × −5/+15{1}', p.count, U));
+  // (2.36.0) Γιάρδες με mark15: «0–16.4», «16.4–20».
+  var lab = function (x) { return d && d.m15race ? swimDLabel_(d.m15race, x) : x; };
+  if (p.group && p.kind === 'swim') return p.count > 1 ? swimT_('όλα τα μήκη') : lab(p.from) + '–' + lab(p.to) + U;
+  return lab(p.from) + '–' + lab(p.to) + U;
 }
 
 /** Η φάση ως υποκείμενο πρότασης: «Η εκκίνηση», «Η στροφή στα 50μ.», «Η κολύμβηση στα 15–45μ.», «Ο τερματισμός». */
-function swimV2PhaseSubject_(p, U) {
+function swimV2PhaseSubject_(p, U, d) {
   if (p.kind === 'start') return swimT_('Η εκκίνηση');
   if (p.kind === 'finish') return swimT_('Ο τερματισμός');
   if (p.kind === 'turn') return p.group ? swimT_('Οι στροφές') : swimTF_('Η στροφή στα {0}{1}', p.wall, U);
-  return p.group ? swimT_('Η κολύμβηση') : swimTF_('Η κολύμβηση στα {0}–{1}{2}', p.from, p.to, U);
+  var lab = function (x) { return d && d.m15race ? swimDLabel_(d.m15race, x) : x; };
+  return p.group ? swimT_('Η κολύμβηση') : swimTF_('Η κολύμβηση στα {0}–{1}{2}', lab(p.from), lab(p.to), U);
 }
 
 /**
@@ -9684,6 +9785,8 @@ function swimV2Data_(race, analysis, extras, kpi) {
   var D = race.distance;
   var d = { U: U, ft: q.ft, dq: q.dq, avgVel: q.avgVel, strokes: q.strokes, sr: q.sr, dps: q.dps, dak: q.dak, halves: q.halves,
     distance: D, pool: race.pool };
+  // (2.36.0) Γιάρδες με mark15: το «15» των ετικετών ως το σημάδι των 15 μ. (swimV2M_).
+  if (swimYdMark_(race)) d.m15race = { poolUnit: 'yd', pool: race.pool, mark15: race.mark15 };
   // 2.15.0: η μικτή ατομική: η συχνότητα, το μήκος χεριάς και η ταχύτητα δεν συγκρίνονται από στυλ σε στυλ.
   d.im = race.style === 'im' && !race.relay;
   d.pb = q.pb ? { time: q.pb.time, delta: q.pb.delta, date: pbR ? String(pbR.date || '') : '', competition: pbR ? String(pbR.competition || '') : '' } : null;
@@ -9876,8 +9979,8 @@ function swimV2Points_(race, d, analysis, pbA) {
       var details = base === 'dPb' ? swimV2Details_(p, d, analysis, pbA) : [];
       var text = swimV2Versus_(p[base], base === 'dPb') + (details.length ? ': ' + details.join(', ') : '');
       if (base === 'dPb' && p.dRef !== null && p.dRef !== undefined) text += swimTF_('· από την αναφορά {0}', swimV2Delta_(p.dRef));
-      out.push({ title: gain ? swimTF_('{0} κέρδισε τον περισσότερο χρόνο', swimV2PhaseSubject_(p, U))
-        : swimTF_('{0} έχασε τον περισσότερο χρόνο', swimV2PhaseSubject_(p, U)), text: swimV2Sentence_(text), tone: gain ? 'gain' : 'loss' });
+      out.push({ title: gain ? swimTF_('{0} κέρδισε τον περισσότερο χρόνο', swimV2PhaseSubject_(p, U, d))
+        : swimTF_('{0} έχασε τον περισσότερο χρόνο', swimV2PhaseSubject_(p, U, d)), text: swimV2Sentence_(text), tone: gain ? 'gain' : 'loss' });
       used[p.kind + p.from] = true;
     };
     // Μόνο διαφορές που μετρούν (από 0.05 δλ.): μια μικρότερη δεν είναι «το» σημείο του αγώνα.
@@ -9916,7 +10019,7 @@ function swimV2Points_(race, d, analysis, pbA) {
     if (s.reaction !== null) sp.push(swimTF_('αντίδραση {0}', swimV2F_(s.reaction, 2)));
     if (s.breakoutDist !== null) sp.push(swimTF_('έξοδος από το νερό στα {0}{1}', swimV2F_(s.breakoutDist, 1), U));
     if (s.kicks !== null && s.kicks > 0) sp.push(swimTF_('{0} δελφινισμοί', s.kicks));
-    if (s.t15 !== null) sp.push(swimTF_('τα 15{0} σε {1}', U, T(s.t15)) + (s.d15Pb !== null ? ' (' + swimV2Versus_(s.d15Pb, true) + ')' : ''));
+    if (s.t15 !== null) sp.push(swimV2M_(d, swimTF_('τα 15{0} σε {1}', U, T(s.t15))) + (s.d15Pb !== null ? ' (' + swimV2Versus_(s.d15Pb, true) + ')' : ''));
     var startTitle = s.d15Pb !== null && Math.abs(s.d15Pb) >= 0.005 ? (s.d15Pb < 0 ? swimT_('Εκκίνηση πιο γρήγορη από το ρεκόρ') : swimT_('Εκκίνηση πιο αργή από το ρεκόρ'))
       : swimT_('Η εκκίνηση');
     if (sp.length) out.push({ title: startTitle, text: swimV2Sentence_(sp.join(', ')), tone: s.d15Pb !== null ? (s.d15Pb < 0 ? 'gain' : 'loss') : 'accent' });
@@ -9929,7 +10032,7 @@ function swimV2Points_(race, d, analysis, pbA) {
         ? swimTF_('η πιο γρήγορη στα {0}{1} ({2}), μέσος όρος {3}', fast.wall, U, swimV2F_(fast.inOut, 2),
           swimV2F_(timed.reduce(function (a, t) { return a + t.inOut; }, 0) / timed.length, 2))
         : swimTF_('στα {0}{1}: {2}', fast.wall, U, swimV2F_(fast.inOut, 2));
-      out.push({ title: swimT_('Οι στροφές (−5/+15)'), text: swimV2Sentence_(text2), tone: 'accent' });
+      out.push({ title: swimV2M_(d, swimT_('Οι στροφές (−5/+15)')), text: swimV2Sentence_(text2), tone: 'accent' });
     }
   }
   if (out.length < 3 && (d.sr !== null || d.dps !== null)) {
@@ -9945,13 +10048,13 @@ function swimV2StartMeaning_(d) {
   var s = d.start, U = d.U, parts = [];
   var tone = s.d15Pb !== null ? swimV2Tone_(s.d15Pb) : swimV2Tone_(s.d15Ref);
   var outcome = '';
-  if (s.d15Pb !== null) outcome = swimV2Outcome_(s.d15Pb, swimTF_('ως τα 15{0}', U), true);
-  else if (s.d15Ref !== null) outcome = swimV2Outcome_(s.d15Ref, swimTF_('ως τα 15{0}', U), false);
+  if (s.d15Pb !== null) outcome = swimV2Outcome_(s.d15Pb, swimV2M_(d, swimTF_('ως τα 15{0}', U)), true);
+  else if (s.d15Ref !== null) outcome = swimV2Outcome_(s.d15Ref, swimV2M_(d, swimTF_('ως τα 15{0}', U)), false);
   var details = swimV2Details_({ kind: 'start', from: 0 }, d, null, null);
   if (outcome) parts.push(outcome);
   if (details.length) parts.push(swimV2Sentence_(details.join(', ')));
   if (s.d15Pb !== null && s.d15Ref !== null) parts.push(swimTF_('Από την αναφορά: {0}.', swimV2Delta_(s.d15Ref)));
-  if (!parts.length && s.t15 !== null) parts.push(swimTF_('Τα 15{0} σε {1}.', U, swimFormatTime_(s.t15)));
+  if (!parts.length && s.t15 !== null) parts.push(swimV2M_(d, swimTF_('Τα 15{0} σε {1}.', U, swimFormatTime_(s.t15))));
   return swimV2Meaning_(parts.join(' '), tone);
 }
 
@@ -9973,8 +10076,8 @@ function swimV2TurnMeaning_(d, turns) {
   var U = d.U, parts = [], tone = null;
   if (turns.length === 1) {
     var t = turns[0], base = t.dPb !== null ? 't' : (t.dRef !== null ? 'r' : null);
-    if (base === 't') { parts.push(swimV2Outcome_(t.dPb, swimT_('στη στροφή (−5/+15)'), true)); tone = swimV2Tone_(t.dPb); }
-    else if (base === 'r') { parts.push(swimV2Outcome_(t.dRef, swimT_('στη στροφή (−5/+15)'), false)); tone = swimV2Tone_(t.dRef); }
+    if (base === 't') { parts.push(swimV2Outcome_(t.dPb, swimV2M_(d, swimT_('στη στροφή (−5/+15)')), true)); tone = swimV2Tone_(t.dPb); }
+    else if (base === 'r') { parts.push(swimV2Outcome_(t.dRef, swimV2M_(d, swimT_('στη στροφή (−5/+15)')), false)); tone = swimV2Tone_(t.dRef); }
     var det = swimV2Details_({ kind: 'turn', wall: t.wall }, d, null, null);
     if (det.length) parts.push(swimV2Sentence_(det.join(', ')));
     if (base === 't' && t.dRef !== null) parts.push(swimTF_('Από την αναφορά: {0}.', swimV2Delta_(t.dRef)));
@@ -10098,9 +10201,9 @@ function swimV2Terms_(d) {
   var U = d.U, list = [
     [swimT_('Συχνότητα χεριών'), swimT_('πόσοι κύκλοι χεριών γίνονται σε ένα λεπτό (κύκλος = δύο χεριές στο ελεύθερο και στο ύπτιο, μία στην πεταλούδα και στο πρόσθιο).')],
     [swimT_('Μήκος χεριάς'), swimT_('πόσα μέτρα προχωρά ο αθλητής με κάθε χεριά.')],
-    [swimT_('Καθαρή κολύμβηση'), swimTF_('τα τμήματα χωρίς εκκίνηση, στροφές και τερματισμό (από 15{0} μετά τον τοίχο έως 5{0} πριν τον επόμενο).', U)],
-    [swimT_('ΔΑΚ'), swimTF_('χεριές και δευτερόλεπτα από τα 15{0} ως τον τοίχο, ανά 10μ.· όσο μικρότερος, τόσο πιο αποδοτικό το κολύμπι.', U)],
-    [swimT_('Στροφή −5/+15'), swimTF_('ο χρόνος από 5{0} πριν έως 15{0} μετά τον τοίχο.', U)],
+    [swimT_('Καθαρή κολύμβηση'), swimV2M_(d, swimTF_('τα τμήματα χωρίς εκκίνηση, στροφές και τερματισμό (από 15{0} μετά τον τοίχο έως 5{0} πριν τον επόμενο).', U))],
+    [swimT_('ΔΑΚ'), swimV2M_(d, swimTF_('χεριές και δευτερόλεπτα από τα 15{0} ως τον τοίχο, ανά 10μ.· όσο μικρότερος, τόσο πιο αποδοτικό το κολύμπι.', U))],
+    [swimV2M_(d, swimT_('Στροφή −5/+15')), swimV2M_(d, swimTF_('ο χρόνος από 5{0} πριν έως 15{0} μετά τον τοίχο.', U))],
     [swimT_('Ρεκόρ'), swimT_('ο καλύτερος χρόνος του αθλητή στο αγώνισμα ως την ημέρα του αγώνα, από τους αγώνες που έχουν ανάλυση: κάθε φάση συγκρίνεται με τον αγώνα εκείνο.')],
     [swimT_('Αναφορά'), swimT_('ο αγώνας σύγκρισης που διάλεξε ο αναλυτής (π.χ. ένας τελικός), ο ίδιος με το Δ στο βίντεο.')]
   ];
@@ -10307,7 +10410,7 @@ function swimV2Page1_(pg, d, lv) {
     var tc = swimV2ToneColors_(tone), c1 = cc[i][0], c2 = cc[i][1], bg = tone ? tc.bg : C.card;
     pg.fill(m0, c1, c2, tone ? tc.mark : C.line);
     pg.cell(p1, c1, c2, swimV2PhaseName_(p, U), { bold: true, size: 13, color: C.ink, bg: bg, fmt: '@', valign: 'bottom' });
-    pg.cell(p2, c1, c2, swimV2PhaseRange_(p, U), { size: 10.5, color: C.dim, bg: bg, fmt: '@' });
+    pg.cell(p2, c1, c2, swimV2PhaseRange_(p, U, d), { size: 10.5, color: C.dim, bg: bg, fmt: '@' });
     pg.cell(p3, c1, c2, p.t !== null ? T(p.t) : '–', { bold: true, size: 22, color: C.ink, bg: bg, fmt: '@' });
     if (p4) pg.cell(p4, c1, c2, p.dPb !== null ? swimTF_('Ρεκόρ {0}', swimV2Delta_(p.dPb)) : swimT_('Ρεκόρ –'),
       { bold: true, size: 12, color: swimV2ToneColors_(swimV2Tone_(p.dPb)).fg, bg: bg, fmt: '@' });
@@ -10373,7 +10476,7 @@ function swimV2Page1_(pg, d, lv) {
       pg.border(rr, 1, rr, W, C.light, 'solid', 'bottom');
     });
     pg.gap(4);
-    swimV2Text_(pg, swimTF_('ΔΑΚ: χεριές και δευτερόλεπτα από τα 15{0} ως τον τοίχο, ανά 10μ.· όσο μικρότερος, τόσο πιο αποδοτικό το κολύμπι.', U), 10.5, C.dim);
+    swimV2Text_(pg, swimV2M_(d, swimTF_('ΔΑΚ: χεριές και δευτερόλεπτα από τα 15{0} ως τον τοίχο, ανά 10μ.· όσο μικρότερος, τόσο πιο αποδοτικό το κολύμπι.', U)), 10.5, C.dim);
   }
   pg.end(swimTF_('Swim Analysis {0} · Kinovea', SWIM_VERSION), swimT_('Συνέχεια: εκκίνηση, στροφές, τερματισμός'));
 }
@@ -10528,7 +10631,7 @@ function swimV2Page2_(pg, d, lv) {
   var s = d.start;
   var startMeaning = swimV2StartMeaning_(d);
   swimV2Card_(pg, d, {
-    title: swimT_('Εκκίνηση'), sub: swimTF_('από το σήμα έως τα 15{0}', U), value: s.t15 !== null ? T(s.t15) : '–',
+    title: swimT_('Εκκίνηση'), sub: swimV2M_(d, swimTF_('από το σήμα έως τα 15{0}', U)), value: s.t15 !== null ? T(s.t15) : '–',
     chips: swimV2Chips_(s.d15Pb, s.d15Ref),
     steps: [
       { label: swimT_('Σήμα'), value: '0.00', sub: swimT_('ήχος εκκίνησης') },
@@ -10542,7 +10645,7 @@ function swimV2Page2_(pg, d, lv) {
       swimV2CardRow_(swimT_('Αντίδραση (δλ.)'), s.reaction, s.pbReaction, null, 2, false),
       swimV2CardRow_(swimTF_('Έξοδος ({0})', U), s.breakoutDist, s.pbBreakoutDist, null, 1, false),
       swimV2CardRow_(swimT_('Δελφινισμοί'), s.kicks, s.pbKicks, null, 0, false),
-      swimV2CardRow_(swimTF_('Χρόνος 15{0}', U), s.t15, s.pb15, s.ref15, 2, true, true)
+      swimV2CardRow_(swimV2M_(d, swimTF_('Χρόνος 15{0}', U)), s.t15, s.pb15, s.ref15, 2, true, true)
     ] },
     meaning: startMeaning, highlight: false
   }, lv);
@@ -10553,7 +10656,7 @@ function swimV2Page2_(pg, d, lv) {
   if (turns.length === 1) {
     var t = turns[0], pt = t.pb || {}, rt = t.ref || {};
     swimV2Card_(pg, d, {
-      title: swimTF_('Στροφή στα {0}{1}', t.wall, U), sub: swimTF_('από 5{0} πριν έως 15{0} μετά τον τοίχο', U),
+      title: swimTF_('Στροφή στα {0}{1}', t.wall, U), sub: swimV2M_(d, swimTF_('από 5{0} πριν έως 15{0} μετά τον τοίχο', U)),
       value: t.inOut !== null ? swimV2F_(t.inOut, 2) : '–', chips: swimV2Chips_(t.dPb, t.dRef),
       steps: [
         { label: (t.wall - 5) + U, value: t.tWall !== null && t.in5 !== null ? T(t.tWall - t.in5) : '', sub: swimTF_('5{0} πριν τον τοίχο', U) },
@@ -10561,14 +10664,14 @@ function swimV2Page2_(pg, d, lv) {
         { label: swimT_('Χρόνος στροφής'), value: t.turnTime !== null ? swimTF_('{0} δλ.', swimV2F_(t.turnTime, 2)) : '', sub: pt.turnTime !== null && pt.turnTime !== undefined ? swimTF_('ρεκόρ {0}', swimV2F_(pt.turnTime, 2)) : '' },
         { label: swimT_('Υποβρύχια'), value: t.kicks !== null ? swimTF_('{0} δελφινισμοί', t.kicks) : '', sub: pt.kicks !== null && pt.kicks !== undefined ? swimTF_('ρεκόρ {0}', pt.kicks) : '' },
         { label: swimT_('Έξοδος'), value: t.breakout !== null ? T(t.breakout) : '', sub: t.breakoutDist !== null ? swimTF_('στα {0}{1}', swimV2F_(t.breakoutDist, 1), U) : '' },
-        { label: (t.wall + 15) + U, value: t.tWall !== null && t.out15 !== null ? T(t.tWall + t.out15) : '', sub: t.out15 !== null ? swimTF_('τα 15{0} σε {1}', U, swimV2F_(t.out15, 2)) : '' }
+        { label: (d.m15race ? swimDLabel_(d.m15race, t.wall + 15) : (t.wall + 15)) + U, value: t.tWall !== null && t.out15 !== null ? T(t.tWall + t.out15) : '', sub: t.out15 !== null ? swimV2M_(d, swimTF_('τα 15{0} σε {1}', U, swimV2F_(t.out15, 2))) : '' }
       ],
       table: { cols: swimV2CardCols_(), rows: [
         swimV2CardRow_(swimTF_('Τα 5{0} ως τον τοίχο', U), t.in5, pt.in5, rt.in5, 2, true),
         swimV2CardRow_(swimT_('Χρόνος στροφής (δλ.)'), t.turnTime, pt.turnTime, null, 2, false),
         swimV2CardRow_(swimTF_('Έξοδος ({0})', U), t.breakoutDist, pt.breakoutDist, null, 1, false),
-        swimV2CardRow_(swimTF_('Τα 15{0} μετά τον τοίχο', U), t.out15, pt.out15, rt.out15, 2, true),
-        swimV2CardRow_(swimTF_('Στροφή −5/+15{0}', U), t.inOut, pt.inOut, rt.inOut, 2, true, true)
+        swimV2CardRow_(swimV2M_(d, swimTF_('Τα 15{0} μετά τον τοίχο', U)), t.out15, pt.out15, rt.out15, 2, true),
+        swimV2CardRow_(swimV2M_(d, swimTF_('Στροφή −5/+15{0}', U)), t.inOut, pt.inOut, rt.inOut, 2, true, true)
       ] },
       meaning: swimV2TurnMeaning_(d, turns), highlight: swimV2BestPhase_(d) === 'turn' + t.wall
     }, lv);
@@ -10587,7 +10690,7 @@ function swimV2Page2_(pg, d, lv) {
       list = [fast, slow];
     }
     var cols = [[1, 1, swimT_('Τοίχος')], [2, 3, swimTF_('5{0} → τοίχος', U)], [4, 5, swimT_('Χρόνος στροφής')], [6, 6, swimT_('Δελφ.')],
-      [7, 8, swimTF_('Έξοδος ({0})', U)], [9, 10, swimTF_('15{0} μετά', U)], [11, 12, '−5/+15'], [13, 13, swimT_('Ρεκόρ')], [14, 15, swimT_('Αναφορά')]];
+      [7, 8, swimTF_('Έξοδος ({0})', U)], [9, 10, swimV2M_(d, swimTF_('15{0} μετά', U))], [11, 12, swimV2M_(d, '−5/+15')], [13, 13, swimT_('Ρεκόρ')], [14, 15, swimT_('Αναφορά')]];
     var rows = list.map(function (x, i) {
       var label = x.wall + U + (list !== turns ? (i === 0 ? swimT_(' (η πιο γρήγορη)') : swimT_(' (η πιο αργή)')) : '');
       return { v: [label, swimV2F_(x.in5, 2), swimV2F_(x.turnTime, 2), x.kicks !== null ? String(x.kicks) : '', swimV2F_(x.breakoutDist, 1),
@@ -10596,7 +10699,7 @@ function swimV2Page2_(pg, d, lv) {
     });
     if (avg !== null) rows.push({ v: [swimT_('Μέσος όρος'), '', '', '', '', '', swimV2F_(avg, 2), '', ''], tones: [], bold: true });
     swimV2Card_(pg, d, {
-      title: swimTF_('Στροφές ({0})', turns.length), sub: swimTF_('από 5{0} πριν έως 15{0} μετά κάθε τοίχο', U),
+      title: swimTF_('Στροφές ({0})', turns.length), sub: swimV2M_(d, swimTF_('από 5{0} πριν έως 15{0} μετά κάθε τοίχο', U)),
       value: avg !== null ? swimV2F_(avg, 2) : '–', chips: swimV2Chips_(sumD('dPb'), sumD('dRef')), steps: null,
       table: { wide: true, cols: cols, rows: rows }, meaning: swimV2TurnMeaning_(d, turns), highlight: false
     }, lv);
@@ -10780,7 +10883,7 @@ function swimNotesData_(race, analysis, d, pbA) {
     var losses = phases.filter(function (p) { return p[base] > 0.005; }).sort(function (a, b) { return b[base] - a[base]; }).slice(0, 4);
     var line = function (p) {
       var det = base === 'dPb' ? swimV2Details_(p, d, analysis, pbA) : [];
-      return swimV2Sentence_(swimV2PhaseSubject_(p, U) + ': ' + swimV2Versus_(p[base], base === 'dPb')) + (det.length ? ' ' + swimV2Sentence_(det.join(', ')) : '');
+      return swimV2Sentence_(swimV2PhaseSubject_(p, U, d) + ': ' + swimV2Versus_(p[base], base === 'dPb')) + (det.length ? ' ' + swimV2Sentence_(det.join(', ')) : '');
     };
     gains.forEach(function (p) { good.push(line(p)); });
     losses.forEach(function (p) { watch.push(line(p)); });
@@ -12923,6 +13026,7 @@ var SWIM_EN_ = {
   'ΔΑΚ = (Χεριές + Χρόνος από τα 15{0} έως τον τοίχο) / (μέτρα / 10), για κάθε μήκος: σε πισίνα 50μ. /3,5 όπως στο Excel, σε πισίνα 25 /1,0 ανά μήκος.':
     'SPI = (Strokes + Time from 15{0} to the wall) / (meters / 10), for each length: in a 50m pool /3.5 as in the Excel, in a 25 pool /1.0 per length.',
   ' Σε γιάρδες και «ανά 10yd».': ' In yards also "per 10yd".',
+  ' Το «15» είναι το σημάδι των 15μ. (16.4yd)· η StrRate από όλους τους κύκλους κάθε μήκους.': ' The "15" is the 15m mark (16.4yd); StrRate from all the cycles of each length.',
   'StrRate, DPS, SL μόνο στην καθαρή κολύμβηση (15{0} μετά τον τοίχο έως 5{0} πριν τον επόμενο). DPS: μέτρα ανά χεριά (ελ./υπτ. ανά χέρι) · SL: μέτρα ανά κύκλο = ταχύτητα × 60 ÷ StrRate.':
     'StrRate, DPS, SL only in clean swimming (15{0} after the wall to 5{0} before the next one). DPS: meters per stroke (free/back: per arm) · SL: meters per cycle = speed × 60 ÷ StrRate.',
   'Πορτοκαλί ταχύτητα: τμήμα εκκίνησης / στροφής / τελευταίων 5{0} – συμβατική (στον τοίχο μετράει η επαφή, όχι το κεφάλι). Σύγκρινε εκεί τους χρόνους.':
