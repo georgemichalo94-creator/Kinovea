@@ -1057,7 +1057,8 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>
-        /// (2.39.0) The slides of the race at the end of the video of its package (SwimSlides.Write: 3 s each), after waiting for them a
+        /// (2.39.0) The slides of the race at the end of the video of its package (SwimSlides.Write: 3 s each; 2.50.0: the seconds a slide
+        /// asks for, «Ο αγώνας με μια ματιά» 8 s), after waiting for them a
         /// while when they are being made (with the PDF). Returns the frames written; taken false when ffmpeg stopped taking images,
         /// cancelled when the analyst stopped the package.
         /// </summary>
@@ -1088,8 +1089,12 @@ namespace Kinovea.ScreenManager
             }
 
             List<byte[]> slides;
+            List<double> seconds;
             lock (package.Slides)
+            {
                 slides = package.Slides.ToList();
+                seconds = package.SlideSeconds.ToList();
+            }
             if (slides.Count == 0)
             {
                 if (package.SlidesWaiting)
@@ -1101,11 +1106,17 @@ namespace Kinovea.ScreenManager
                 return 0;
             }
 
-            int frames = SwimSlides.Write(encoder, slides, size, fps, () => worker.CancellationPending,
-                (done, all) => worker.ReportProgress(99, string.Format(CultureInfo.InvariantCulture, SwimLang.T("Οι διαφάνειες μπαίνουν στο τέλος του βίντεο: {0}/{1}"), done, all)),
+            int shown = 0;
+            int frames = SwimSlides.Write(encoder, slides, seconds, size, fps, () => worker.CancellationPending,
+                (done, all) =>
+                {
+                    shown = done;
+                    worker.ReportProgress(99, string.Format(CultureInfo.InvariantCulture, SwimLang.T("Οι διαφάνειες μπαίνουν στο τέλος του βίντεο: {0}/{1}"), done, all));
+                },
                 out taken, out cancelled);
-            package.VideoSlides = frames / SwimSlides.FramesOf(fps);
-            log.InfoFormat("Swim package video: {0} slides at the end ({1} frames).", package.VideoSlides, frames);
+            package.VideoSlides = shown;
+            package.VideoSlidesSeconds = frames / Math.Max(1, fps);
+            log.InfoFormat(CultureInfo.InvariantCulture, "Swim package video: {0} slides at the end ({1} frames, {2:0.0} s).", package.VideoSlides, frames, package.VideoSlidesSeconds);
             return frames;
         }
 
@@ -1138,7 +1149,9 @@ namespace Kinovea.ScreenManager
                     return;
                 }
 
-                List<byte[]> video = shot.Shots.Where(x => x.Kind == "v").Select(x => x.Png).ToList();
+                List<SwimPdfPrinter.Shot> videoShots = shot.Shots.Where(x => x.Kind == "v").ToList();
+                List<byte[]> video = videoShots.Select(x => x.Png).ToList();
+                List<double> seconds = videoShots.Select(x => x.Seconds).ToList();
                 List<byte[]> social = shot.Shots.Where(x => x.Kind == "s").Select(x => x.Png).ToList();
                 List<string> written = new List<string>();
                 try
@@ -1155,6 +1168,8 @@ namespace Kinovea.ScreenManager
                 {
                     p.Slides.Clear();
                     p.Slides.AddRange(video);
+                    p.SlideSeconds.Clear();
+                    p.SlideSeconds.AddRange(seconds);
                 }
 
                 p.SocialPaths = written;

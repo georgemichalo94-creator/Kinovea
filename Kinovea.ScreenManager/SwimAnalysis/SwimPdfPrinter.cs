@@ -454,13 +454,17 @@ namespace Kinovea.ScreenManager
             }
         }
 
-        /// <summary>(2.39.0) A picture of the slides of a race: "v" a slide of the video (16:9), "s" a post for the social media (4:5).</summary>
+        /// <summary>
+        /// (2.39.0) A picture of the slides of a race: "v" a slide of the video (16:9), "s" a post for the social media (4:5). (2.50.0) The
+        /// seconds the slide asks for in the video (data-seconds of its section, the Apps Script 2.37.0), 0 for those of every slide.
+        /// </summary>
         public class Shot
         {
             public string Kind;
             public byte[] Png;
             public int Width;
             public int Height;
+            public double Seconds;
         }
 
         public class ShotResult
@@ -525,7 +529,8 @@ namespace Kinovea.ScreenManager
                     JObject places = tab.Call("Runtime.evaluate", new JObject
                     {
                         ["expression"] = "JSON.stringify(Array.prototype.map.call(document.querySelectorAll('section.sl'), function (s) { var r = s.getBoundingClientRect(); " +
-                            "return { k: s.classList.contains('v') ? 'v' : 's', x: r.left + window.scrollX, y: r.top + window.scrollY, w: r.width, h: r.height }; }))",
+                            "return { k: s.classList.contains('v') ? 'v' : 's', x: r.left + window.scrollX, y: r.top + window.scrollY, w: r.width, h: r.height, " +
+                            "t: parseFloat(s.getAttribute('data-seconds')) || 0 }; }))",
                         ["returnByValue"] = true
                     }, 10000);
                     JObject value = places["result"] as JObject;
@@ -551,7 +556,7 @@ namespace Kinovea.ScreenManager
                             throw new InvalidDataException(SwimLang.T("ο browser δεν έδωσε εικόνα"));
                         byte[] png = Convert.FromBase64String(data);
                         int[] size = PngSize(png);
-                        shots.Add(new Shot { Kind = place.Value<string>("k"), Png = png, Width = size[0], Height = size[1] });
+                        shots.Add(new Shot { Kind = place.Value<string>("k"), Png = png, Width = size[0], Height = size[1], Seconds = place.Value<double?>("t") ?? 0 });
                     }
 
                     return shots;

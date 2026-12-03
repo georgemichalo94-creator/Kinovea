@@ -75,14 +75,17 @@ namespace Kinovea.ScreenManager
         /// (2.39.0) The slides of the race (SwimSlides): asked with its PDF (the 2nd version, the Apps Script 2.26.0); waited for (the video
         /// waits for them at its end, a while); being made (their pictures by the Edge of the computer); the slides of the video (PNG, kept
         /// for its end, lock on it) and the posts written in the folder «Instagram»; why there are none; the slides put in the video.
+        /// (2.50.0) The seconds each slide asks for (with them, under the same lock; 0: 3 s) and the seconds of the slides in the video.
         /// </summary>
         public bool SlidesWanted;
         public volatile bool SlidesWaiting;
         public volatile bool SlidesShooting;
         public List<byte[]> Slides = new List<byte[]>();
+        public List<double> SlideSeconds = new List<double>();
         public List<string> SocialPaths = new List<string>();
         public string SlidesNote;
         public int VideoSlides;
+        public double VideoSlidesSeconds;
 
         /// <summary>(2.39.0) The moment of the picture of the cover of the posts (the entry of the start; long.MinValue: none) and the picture.</summary>
         public long CoverTimestamp = long.MinValue;

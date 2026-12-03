@@ -1770,6 +1770,17 @@ var SwimV2 = (function () {
   }
 
   // ---- pace (200 and longer, relays)
+  /**
+   * (2.37.0) The pace of a race from its 50s, the same on the page of the pace, on its slide and on the slide at a glance: the two
+   * halves (h1, h2), the mean 50 from the 2nd (the 1st has the start), the type (negative, even, even with a strong finish, positive).
+   */
+  function paceOf(bl) {
+    const nb = bl.length, hh = Math.floor(nb / 2), h1 = sum(bl.slice(0, hh), 'time'), h2 = sum(bl.slice(hh), 'time');
+    const mean = avg(bl.slice(1), 'time'), rel = (h2 - h1) / (h1 + h2);
+    const type = !ok(rel) ? '–' : rel < -0.002 ? _t('Αρνητικός') : rel < 0.012 ? (bl[nb - 1].time < mean - 0.3 ? _t('Σταθερός, δυνατό τέλος') : _t('Σταθερός')) : _t('Θετικός');
+    return { h1, h2, mean, rel, type };
+  }
+
   function pagePace(x, I, R, n, N) {
     const a = x.race, b = x.pb, c = x.ref, D = I.D, bl = a.blocks;
     const cats = bl.map(bk => String(bk.to));
@@ -1789,12 +1800,10 @@ var SwimV2 = (function () {
       body += `<div class="box">${devChart}</div>`;
     }
     if (!mixed && !I.relay) {
-      const nb = bl.length, hh = Math.floor(nb / 2), h1 = sum(bl.slice(0, hh), 'time'), h2 = sum(bl.slice(hh), 'time');
+      const pc = paceOf(bl), h1 = pc.h1, h2 = pc.h2, type = pc.type;
       const timed = bl.slice(1).filter(bk => ok(bk.time));
       const sd = Math.sqrt(avg(timed, bk => (bk.time - mean) * (bk.time - mean)));
       const fast = timed.length ? timed.reduce((p, q) => q.time < p.time ? q : p) : null, slow = timed.length ? timed.reduce((p, q) => q.time > p.time ? q : p) : null;
-      const rel = (h2 - h1) / (h1 + h2);
-      const type = !ok(rel) ? '–' : rel < -0.002 ? _t('Αρνητικός') : rel < 0.012 ? (bl[nb - 1].time < mean - 0.3 ? _t('Σταθερός, δυνατό τέλος') : _t('Σταθερός')) : _t('Θετικός');
       const last2 = sum(bl.slice(-2), 'time');
       body += `<div class="tiles">${tile(_t('Ρυθμός αγώνα'), `<span class="t-word">${type}</span>`, '', null, null, 'none', 2, ok(h2 - h1) ? _l`2ο μισό ${S(h2 - h1)} s` : _t('λείπει χρόνος 50άρι'), I)}
         ${tile(_t('Διακύμανση 50άρι'), ok(sd / mean) ? (100 * sd / mean).toFixed(1) : '–', '%', null, null, 'none', 1, _l`τυπική απόκλιση ${F(sd)} s`, I)}
@@ -2802,8 +2811,9 @@ var SwimV2 = (function () {
   }
 
   /** The frame of a slide: the strip of colours, the event and the athlete, the logo, the title, the body, the counter. */
-  function slFrame(kind, I, title, sub, body, n, N, cls) {
-    return `<section class="sl ${kind}${cls ? ' ' + cls : ''}">
+  function slFrame(kind, I, title, sub, body, n, N, cls, seconds) {
+    // (2.37.0) seconds: how long the slide stays in the video (Kinovea 2.50.0 reads data-seconds; without it 3 s).
+    return `<section class="sl ${kind}${cls ? ' ' + cls : ''}"${seconds ? ` data-seconds="${seconds}"` : ''}>
       <div class="sl-strip"></div>
       <div class="sl-top"><div class="sl-ev"><b>${esc(I.title)}</b>${I.kind ? ` <span class="sl-cat">${esc(I.kind)}</span>` : ''}<i>·</i>${esc(I.who)}</div><img class="sl-logo" src="{{LOGO}}" alt=""></div>
       ${title ? `<div class="sl-hd"><h1><span class="tmark"></span>${esc(title)}</h1>${sub ? `<p>${sub}</p>` : ''}</div>` : ''}
@@ -3015,12 +3025,10 @@ var SwimV2 = (function () {
       ref: I.im || I.relay || !ok(mean) ? null : { value: mean, label: _t('μ.ο.') } });
     let tiles = '';
     if (!I.im && !I.relay) {
-      const nb = bl.length, hh = Math.floor(nb / 2), h1 = sum(bl.slice(0, hh), 'time'), h2 = sum(bl.slice(hh), 'time');
+      const pc = paceOf(bl), h1 = pc.h1, h2 = pc.h2, type = pc.type;
       const timed = bl.slice(1).filter(bk => ok(bk.time));
       const sd = Math.sqrt(avg(timed, bk => (bk.time - mean) * (bk.time - mean)));
       const fast = timed.length ? timed.reduce((p0, q0) => q0.time < p0.time ? q0 : p0) : null, slow = timed.length ? timed.reduce((p0, q0) => q0.time > p0.time ? q0 : p0) : null;
-      const rel = (h2 - h1) / (h1 + h2);
-      const type = !ok(rel) ? '–' : rel < -0.002 ? _t('Αρνητικός') : rel < 0.012 ? (bl[nb - 1].time < mean - 0.3 ? _t('Σταθερός, δυνατό τέλος') : _t('Σταθερός')) : _t('Θετικός');
       const last2 = sum(bl.slice(-2), 'time');
       tiles = [[_t('Ρυθμός αγώνα'), type, ok(h2 - h1) ? _l`2ο μισό ${S(h2 - h1)} s` : ''], [_t('Διακύμανση 50άρι'), ok(sd / mean) ? (100 * sd / mean).toFixed(1) + '<small> %</small>' : '–', _l`τυπική απόκλιση ${F(sd)} s`],
         fast ? [_t('Πιο γρήγορο / αργό'), `${T(fast.time)}<small> / </small>${T(slow.time)}`, _l`στα ${fast.to} και ${slow.to}${I.u}`] : null,
@@ -3359,6 +3367,154 @@ var SwimV2 = (function () {
     return { video: V.map((v, k) => v[1](k + 1, V.length)), kinds: V.map(v => v[0]), social: P.map((f, k) => f(k + 1, P.length)) };
   }
 
+  // ---- (2.37.0) The race at a glance: one slide with all of the race, after the first one (the analyst: «μια διαφάνεια η οποία θα
+  // παίζει μετά την εισαγωγική και θα έχει όλα τα στοιχεία του αγώνα. Περάσματα μήκος χεριάς συχνότητα, ταχύτητες ΔΑΚ, pacing τα
+  // πάντα»): the final time, the ΔΑΚ, the pace, the start, the turns and the finish in tiles; the race by its parts in a table (the
+  // passings, the pace, the speed, the strokes, the rate, the cycle length, the ΔΑΚ); the speed of every segment as a chart. The race's
+  // own numbers only (it is also a post), the same numbers as the pages.
+
+  /**
+   * The parts of the race for the slide at a glance. mode 'seg': the segments of a 50 (0–15 … the last 5); '25': the 25s of a 100 (the
+   * ΔΑΚ of their 50 once for the two, span); '50': the 50s; 'group': their groups beyond 400 (100s, 200s: slGroups). Each part: from, to
+   * (labels), time, cum, v (m/s), strokes, sr, sl, dak, span, style, n (the 50s in it, 0 for less than a 50).
+   */
+  function glParts(x, I) {
+    const a = x.race, ev = I.ev, k = a.k || 1;
+    const inR = (r, s0, e) => r.prevD >= s0 - 1e-9 && r.d <= e + 1e-9;
+    if (a.blocks.length <= 1) {
+      return { mode: 'seg', parts: a.rows.map(r => ({ from: dLab(ev, r.prevD), to: dLab(ev, r.d), time: r.seg, cum: r.t, v: r.vel, strokes: r.strokes,
+        sr: r.sr, sl: r.sl, dak: NaN, span: 1, style: r.style, n: 0 })) };
+    }
+    if (I.D <= 100) {
+      const parts = [];
+      for (let s0 = 0; s0 < I.D - 1e-9; s0 += 25) {
+        const e = s0 + 25, rs = a.rows.filter(r => inR(r, s0, e)), time = tOf(a, e) - tOf(a, s0);
+        // The rate and the cycle length of the clean swimming in it, as those of a 50 (swimBlocks50_): its cycles from the rate of each segment.
+        let cyc = 0, ct = 0, cd = 0;
+        rs.forEach(r => { if (ok(r.sr) && ok(r.seg) && r.seg > 0) { const c = r.sr * r.seg / 60; cyc += c; ct += r.seg; cd += (dPos(ev, r.d) - dPos(ev, r.prevD)) * k; } });
+        const bk = a.blocks.find(b0 => b0.from <= s0 + 1e-9 && b0.to >= e - 1e-9);
+        const first = bk && Math.abs(bk.from - s0) < 1e-9;
+        parts.push({ from: String(s0), to: String(e), time, cum: tOf(a, e), v: time > 0 ? (dPos(ev, e) - dPos(ev, s0)) * k / time : NaN,
+          strokes: rs.length ? sum(rs, 'strokes') : NaN, sr: ct > 0 ? cyc * 60 / ct : NaN, sl: cyc > 0 ? cd / cyc : NaN,
+          dak: first ? bk.dak : NaN, span: !bk ? 1 : first ? 2 : 0, style: rs.length ? rs[rs.length - 1].style : '', n: 0 });
+      }
+      if (parts.every(p0 => ok(p0.time))) return { mode: '25', parts };
+    }
+    const gs = slGroups(a.blocks, 8);
+    return { mode: gs.length && gs[0].n > 1 ? 'group' : '50', parts: gs.map((gp, i) => ({ from: String(gp.from), to: String(gp.to), time: gp.time, cum: gp.cum,
+      v: gp.time > 0 ? (gp.to - gp.from) * k / gp.time : NaN, strokes: gp.strokes, sr: gp.sr, sl: gp.sl, dak: gp.dak, span: 1,
+      style: gp.n === 1 ? a.blocks[i].style : '', n: gp.n })) };
+  }
+
+  /** The tiles of the slide at a glance: the final time, the ΔΑΚ, the pace (the swimming in a 50 and the medley), the start, the turns, the finish. */
+  function glTiles(x, I) {
+    const a = x.race, s = a.start, f = a.finish, tA = realTurns(a), bl = a.blocks;
+    const out = [{ cls: 'gt', lab: _t('Τελικός χρόνος'), val: T(a.final), sub: [_l`μέση ταχύτητα ${F(I.D * a.k / a.final)} m/s`] }];
+    const dk = bl.filter(bk => ok(bk.dak));
+    const best = dk.length ? dk.reduce((p0, q0) => q0.dak < p0.dak ? q0 : p0) : null, worst = dk.length ? dk.reduce((p0, q0) => q0.dak > p0.dak ? q0 : p0) : null;
+    out.push({ cls: 'gdak', lab: _t('ΔΑΚ · μ.ο. 50άρι'), val: F(a.avg.dak),
+      sub: best && worst && best !== worst && !I.im ? [_l`καλύτερο ${F(best.dak)}`, _l`χειρότερο ${F(worst.dak)}`] : [_t('χεριές + δευτ. ανά 10 μ.')] });
+    const swim = { cls: 'gsw', lab: _t('Κολύμβηση'), val: `${F(a.avg.vClean)}<small> m/s</small>`, sub: [_l`συχνότητα ${F(a.avg.sr, 1)} κύκλ./λ.`, _l`μήκος κύκλου ${F(a.avg.sl)} μ.`] };
+    if (I.im || bl.length < 2) out.push(swim);
+    else if (bl.length === 2) out.push({ cls: 'gp', lab: _t('2ο 50άρι'), val: `${S(bl[1].time - bl[0].time)}<small> s</small>`, sub: [_t('από το 1ο 50άρι'), `${T(bl[0].time)} → ${T(bl[1].time)}`] });
+    else {
+      const pc = paceOf(bl);
+      out.push({ cls: 'gp', lab: _t('Ρυθμός αγώνα'), val: esc(pc.type), word: true, sub: [_l`2ο μισό ${S(pc.h2 - pc.h1)} s`] });
+    }
+    out.push({ cls: 'gst', lab: fix15(I.ev, _t('Εκκίνηση · 15')) + I.u, val: `${F(s.t15)}<small> s</small>`,
+      sub: [ok(s.block) ? blockName(s) + ' ' + F(s.block) + ' s' : '', ok(s.bd) ? _l`έξοδος ${F(s.bd)}${I.u}` : ''].filter(q => q) });
+    if (tA.length) out.push({ cls: 'gtn', lab: _m(I.ev)`Στροφές · −5/+15`, val: `${F(avg(tA, 'inOut'))}<small> s</small>`,
+      sub: [tA.length === 1 ? _t('1 στροφή') : _l`μ.ο. ${tA.length} στροφών`, ok(avg(tA, 'bd')) ? _l`έξοδος ${F(avg(tA, 'bd'))}${I.u}` : ''].filter(q => q) });
+    out.push({ cls: 'gfn', lab: _t('Τερματισμός · 5') + I.u, val: `${F(f.last5)}<small> s</small>`,
+      sub: [ok(f.vLast5) ? F(f.vLast5) + ' m/s' : '', ok(f.lastGap) ? _l`χεριά → επαφή ${F(f.lastGap)} s` : ''].filter(q => q) });
+    if (out.length < 6 && out.indexOf(swim) < 0) out.splice(3, 0, swim);
+    if (out.length < 6) out.push({ cls: 'gsk', lab: _t('Χεριές'), val: ok(sum(bl, 'strokes')) ? F(sum(bl, 'strokes'), 0) : '–', sub: [_t('σε όλο τον αγώνα')] });
+    return out;
+  }
+
+  /** A number of strokes: whole, or with its half (a segment). */
+  const nStrokes = v => !ok(v) ? '–' : Math.abs(v - Math.round(v)) < 1e-6 ? F(v, 0) : F(v, 1);
+
+  /**
+   * The table of the slide at a glance: each part with its time, the time to its end, its pace (the 50s: the difference of each from the
+   * mean 50 from the 2nd, as the slide of the pace; a 50, a 100 and the medley: the speed), the speed, the strokes, the rate, the cycle
+   * length and the ΔΑΚ; the race in its last row. post: the 4:5 (without the column of the speed).
+   */
+  function glTable(x, I, G, post) {
+    const a = x.race, P0 = G.parts, mode = G.mode;
+    const delta = !(mode === 'seg' || mode === '25' || I.im);
+    const pc = paceOf(a.blocks), meanV = I.D * a.k / a.final, dakMean = avg(P0.filter(p0 => ok(p0.dak)), 'dak');
+    const withDak = mode !== 'seg', withV = delta && !post;
+    let paceCell;
+    if (delta) {
+      // The difference of a part (its 50s) from the mean 50 from the 2nd: blue faster, orange slower; the first (the start in it) as far
+      // as the bar goes.
+      const ds = P0.map(p0 => ok(p0.time) && p0.n > 0 ? p0.time / p0.n - pc.mean : NaN);
+      const sc = 1.2 * Math.max(0.25, Math.max.apply(null, ds.slice(1).filter(ok).map(Math.abs).concat([0])));
+      paceCell = (p0, i) => {
+        const dv = ds[i];
+        if (!ok(dv)) return '<td class="gpc">–</td>';
+        const w = Math.min(1, Math.abs(dv) / sc) * 50, cls = Math.round(Math.abs(dv) * 100) === 0 ? 'n' : dv < 0 ? 'g' : 'l';
+        return `<td class="gpc"><span class="pbr"><span class="trk2"><i class="${cls}${Math.abs(dv) > sc ? ' x' : ''}" style="left:${(dv < 0 ? 50 - w : 50).toFixed(1)}%;width:${w.toFixed(1)}%"></i><b></b></span><em class="${cls}">${S(dv)}</em></span></td>`;
+      };
+    } else {
+      const vs = P0.map(p0 => p0.v).filter(ok), vmax = Math.max.apply(null, vs), vmin = Math.min.apply(null, vs);
+      paceCell = p0 => ok(p0.v) ? `<td class="gpc"><span class="pbr sp"><span class="trk2"><i style="left:0;width:${(30 + 70 * (p0.v - vmin) / Math.max(1e-9, vmax - vmin)).toFixed(1)}%"></i></span><em>${F(p0.v)}</em></span></td>` : '<td class="gpc">–</td>';
+    }
+    const head0 = { seg: _t('Τμήμα'), '25': _t('25άρι'), '50': _t('50άρι'), group: _t('Τμήμα') }[mode];
+    const heads = [head0, mode === 'seg' ? _t('Χρόνος') : _t('Ενδιάμεσος'), _t('Σύνολο'), delta ? (post ? _t('Ρυθμός') : _t('Ρυθμός · Δ από μ.ο. 50άρι')) : _t('Ταχύτητα (m/s)'),
+      withV ? 'm/s' : null, _t('Χεριές'), post ? _t('Συχν.') : _t('Συχνότητα'), post ? _t('Κύκλος') : _t('Μήκος κύκλου'), withDak ? _t('ΔΑΚ') : null].filter(h0 => h0 !== null);
+    // The ΔΑΚ: blue better than the mean of the parts, orange worse (as the strip of the first slide); not in the medley.
+    const dakCls = v => I.im || !ok(v) || !ok(dakMean) ? '' : v < dakMean - 0.05 ? ' gb' : v > dakMean + 0.05 ? ' gw' : '';
+    const body = P0.map((p0, i) => `<tr><td class="l">${p0.from}–${p0.to}${I.im && p0.style ? `<em>${esc(STYLE_NAME[p0.style] || '')}</em>` : ''}</td>
+      <td class="b">${mode === 'seg' ? F(p0.time) : T(p0.time)}</td><td class="c">${T(p0.cum)}</td>${paceCell(p0, i)}${withV ? `<td>${F(p0.v)}</td>` : ''}
+      <td>${nStrokes(p0.strokes)}</td><td>${ok(p0.sr) ? F(p0.sr, 1) : ''}</td><td>${ok(p0.sl) ? F(p0.sl) : ''}</td>
+      ${withDak && p0.span ? `<td class="gdk${dakCls(p0.dak)}"${p0.span > 1 ? ` rowspan="${p0.span}"` : ''}>${F(p0.dak)}</td>` : ''}</tr>`).join('');
+    const foot = `<tr><td class="l">${_t('Αγώνας')}</td><td></td><td class="b">${T(a.final)}</td>
+      <td class="gpc"><span class="mo">${delta ? _l`μ.ο. 50άρι ${T(pc.mean)}` : _l`μ.ο. ${F(meanV)}`}</span></td>${withV ? `<td>${F(meanV)}</td>` : ''}
+      <td>${nStrokes(sum(a.blocks, 'strokes'))}</td><td>${F(a.avg.sr, 1)}</td><td>${F(a.avg.sl)}</td>${withDak ? `<td class="gdk">${F(a.avg.dak)}</td>` : ''}</tr>`;
+    const size = P0.length <= 4 ? ' xl' : P0.length <= 6 ? '' : ' sm';
+    return `<table class="glt${size}${delta ? '' : ' spm'}"><thead><tr>${heads.map((h0, i) => `<th${i === 3 ? ' class="gpc"' : ''}>${esc(h0)}</th>`).join('')}</tr></thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table>`;
+  }
+
+  /**
+   * The speed of the race as a chart, the mean speed of the race as a line: of every segment from the signal to the finish (the start and
+   * each push-off as its peaks); of every 50 in a long race (more than 24 segments: the segments would be a saw). { title, svg }.
+   */
+  function glSpeed(x, I, w, h, fs) {
+    const a = x.race, by50 = a.rows.length > 24 && a.blocks.length >= 2;
+    const cats = by50 ? a.blocks.map(bk => String(bk.to)) : a.rows.map(r => dLab(I.ev, r.d));
+    const values = by50 ? a.blocks.map(bk => ok(bk.time) && bk.time > 0 ? (bk.to - bk.from) * a.k / bk.time : NaN) : a.rows.map(r => r.vel);
+    return { title: by50 ? _t('Ταχύτητα ανά 50άρι') : _t('Ταχύτητα ανά τμήμα'), by50,
+      svg: slLine({ w, h, fs, cats, series: [{ values, color: K.race, main: true, width: 4 }], ref: { value: I.D * a.k / a.final, label: _t('μέση') },
+        xTitle: _t('απόσταση (') + I.uu.trim() + ')', every: Math.max(1, Math.ceil(cats.length / 6)), end: false, dotsMax: 32 }) };
+  }
+
+  const glTileHtml = t => `<div class="gk ${t.cls}"><div class="lab">${esc(t.lab)}</div><div class="val${t.word ? ' w' : ''}">${t.val}</div>${t.sub.map(l0 => `<div class="sub">${l0}</div>`).join('')}</div>`;
+  const glBy = mode => ({ seg: _t('ανά τμήμα'), '25': _t('ανά 25άρι'), '50': _t('ανά 50άρι'), group: _t('ανά τμήμα') })[mode];
+
+  /** The seconds of the slide at a glance in the video (Kinovea 2.50.0: data-seconds of its section; the others 3 s). */
+  const GLANCE_SECONDS = 8;
+
+  function vGlance(x, I, R, n, N) {
+    const G = glParts(x, I);
+    const sp = glSpeed(x, I, 480, 430, 21);
+    const chart = `<div class="gl-c"><div class="lab">${sp.title}<small> m/s</small></div><div class="chw">${sp.svg}</div>
+      <div class="sub">${sp.by50 ? _t('Η μέση ταχύτητα κάθε 50άρι, με την εκκίνηση και τις στροφές του') : _t('Οι κορυφές: η εκκίνηση και η ώθηση από κάθε τοίχο')}</div></div>`;
+    const body = `<div class="gl-k">${glTiles(x, I).map(glTileHtml).join('')}</div><div class="gl-m"><div class="gl-tw">${glTable(x, I, G, false)}</div>${chart}</div>`;
+    return slFrame('v', I, _t('Ο αγώνας με μια ματιά'), _l`Όλη η κούρσα σε μία διαφάνεια: περάσματα, ρυθμός, ταχύτητα, χεριές και ΔΑΚ ${glBy(G.mode)} · εκκίνηση, στροφές, τερματισμός`, body, n, N, 'gl', GLANCE_SECONDS);
+  }
+
+  function sGlance(x, I, n, N) {
+    const G = glParts(x, I), rows = G.parts.length;
+    // The height of the chart: the room the table leaves (the type of the slides is Kinovea's own, the same on every computer).
+    const ch = rows <= 4 ? (I.im ? 158 : 194) : rows === 5 ? 214 : rows === 6 ? 159 : rows === 7 ? 200 : 157;
+    const sp = glSpeed(x, I, 900, ch, 22);
+    const body = `<div class="gl-k s3">${glTiles(x, I).map(glTileHtml).join('')}</div><div class="gl-tw">${glTable(x, I, G, true)}</div>
+      <div class="gl-c s"><div class="lab">${sp.title}<small> m/s</small></div><div class="chw">${sp.svg}</div></div>`;
+    return slFrame('s', I, _t('Ο αγώνας με μια ματιά'), _l`Όλη η κούρσα σε μία εικόνα · ${glBy(G.mode)}`, body, n, N, 'gl gls');
+  }
+
   // ---- 4:5: the posts (the race's own numbers only)
   function sCover(x, I, n, N) {
     const a = x.race, d = x.details || {};
@@ -3478,13 +3634,15 @@ var SwimV2 = (function () {
     let kinds = plan(x, I, R).map(f => f.kind);
     if (opts.short) kinds = kinds.filter(k0 => SHORT_PAGES.indexOf(k0) >= 0);
     else kinds.push('splits');
-    const V = { overview: vOverview, phases: vPhases, conclusion: vConclusion, dak: vDak, legs: vLegs, speed: vSpeed, composition: vComposition,
+    // (2.37.0) The race at a glance right after the first slide (also in the short one).
+    if (kinds[0] === 'overview') kinds.splice(1, 0, 'glance');
+    const V = { overview: vOverview, glance: vGlance, phases: vPhases, conclusion: vConclusion, dak: vDak, legs: vLegs, speed: vSpeed, composition: vComposition,
       styles: vStyles, pace: vPace, strokes: vStrokes, start: vStart, turns: vTurns, splits: vSplits };
     kinds = kinds.filter(k0 => V[k0] && (k0 !== 'phases' || (R.levels || []).length));
     const video = kinds.map((k0, i) => V[k0](x, I, R, i + 1, kinds.length));
     // The posts: the race's own numbers.
     const a = x.race;
-    const S0 = [sCover, sSplits, a.rows.some(r => ok(r.vel)) ? sSpeed : null, sStart, realTurns(a).length ? sTurns : null,
+    const S0 = [sCover, sGlance, sSplits, a.rows.some(r => ok(r.vel)) ? sSpeed : null, sStart, realTurns(a).length ? sTurns : null,
       a.rows.some(r => ok(r.sr)) ? sStrokes : null, a.blocks.some(bk => ok(bk.dak)) && !I.im ? sDak : null].filter(f => f);
     const social = S0.map((f, i) => f(x, I, i + 1, S0.length));
     return { html: wrap(video, social), video: video.length, social: social.length, kinds };
@@ -3727,6 +3885,48 @@ var SwimV2 = (function () {
   .slg-d { display: flex; flex-direction: column; align-items: center; } .slgp .tl6 { gap: 14px; flex: 0 0 auto; grid-auto-rows: auto; }
   .slgp .tl6 .tl { padding: 14px 20px 12px; } .sl.s.slgp .tl6 .tl .val { font-size: 54px; } .slgp .tl .sub .xz { font-size: 18px; padding: 3px 10px; white-space: normal; }
   .slgp .strip { margin-top: 16px; } .slgp .lg-sw { margin-top: 16px; } .slgp .lg-sw span { font-size: 36px; }
+  /* (2.37.0) the race at a glance */
+  .gl .sl-hd { margin: 12px 0 18px; } .gl .sl-hd h1 { font-size: 58px; } .gl .sl-hd p { font-size: 24px; margin-top: 8px; }
+  .gl-k { display: grid; grid-template-columns: repeat(6, 1fr); grid-auto-rows: 156px; gap: 16px; } .gl-k.s3 { grid-template-columns: repeat(3, 1fr); grid-auto-rows: 150px; gap: 14px; }
+  .gk { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.10); border-top: 5px solid #4C8DFF; border-radius: 16px; padding: 12px 18px; min-width: 0; overflow: hidden; }
+  .gk.gt { border-top-color: #FFFFFF; background: linear-gradient(160deg, rgba(255,255,255,0.12), rgba(255,255,255,0.04)); }
+  .gk.gdak { border-top-color: #00C8FF; background: linear-gradient(160deg, rgba(0,200,255,0.18), rgba(0,200,255,0.04)); }
+  .gk.gp, .gk.gsw { border-top-color: #5FE3C9; } .gk.gst { border-top-color: #4F86E8; } .gk.gtn { border-top-color: #24B3A1; } .gk.gfn { border-top-color: #A07CDB; } .gk.gsk { border-top-color: #F08A3E; }
+  .gk .lab { font-size: 18px; letter-spacing: 0.08em; text-transform: uppercase; color: #8CA0B6; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gk .val { font-family: 'Inter Display', 'Inter', sans-serif; font-size: 50px; font-weight: 800; line-height: 1.08; margin-top: 4px; white-space: nowrap; }
+  .gk.gdak .val { color: #5CC8FF; } .gk .val small { font-family: 'Inter', sans-serif; font-size: 22px; color: #A9BACB; font-weight: 600; }
+  .gk .val.w { font-size: 32px; line-height: 1.02; white-space: normal; height: 66px; display: flex; align-items: center; margin-top: 2px; }
+  .gk .sub { font-size: 18px; line-height: 1.15; color: #A9BACB; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .gk .val + .sub { margin-top: 4px; }
+  .gl-m { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 1fr 520px; gap: 30px; margin-top: 20px; }
+  .gl-tw { min-width: 0; display: flex; } .gl-tw .glt { align-self: stretch; }
+  .glt { width: 100%; border-collapse: collapse; }
+  .glt th { font-size: 16px; letter-spacing: 0.05em; text-transform: uppercase; color: #8CA0B6; font-weight: 800; text-align: right; vertical-align: bottom; line-height: 1.2; padding: 0 8px 10px; border-bottom: 2px solid rgba(255,255,255,0.2); }
+  .glt th:first-child, .glt td:first-child { text-align: left; padding-left: 4px; }
+  .glt td { font-size: 28px; text-align: right; padding: 10px 8px; border-bottom: 1px solid rgba(255,255,255,0.08); color: #DCE6F0; white-space: nowrap; font-weight: 600; }
+  .glt td.l { color: #8CA0B6; font-weight: 700; font-size: 24px; } .glt td.l em { display: block; font-style: normal; font-size: 16px; color: #6F8299; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; }
+  .glt td.b { font-family: 'Inter Display', 'Inter', sans-serif; font-size: 34px; font-weight: 800; color: #fff; } .glt td.c { color: #C9D6E3; }
+  .glt td.gdk { font-weight: 800; color: #fff; } .glt td.gdk.gb { color: #5CC8FF; } .glt td.gdk.gw { color: #FF9A4D; }
+  .glt tfoot td { border-bottom: 0; border-top: 2px solid rgba(255,255,255,0.25); color: #fff; font-weight: 800; padding-top: 12px; } .glt tfoot td.l { color: #fff; }
+  .glt .gpc { width: 230px; text-align: left; }
+  .pbr { display: flex; align-items: center; gap: 10px; }
+  .pbr .trk2 { position: relative; flex: 1 1 auto; height: 14px; background: rgba(255,255,255,0.08); border-radius: 7px; }
+  .pbr .trk2 b { position: absolute; left: 50%; top: -7px; bottom: -7px; width: 2px; margin-left: -1px; background: rgba(255,255,255,0.55); }
+  .pbr .trk2 i { position: absolute; top: 0; bottom: 0; border-radius: 7px; background: #8CA0B6; } .pbr .trk2 i.g { background: #4C8DFF; } .pbr .trk2 i.l { background: #FF9A4D; } .pbr .trk2 i.x { opacity: 0.5; }
+  .pbr.sp .trk2 i { background: linear-gradient(90deg, #2E6BD6, #00C8FF); } .pbr.sp em { font-size: 25px; color: #fff; }
+  .pbr em { font-style: normal; font-size: 22px; font-weight: 800; min-width: 70px; text-align: right; color: #C9D6E3; } .pbr em.g { color: #5CC8FF; } .pbr em.l { color: #FF9A4D; }
+  .glt .mo { font-size: 19px; color: #A9BACB; font-weight: 700; }
+  .glt.xl td { padding: 18px 9px; } .glt.xl td.b { font-size: 40px; }
+  .glt.sm td { font-size: 24px; padding: 6px 9px; } .glt.sm td.b { font-size: 28px; } .glt.sm td.l { font-size: 21px; } .glt.sm td.l em { display: inline; margin-left: 8px; }
+  .gl-c { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.10); border-radius: 20px; padding: 16px 18px 12px; display: flex; flex-direction: column; min-height: 0; }
+  .gl-c .lab { font-size: 18px; letter-spacing: 0.08em; text-transform: uppercase; color: #8CA0B6; font-weight: 800; } .gl-c .lab small { text-transform: none; letter-spacing: 0; color: #6F8299; margin-left: 6px; }
+  .gl-c .sub { font-size: 18px; color: #A9BACB; margin-top: 4px; }
+  .gl-c .chw { flex: 1 1 auto; min-height: 0; } .gl-c .chw .slc { width: 100%; height: 100%; }
+  .gls .gk { padding: 10px 16px; } .gls .gk .val { font-size: 46px; } .gls .gk .val.w { font-size: 30px; height: 62px; }
+  .gls .gl-tw { margin-top: 20px; }
+  .gls .glt td { font-size: 25px; padding: 9px 6px; } .gls .glt td.b { font-size: 30px; } .gls .glt th { font-size: 15px; padding: 0 6px 9px; } .gls .glt .gpc { width: 190px; }
+  .gls .glt.xl td { padding: 14px 6px; } .gls .glt.xl td.b { font-size: 34px; } .gls .glt.sm td { padding: 3px 6px; }
+  .gls .pbr em { font-size: 20px; min-width: 62px; }
+  .gl-c.s { margin-top: 18px; flex: 1 1 auto; padding: 12px 16px 6px; }
   .sxs-top { display: grid; grid-template-columns: 1fr 560px; gap: 20px; align-items: center; margin-bottom: 18px; } .sxsp .xs-t .big { font-size: 104px; }
   .xph1 { display: grid; gap: 14px; justify-items: center; } .xph1 .xph { width: 620px; } .sxsp .xph .cap { margin-top: 8px; } .sxsp .xph .cap { font-size: 23px; } .sxsp .xph .cap em { font-size: 19px; }
   `;
@@ -4735,7 +4935,46 @@ var SwimV2 = (function () {
     "Ως": "To",
     "{0} · {1} δελφ.": "{0} · {1} kicks",
     "του {0}": "of {0}",
-    "· ": "; "
+    "· ": "; ",
+    // (2.37.0) the slide at a glance
+    "Ο αγώνας με μια ματιά": "The race at a glance",
+    "Όλη η κούρσα σε μία διαφάνεια: περάσματα, ρυθμός, ταχύτητα, χεριές και ΔΑΚ {0} · εκκίνηση, στροφές, τερματισμός": "The whole race on one slide: splits, pace, speed, strokes and SPI {0} · start, turns, finish",
+    "Όλη η κούρσα σε μία εικόνα · {0}": "The whole race in one picture · {0}",
+    "ανά τμήμα": "by segment",
+    "ανά 25άρι": "by 25",
+    "ανά 50άρι": "by 50",
+    "Τελικός χρόνος": "Final time",
+    "μέση ταχύτητα {0} m/s": "mean speed {0} m/s",
+    "ΔΑΚ · μ.ο. 50άρι": "SPI · mean per 50",
+    "καλύτερο {0}": "best {0}",
+    "χειρότερο {0}": "worst {0}",
+    "χεριές + δευτ. ανά 10 μ.": "strokes + s per 10 m",
+    "συχνότητα {0} κύκλ./λ.": "stroke rate {0} cyc./min",
+    "μήκος κύκλου {0} μ.": "distance per cycle {0} m",
+    "από το 1ο 50άρι": "from the 1st 50",
+    "Εκκίνηση · 15": "Start · 15",
+    "έξοδος {0}{1}": "breakout {0}{1}",
+    "Στροφές · −5/+15": "Turns · −5/+15",
+    "1 στροφή": "1 turn",
+    "μ.ο. {0} στροφών": "mean of {0} turns",
+    "Τερματισμός · 5": "Finish · 5",
+    "χεριά → επαφή {0} s": "stroke → touch {0} s",
+    "σε όλο τον αγώνα": "in the whole race",
+    "Τμήμα": "Segment",
+    "25άρι": "25",
+    "Χρόνος": "Time",
+    "Ενδιάμεσος": "Split",
+    "Σύνολο": "Total",
+    "Ρυθμός": "Pace",
+    "Ρυθμός · Δ από μ.ο. 50άρι": "Pace · Δ from the mean 50",
+    "Συχν.": "Rate",
+    "Κύκλος": "Cycle",
+    "Αγώνας": "Race",
+    "μ.ο. {0}": "mean {0}",
+    "μ.ο. 50άρι {0}": "mean 50 {0}",
+    "Ταχύτητα ανά 50άρι": "Speed by 50",
+    "Οι κορυφές: η εκκίνηση και η ώθηση από κάθε τοίχο": "The peaks: the start and the push-off from each wall",
+    "Η μέση ταχύτητα κάθε 50άρι, με την εκκίνηση και τις στροφές του": "The mean speed of each 50, with its start and turns"
   }/*EN*/;
 
   return { document, slides, fromScript, analyse, recommendations, blank, aligned, num, ok, fmt: { F, S, T },

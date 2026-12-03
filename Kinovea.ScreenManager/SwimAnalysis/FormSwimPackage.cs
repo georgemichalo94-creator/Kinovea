@@ -1002,7 +1002,8 @@ namespace Kinovea.ScreenManager
             else if (package.VideoSlides > 0)
             {
                 slidesStatus.ForeColor = SwimTheme.Green;
-                slidesStatus.Text = string.Format(CultureInfo.InvariantCulture, SwimLang.T("✓ 🎞️ {0} διαφάνειες στο τέλος του βίντεο (3″ η καθεμία)"), package.VideoSlides) + posts;
+                slidesStatus.Text = string.Format(CultureInfo.InvariantCulture, SwimLang.T("✓ 🎞️ {0} διαφάνειες στο τέλος του βίντεο ({1}″)"), package.VideoSlides,
+                    Math.Round(package.VideoSlidesSeconds)) + posts;
             }
             else if (slides > 0 && !package.VideoReady)
             {

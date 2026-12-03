@@ -18,8 +18,8 @@ namespace Kinovea.ScreenManager
 {
     /// <summary>
     /// (2.39.0) The slides of a race in its package, as the analyst asked: the pages of the report as slides at the end of the video of
-    /// the package (3 s each, from and to the dark of the slides), and the posts for the social media of the federation (4:5) as
-    /// pictures in the folder «Instagram» of the package. The slides come with the pages of the report (the Apps Script 2.26.0,
+    /// the package (3 s each, from and to the dark of the slides; 2.50.0: a slide may ask for its own seconds, «Ο αγώνας με μια ματιά» 8 s),
+    /// and the posts for the social media of the federation (4:5) as pictures in the folder «Instagram» of the package. The slides come with the pages of the report (the Apps Script 2.26.0,
     /// SwimV2.slides: the same numbers as the PDF), their pictures from the Edge of the computer (SwimPdfPrinter.Shoot), the logo of
     /// the federation from the folder of Kinovea (SwimAnalysis\logo.png) and the picture of the cover from the video (the entry of the
     /// start).
@@ -31,6 +31,9 @@ namespace Kinovea.ScreenManager
         /// <summary>The seconds of a slide in the video, and of its fade in and out.</summary>
         public const double SlideSeconds = 3.0;
         public const double FadeSeconds = 0.25;
+
+        /// <summary>(2.50.0) The longest a slide may ask to stay in the video (its own seconds, data-seconds of its section).</summary>
+        public const double MaxSlideSeconds = 20.0;
 
         /// <summary>The dark of the slides (#0A1322): around a slide in a video of another shape, and the colour of its fades.</summary>
         public static readonly Color Ground = Color.FromArgb(10, 19, 34);
@@ -88,7 +91,25 @@ namespace Kinovea.ScreenManager
         /// <summary>The frames of a slide at the rate of the video (3 s).</summary>
         public static int FramesOf(double fps)
         {
-            return Math.Max(1, (int)Math.Round(SlideSeconds * Math.Max(1, fps)));
+            return FramesFor(fps, SlideSeconds);
+        }
+
+        /// <summary>(2.50.0) The frames of a slide of these seconds at the rate of the video.</summary>
+        public static int FramesFor(double fps, double seconds)
+        {
+            return Math.Max(1, (int)Math.Round(seconds * Math.Max(1, fps)));
+        }
+
+        /// <summary>
+        /// (2.50.0) The seconds of slide i in the video: its own when it asks for them (the Apps Script 2.37.0: «Ο αγώνας με μια ματιά»
+        /// 8 s, data-seconds of its section), from 1 s to 20 s; else 3 s, as every slide of an older Apps Script.
+        /// </summary>
+        public static double SecondsOf(IList<double> seconds, int i)
+        {
+            double s = seconds != null && i >= 0 && i < seconds.Count ? seconds[i] : 0;
+            if (double.IsNaN(s) || double.IsInfinity(s) || s <= 0)
+                return SlideSeconds;
+            return Math.Max(1.0, Math.Min(MaxSlideSeconds, s));
         }
 
         /// <summary>How much of the slide is seen in frame i of its n: from the dark in its first quarter of a second, to the dark in its last.</summary>
@@ -166,12 +187,12 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>
-        /// The slides at the end of the video, after its last image: each fitted to the size of the video, 3 s with its fades. Returns the
-        /// frames written; taken false when ffmpeg stopped taking images (what it took is in the video), cancelled when the analyst
-        /// stopped the package.
+        /// The slides at the end of the video, after its last image: each fitted to the size of the video, 3 s with its fades (2.50.0: the
+        /// seconds a slide asks for, SecondsOf; null: 3 s each). Returns the frames written; taken false when ffmpeg stopped taking images
+        /// (what it took is in the video), cancelled when the analyst stopped the package.
         /// </summary>
-        public static int Write(SwimVideoEncoder encoder, IList<byte[]> slides, Size size, double fps, Func<bool> stop, Action<int, int> progress,
-            out bool taken, out bool cancelled)
+        public static int Write(SwimVideoEncoder encoder, IList<byte[]> slides, IList<double> seconds, Size size, double fps, Func<bool> stop,
+            Action<int, int> progress, out bool taken, out bool cancelled)
         {
             taken = true;
             cancelled = false;
@@ -179,10 +200,10 @@ namespace Kinovea.ScreenManager
             if (encoder == null || slides == null || slides.Count == 0 || size.Width < 2 || size.Height < 2)
                 return 0;
 
-            int n = FramesOf(fps);
             byte[] faded = new byte[size.Width * size.Height * 3];
             for (int s = 0; s < slides.Count; s++)
             {
+                int n = FramesFor(fps, SecondsOf(seconds, s));
                 byte[] full;
                 try
                 {

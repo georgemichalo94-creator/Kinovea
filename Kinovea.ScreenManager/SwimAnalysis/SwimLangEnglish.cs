@@ -3100,7 +3100,7 @@ namespace Kinovea.ScreenManager
             { " · {0} διαφάνειες στο τέλος", " · {0} slides at the end" },
             { " · 📱 {0} εικόνες για τα social στον φάκελο «Instagram»", " · 📱 {0} pictures for the social media in the folder \"Instagram\"" },
             { "🎞️ Οι διαφάνειες του αγώνα γίνονται με το PDF…", "🎞️ The slides of the race are made with the PDF…" },
-            { "✓ 🎞️ {0} διαφάνειες στο τέλος του βίντεο (3″ η καθεμία)", "✓ 🎞️ {0} slides at the end of the video (3″ each)" },
+            { "✓ 🎞️ {0} διαφάνειες στο τέλος του βίντεο ({1}″)", "✓ 🎞️ {0} slides at the end of the video ({1}″)" },
             { "🎞️ {0} διαφάνειες έτοιμες για το τέλος του βίντεο", "🎞️ {0} slides ready for the end of the video" },
             { "🎞️ Χωρίς διαφάνειες στο βίντεο.", "🎞️ No slides in the video." },
             { "ο browser δεν έχει σελίδα", "the browser has no page" },
