@@ -78,8 +78,8 @@ function compare(meta, c, a) {
 // (2.36.0) The events in the order of the race (fm_make.js 'mx'): the report has every checkpoint once in its order, a turn at every
 // wall (a change of a relay where its legs end, the styles of the medley), the 50s in order, and the table of the times and the
 // table of the turns of the report in that order.
-let orderedEvents = 0;
-function checkOrder(meta, an, layout) {
+let orderedEvents = 0, yardsOrdered = 0;
+function checkOrder(meta, an, layout, rr) {
   const r0 = meta.race, mx = meta.matrix, what = meta.what;
   const cps = r0.Checkpoints;
   assert.deepStrictEqual(Array.from(an.rows, r => r.d), cps, what + ': the rows of the report are the checkpoints in their order');
@@ -90,10 +90,15 @@ function checkOrder(meta, an, layout) {
   assert.deepStrictEqual(Array.from(an.turns, x => !!x.exchange), mx.walls.map(w => w.exchange), what + ': the changes of the relay');
   const ends = (an.blocks || []).map(b => b.to);
   ends.forEach((x, k) => assert.ok(k === 0 || x > ends[k - 1], what + ': the 50s in order'));
-  // The report: the distances of the table of the times from T0 down, the walls of the table of the turns.
+  // The report: the distances of the table of the times from T0 down, the walls of the table of the turns. (2.36.0) In a pool in
+  // yards from Kinovea 2.49.0 (mark15) the «15» of every length at its place, the 15 m mark (16.4, 41.4 …); every other one as it is.
   const g = layout.grid;
   const shown = cps.map((d, k) => (g.get(layout.T0 + k, 1) || {}).v);
-  assert.deepStrictEqual(shown, cps, what + ': the table of the times of the report in the order of the checkpoints');
+  assert.deepStrictEqual(shown, cps.map(d => G.swimPos_(rr, d)), what + ': the table of the times of the report in the order of the checkpoints');
+  if (r0.PoolUnit === 'yd') {
+    assert.ok(rr.mark15 > 16.4 && rr.mark15 < 16.41, what + ': mark15 sent for the pool in yards: ' + rr.mark15);
+    yardsOrdered++;
+  } else assert.deepStrictEqual(shown, cps, what + ': the checkpoints as they are in metres');
   if (layout.turnRows && layout.turnRows.first) {
     const walls = [];
     for (let r = layout.turnRows.first; r <= layout.turnRows.last; r++) walls.push((g.get(r, 1) || {}).v);
@@ -141,7 +146,7 @@ for (const f of files) {
     if (rr.kind === 'training') extras.techCompare = G.swimTechCompare_(rr);
     const layout = G.swimBuildLayout_(rr, an, extras);
     check(layout, meta.what, false);
-    if (meta.matrix) checkOrder(meta, an, layout);
+    if (meta.matrix) checkOrder(meta, an, layout, rr);
     if (rr.kind === 'training') { trainings++; continue; }
 
     races++;
@@ -156,7 +161,7 @@ for (const f of files) {
 
 const fields = Object.keys(stats).filter(k => stats[k].differ > 0).sort((x, y) => stats[y].differ - stats[x].differ);
 const total = Object.keys(stats).reduce((n, k) => n + stats[k].compared, 0);
-console.log(`fm_check: ${sent} analyses sent to the script (${races} races, ${trainings} training videos; refused: ${JSON.stringify(refusals)}), ${compared} races compared (${noStart} without a start signal), ${total} values, ${orderedEvents} events in the order of the race`);
+console.log(`fm_check: ${sent} analyses sent to the script (${races} races, ${trainings} training videos; refused: ${JSON.stringify(refusals)}), ${compared} races compared (${noStart} without a start signal), ${total} values, ${orderedEvents} events in the order of the race (${yardsOrdered} in yards, the 15 at the 15 m mark)`);
 if (orderedEvents < 60) failures.push(`only ${orderedEvents} events in the order of the race`);
 fields.forEach(k => {
   const s = stats[k];
