@@ -1006,6 +1006,7 @@ var SwimV2 = (function () {
       who: d.who || (ev.relay ? _t('Ομάδα') : _t('Αθλητής')), kind: dataT(d.kind) || (ev.relay ? _t('Ομαδικό') : ''),
       pbName: ev.relay ? _t('Ρεκόρ ομάδας') : _t('Ατομικό ρεκόρ'), pbShort: ev.relay ? _t('Ρεκ. ομάδας') : _t('ΑΡ'), refName: _t('Αναφορά'), pool: ev.poolName,
       pbLabel: d.pbLabel || '', refLabel: d.refLabel || '', competition: d.competition || '', meta: (d.meta || []).map(dataT), round: dataT(d.round || ''),
+      pbFrom: d.pbFrom || null, refFrom: d.refFrom || null,
       swimmers: d.swimmers || ['', '', '', ''], has };
   }
 
@@ -1036,12 +1037,50 @@ var SwimV2 = (function () {
     return `<div class="ph"><div class="ph-l"><span class="ph-ev">${esc(I.title)}</span><span class="ph-sep">·</span>${esc(I.who)}<span class="ph-sep">·</span>${esc(I.pool)}</div><div class="ph-r">${esc(title)}</div></div>`;
   }
   let footText = _t('Kinovea Swim · Ανάλυση αγώνα');
-  const foot = (n, N) => _l`<div class="pf"><span>${esc(footText)}</span><span>Σελίδα ${n} από ${N}</span></div>`;
+  // (2.38.0) key: the key of the comparisons (cmpKey) in place of the name of the report, at the size fs (keyFs).
+  const foot = (n, N, key, fs) => _l`<div class="pf"><span>${key ? `<span class="pf-k" style="font-size:${fs}px">${key}</span>` : esc(footText)}</span><span>Σελίδα ${n} από ${N}</span></div>`;
   const section = (t, s) => `<div class="sec"><div class="sec-t">${esc(t)}</div>${s ? `<div class="sec-s">${s}</div>` : ''}</div>`;
   // (2.27.1) The check of the breakout (Kinovea 2.41.1, the analyst's rule 1 as a check): the speed from the breakout to the 15 (+15)
   // below the swimming after it, as measured, with a ⚠ and this line.
   const slowNote = what => _l`<div class="warn">⚠ ${esc(what)}: πιο αργά από την κολύμβηση μετά (χάνει ταχύτητα στην έξοδο ή η απόσταση εξόδου μετρήθηκε πιο μακριά).</div>`;
-  const page = (I, title, body, n, N, first) => `<div class="page${first ? ' p1' : ''}">${first ? '' : head(I, title)}${body}${foot(n, N)}</div>`;
+  const page = (I, title, body, n, N, first) => `<div class="page${first ? ' p1' : ''}">${first ? '' : head(I, title)}${body}${foot(n, N, first ? '' : cmpKey(I, 'foot'), keyFs(I, N))}</div>`;
+  /** (2.38.0) «Αθλητής Αναφοράς · Ευρωπαϊκό Πρωτάθλημα 2026 · 12.8.2026»: who, where and when, those there are (pbFromOf, refFromOf). */
+  const fromText = o => o ? [o.who, o.where, o.when].filter(p => p).join(' · ') : '';
+  /**
+   * (2.38.0) The PB and the reference of the key: [name, its parts ([class, text]: the athlete, the competition, the date), its colour
+   * and line in the charts] for those there are and have something to say. before: the names of before where the race has nothing to
+   * say (the key of the first page).
+   */
+  function keyItems(I, dark, before) {
+    const item = (name, o, old, col, d) => {
+      // The athlete and the competition in one (a long one cut at its end: the competition before the athlete), the date apart.
+      const parts = o ? [['c-w', [o.who, o.where].filter(p => p).join(' · ')], ['c-d', o.when]].filter(p => p[1]) : old ? [['c-w', old]] : [];
+      return parts.length ? { name, parts, col, d } : null;
+    };
+    return [I.has.pb ? item(I.pbShort, I.pbFrom, before ? String(I.pbLabel || '').replace(/^PB: /, '') || I.pbName : '', dark ? K.pb : C.pb, 'dash') : null,
+      I.has.ref ? item(_t('Αναφορά'), I.refFrom, before ? I.refLabel || _t('ο αγώνας σύγκρισης') : '', dark ? K.ref : C.ref, 'dot') : null].filter(q => q);
+  }
+  /**
+   * (2.38.0) Which race the PB is (its competition and its date) and who the reference is (the athlete and the competition), the analyst:
+   * «να φαίνεται … από ποιον αθλητή αναφορά την διοργάνωση και από το ατομικό ρεκόρ … από ποια διοργάνωση με ημερομηνία», big and bold.
+   * mode 'slide': at the foot of the slides of the video (two lines, the line of each in the charts); 'foot': at the foot of the pages;
+   * 'p1': in the key of the indicators of the first page (their marks; a long one on two lines). '' without a PB and a reference. On a
+   * line too short a long competition is cut (…) before the athlete, the date never.
+   */
+  function cmpKey(I, mode, before) {
+    return keyItems(I, mode === 'slide', before).map(it => {
+      const mark = mode === 'slide' ? `<svg width="56" height="14"><line x1="4" x2="52" y1="7" y2="7" stroke="${it.col}" stroke-width="5" stroke-dasharray="${dashK(it.d)}" stroke-linecap="round"/></svg>`
+        : mode === 'p1' ? `<span class="k ${it.d === 'dash' ? 'p' : 'r'}"></span>` : `<b class="ln ${it.d}" style="border-color:${it.col}"></b>`;
+      return `<span class="ck"><span class="cl">${mark}<b>${esc(it.name)}</b></span><span class="cv">${it.parts.map(([c, t], i) => `<span class="${c}">${i ? '\u00a0· ' : ''}${esc(t)}</span>`).join('')}</span></span>`;
+    }).join('');
+  }
+  /** (2.38.0) The size of the key at the foot of the pages: the biggest (10.5 to 9 px) at which it fits beside the number of the page. */
+  function keyFs(I, N) {
+    const items = keyItems(I, false);
+    const room = 726 - 16 - textW('Σελίδα ' + N + ' από ' + N, 9) - 6;
+    const width = fs => items.reduce((w, it, i) => w + (i ? 18 : 0) + 21 + textW(it.name, fs, 1.12) + 5 + textW(it.parts.map(p => p[1]).join(' · '), fs, 1.06), 0);
+    return [10.5, 10, 9.5].filter(fs => width(fs) <= room)[0] || 9;
+  }
   /** Capitals without the accents (as Greek is written in capitals). */
   const upper = s => String(s || '').toUpperCase().replace(/[ΆΈΉΊΌΎΏ]/g, ch0 => ({ 'Ά': 'Α', 'Έ': 'Ε', 'Ή': 'Η', 'Ί': 'Ι', 'Ό': 'Ο', 'Ύ': 'Υ', 'Ώ': 'Ω' })[ch0]);
 
@@ -1352,10 +1391,10 @@ var SwimV2 = (function () {
     let second;
     if (I.has.pb) {
       second = `<div class="hc"><div class="hc-lab">${a.final < b.final ? (I.relay ? _t('Νέο ρεκόρ ομάδας') : _t('Νέο ατομικό ρεκόρ')) : _t('Από το ') + I.pbShort}</div><div class="hc-val">${S(a.final - b.final)}<span class="hc-u"> s</span></div>
-        <div class="hc-sub">${T(b.final)} → ${T(a.final)}</div><div class="hc-x">${I.has.ref ? _l`από την αναφορά ${S(a.final - c.final)} s (${T(c.final)})` : esc(I.pbLabel)}</div></div>`;
+        <div class="hc-sub">${T(b.final)} → ${T(a.final)}</div><div class="hc-x">${I.has.ref ? _l`από την αναφορά ${S(a.final - c.final)} s (${T(c.final)})` : esc(fromText(I.pbFrom) || I.pbLabel)}</div></div>`;
     } else if (I.has.ref) {
       second = _l`<div class="hc"><div class="hc-lab">Από την αναφορά</div><div class="hc-val">${S(a.final - c.final)}<span class="hc-u"> s</span></div>
-        <div class="hc-sub">${T(c.final)} → ${T(a.final)}</div><div class="hc-x">${esc(I.refLabel)}</div></div>`;
+        <div class="hc-sub">${T(c.final)} → ${T(a.final)}</div><div class="hc-x">${esc(fromText(I.refFrom) || I.refLabel)}</div></div>`;
     } else {
       second = _l`<div class="hc"><div class="hc-lab">Μέση ταχύτητα</div><div class="hc-val">${F(I.D * a.k / a.final)}<span class="hc-u"> m/s</span></div>
         <div class="hc-sub">${T(a.final)} στα ${I.D}${I.u}</div><div class="hc-x">χωρίς ΑΡ και αναφορά στην ανάλυση</div></div>`;
@@ -1379,14 +1418,13 @@ var SwimV2 = (function () {
     return `<div class="heros">${dakCard}${second}${third}</div>`;
   }
 
-  /** Who the PB and the reference are (under the indicators). */
+  /**
+   * Who the PB and the reference are (under the indicators). (2.38.0) Only without them: who they are is in the key over the indicators
+   * (cmpKey), bigger.
+   */
   function compareNote(I) {
-    const parts = [];
-    // (2.34.0) In English without the «PB: » the label starts with (the name of the comparison is before it).
-    if (I.has.pb) parts.push(`<b>${esc(I.pbShort)}</b>: ${esc((inEnglish() ? String(I.pbLabel || '').replace(/^PB: /, '') : I.pbLabel) || I.pbName)}`);
-    if (I.has.ref) parts.push(_l`<b>Αναφορά</b>: ${esc(I.refLabel || _t('ο αγώνας σύγκρισης'))}`);
-    if (!parts.length) parts.push(I.relay ? _t('Χωρίς ρεκόρ ομάδας και αναφορά στην ανάλυση: οι δείκτες χωρίς σύγκριση.') : _t('Χωρίς ΑΡ και αναφορά στην ανάλυση: οι δείκτες χωρίς σύγκριση.'));
-    return `<div class="cmpn">${parts.join(' · ')}</div>`;
+    if (I.has.pb || I.has.ref) return '';
+    return `<div class="cmpn">${I.relay ? _t('Χωρίς ρεκόρ ομάδας και αναφορά στην ανάλυση: οι δείκτες χωρίς σύγκριση.') : _t('Χωρίς ΑΡ και αναφορά στην ανάλυση: οι δείκτες χωρίς σύγκριση.')}</div>`;
   }
 
   function pageOverview(x, I, R, n, N) {
@@ -1399,7 +1437,12 @@ var SwimV2 = (function () {
     const pod = podOf(x, I), pods = pod ? null : podsOf(x, I);
     // (2.35.0) «δίπλα στο ατομικό ρεκόρ (ΑΡ) και στην αναφορά» (ήταν «δίπλα στο το ατομικό ρεκόρ (ΑΡ) και την αναφορά»).
     const beside0 = inEnglish() ? against0 : against0.replace(/(^| και )το /g, '$1στο ').replace(/(^| και )την /g, '$1στην ');
-    const body = band(x, I, pod) + heroCards(x, I, R, pod, pods) + section(_t('Οι δείκτες του αγώνα'), key + (against0 ? _t(' Κάθε δείκτης δίπλα ') + beside0 + _t('· μπλε: καλύτερα, πορτοκαλί: χειρότερα.') : _t(' Οι δείκτες του αγώνα.'))) +
+    // (2.38.0) With a PB or a reference: who they are in the key (the competition and the date of the PB, the athlete and the competition
+    // of the reference), bigger, in place of the sentence.
+    const k1 = cmpKey(I, 'p1', true);
+    const sub = k1 ? `<span class="k1"><span class="kk"><span class="k a"></span>${_t('αγώνας')}</span>${k1}<span class="kx">${_t('μπλε: καλύτερα, πορτοκαλί: χειρότερα.')}</span></span>`
+      : key + (against0 ? _t(' Κάθε δείκτης δίπλα ') + beside0 + _t('· μπλε: καλύτερα, πορτοκαλί: χειρότερα.') : _t(' Οι δείκτες του αγώνα.'));
+    const body = band(x, I, pod) + heroCards(x, I, R, pod, pods) + section(_t('Οι δείκτες του αγώνα'), sub) +
       `<div class="box">${scorecard(x, I)}${compareNote(I)}</div>` + strip + section(_t('Τα 3 βασικά μηνύματα'), '') +
       `<div class="msgs">${msgs.map((m, i) => `<div class="msg"><span class="num">${i + 1}</span><div>${m}</div></div>`).join('')}</div>`;
     return page(I, '', body, n, N, true);
@@ -2616,6 +2659,31 @@ var SwimV2 = (function () {
    * The model of the pages from the script: the race and its analysis, the personal best and the reference of the report
    * (swimComparisons_: { pb: { race, analysis, label }, elite: { race, analysis, label } }), the names of the race.
    */
+  /** (2.38.0) A date in a text («31.7.2024», «2024-07-31»): kept apart, so that it is never cut. */
+  const DATE_RE = /^(\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}-\d{1,2}-\d{1,2})$/;
+
+  /** (2.38.0) The race of the PB: its competition (else its place) and its date ({ who, where, when }; null without them). */
+  function pbFromOf(pb) {
+    const r = pb.race || {}, s = v => String(v === null || v === undefined ? '' : v).trim();
+    const where = dataT(s(r.competition) || s(r.location)), when = s(r.date);
+    return where || when ? { who: '', where, when } : null;
+  }
+
+  /**
+   * (2.38.0) The reference: its athlete, its competition and its date (swimRefWho_: those of its analysis, or the name and the source of
+   * the sheet «Elite αναφορές»), without the parts of the competition its name already has ("EJC 2025 Final – 1ος" with "EJC 2025 ·
+   * Final · 5.7.2025": EJC 2025 Final – 1ος · 5.7.2025); the date of the source kept apart. Without swimRefWho_: its name.
+   */
+  function refFromOf(el) {
+    const w = el.who || {}, s = v => String(v === null || v === undefined ? '' : v).trim();
+    const who = s(w.athlete) || s(el.label), low = who.toLowerCase(), seen = {};
+    const parts = [s(w.competition), s(w.date)].join(' · ').split(/\s+·\s+/).map(s)
+      .filter(p => { const k = p.toLowerCase(); if (!p || seen[k] || low.indexOf(k) >= 0) return false; seen[k] = true; return true; });
+    const when = parts.filter(p => DATE_RE.test(p))[0] || '';
+    const where = parts.filter(p => p !== when).map(dataT).join(' · ');
+    return who || where || when ? { who: dataT(who), where, when } : null;
+  }
+
   function fromScript(race, analysis, comparisons) {
     const cmp = comparisons || {};
     const yd = race.poolUnit === 'yd';
@@ -2643,6 +2711,7 @@ var SwimV2 = (function () {
       legZones: Array.isArray(race.legDakZones) ? race.legDakZones : null, src: { race, analysis },
       details: { who: race.athlete || '', kind: gender || (race.relay ? _t('Ομαδικό') : ''), competition: String(race.competition || '').trim(), club: race.relay ? '' : String(race.club || '').trim(),
         round: String(race.round || '').trim(), meta, pbLabel: cmp.pb ? String(cmp.pb.label || '') : '', refLabel: cmp.elite ? String(cmp.elite.label || '') : '',
+        pbFrom: cmp.pb ? pbFromOf(cmp.pb) : null, refFrom: cmp.elite ? refFromOf(cmp.elite) : null,
         swimmers: relay && relay.legs.some(l => l.name) ? relay.legs.map(l => l.name) : null } };
   }
 
@@ -2813,12 +2882,15 @@ var SwimV2 = (function () {
   /** The frame of a slide: the strip of colours, the event and the athlete, the logo, the title, the body, the counter. */
   function slFrame(kind, I, title, sub, body, n, N, cls, seconds) {
     // (2.37.0) seconds: how long the slide stays in the video (Kinovea 2.50.0 reads data-seconds; without it 3 s).
+    // (2.38.0) key: who the PB and the reference are, at the foot of the slides of the video that compare (not the slide at a glance, a
+    // leg of a relay or an exchange: the race's own numbers), in place of the name of the report: two lines, big.
+    const key = kind === 'v' && ['gl', 'lgs', 'xsl'].indexOf(cls) < 0 ? cmpKey(I, 'slide') : '';
     return `<section class="sl ${kind}${cls ? ' ' + cls : ''}"${seconds ? ` data-seconds="${seconds}"` : ''}>
       <div class="sl-strip"></div>
       <div class="sl-top"><div class="sl-ev"><b>${esc(I.title)}</b>${I.kind ? ` <span class="sl-cat">${esc(I.kind)}</span>` : ''}<i>·</i>${esc(I.who)}</div><img class="sl-logo" src="{{LOGO}}" alt=""></div>
       ${title ? `<div class="sl-hd"><h1><span class="tmark"></span>${esc(title)}</h1>${sub ? `<p>${sub}</p>` : ''}</div>` : ''}
       <div class="sl-bd">${body}</div>
-      <div class="sl-ft"><span>${esc(footText)}</span><span class="sl-n">${n} / ${N}</span></div>
+      <div class="sl-ft${key ? ' k2' : ''}">${key ? `<span class="sl-k">${key}</span>` : `<span>${esc(footText)}</span>`}<span class="sl-n">${n} / ${N}</span></div>
     </section>`;
   }
 
@@ -3675,6 +3747,13 @@ var SwimV2 = (function () {
   .sl-bd { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   .sl-ft { display: flex; justify-content: space-between; font-size: 21px; color: #6F8299; border-top: 1px solid rgba(255,255,255,0.10); padding-top: 14px; margin-top: 18px; }
   .sl-n { font-weight: 800; color: #C9D6E3; letter-spacing: 0.06em; }
+  .sl-ft > .sl-n { flex: 0 0 auto; white-space: nowrap; padding-left: 30px; align-self: flex-end; }
+  .sl-ft.k2 { margin-top: 12px; padding-top: 8px; margin-bottom: -21px; }
+  .sl-ft > .sl-k { flex: 0 1 auto; display: grid; grid-template-columns: max-content minmax(0, auto); column-gap: 18px; min-width: 0;
+    font-size: 26px; line-height: 1.12; color: #E6EDF5; font-weight: 600; }
+  .sl-k .ck { display: contents; } .sl-k .cl { display: flex; align-items: center; white-space: nowrap; } .sl-k .cl svg { margin-right: 14px; }
+  .sl-k .cl b { color: #FFFFFF; font-weight: 800; } .sl-k .cv { display: flex; min-width: 0; white-space: nowrap; }
+  .sl-k .c-w { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .sl-k .c-d { flex: 0 0 auto; }
   .sl-sub2 { font-size: 24px; letter-spacing: 0.1em; text-transform: uppercase; color: #8CA0B6; font-weight: 800; margin: 26px 0 12px; }
   .sl .chip { display: inline-block; font-size: 22px; font-weight: 800; padding: 3px 12px; border-radius: 16px; line-height: 1.3; white-space: nowrap; vertical-align: 2px; }
   .sl .chip.g { background: #1C55B8; color: #fff; } .sl .chip.l { background: #E57B22; color: #0B111A; } .sl .chip.n { background: rgba(255,255,255,0.14); color: #C9D6E3; }
@@ -4000,6 +4079,15 @@ var SwimV2 = (function () {
   .ph-l { font-size: 11px; color: ${C.dim}; } .ph-ev { font-weight: 800; color: ${C.ink}; } .ph-sep { margin: 0 6px; color: #B8C3CF; }
   .ph-r { font-family: 'Inter Display', 'Inter', sans-serif; font-size: 15px; font-weight: 800; color: ${C.ink}; }
   .pf { position: absolute; left: 34px; right: 34px; bottom: 13px; display: flex; justify-content: space-between; font-size: 9px; color: #8A97A6; border-top: 1px solid #E3E8EE; padding-top: 6px; }
+  .pf > span:first-child { min-width: 0; } .pf > span:last-child { flex: 0 0 auto; white-space: nowrap; padding-left: 14px; align-self: center; }
+  .pf-k { display: flex; gap: 18px; color: ${C.text}; font-weight: 600; }
+  .ck { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; white-space: nowrap; }
+  .ck .cl { flex: 0 0 auto; display: inline-flex; align-items: center; margin-right: 5px; } .ck .cl b { color: ${C.ink}; font-weight: 800; }
+  .ck .cv { display: flex; min-width: 0; } .ck .c-w { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .ck .c-d { flex: 0 0 auto; }
+  .ck b.ln { display: inline-block; width: 16px; height: 0; border-top: 2.5px solid; margin-right: 5px; } .ck b.ln.dash { border-top-style: dashed; } .ck b.ln.dot { border-top-style: dotted; }
+  .k1 { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 16px; font-size: 11.2px; color: ${C.text}; font-weight: 600; }
+  .k1 .kk { margin-right: 0; } .k1 .k { margin-left: 0; }
+  .k1 .ck { display: block; white-space: normal; } .k1 .ck .cl, .k1 .ck .cv { display: inline; } .k1 .ck .c-w { overflow: visible; white-space: normal; } .k1 .kx { color: ${C.dim}; font-weight: 400; font-size: 10.6px; }
   .sec { margin: 13px 0 7px; }
   .sec-t { font-family: 'Inter Display', 'Inter', sans-serif; font-size: 17px; font-weight: 800; color: ${C.navy}; display: flex; align-items: center; gap: 9px; }
   .sec-t::before { content: ''; width: 5px; height: 17px; background: #00C8FF; border-radius: 3px; }
@@ -4974,7 +5062,9 @@ var SwimV2 = (function () {
     "μ.ο. 50άρι {0}": "mean 50 {0}",
     "Ταχύτητα ανά 50άρι": "Speed by 50",
     "Οι κορυφές: η εκκίνηση και η ώθηση από κάθε τοίχο": "The peaks: the start and the push-off from each wall",
-    "Η μέση ταχύτητα κάθε 50άρι, με την εκκίνηση και τις στροφές του": "The mean speed of each 50, with its start and turns"
+    "Η μέση ταχύτητα κάθε 50άρι, με την εκκίνηση και τις στροφές του": "The mean speed of each 50, with its start and turns",
+    "αγώνας": "race",
+    "μπλε: καλύτερα, πορτοκαλί: χειρότερα.": "blue: better, orange: worse."
   }/*EN*/;
 
   return { document, slides, fromScript, analyse, recommendations, blank, aligned, num, ok, fmt: { F, S, T },

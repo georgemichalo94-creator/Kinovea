@@ -152,9 +152,17 @@
  *      ταχύτητα όλης της κούρσας σε γράφημα. Οι αριθμοί του αγώνα μόνο, οι ίδιοι με του PDF· στο βίντεο 8″ (data-seconds, Kinovea 2.50.0·
  *      ένα παλιότερο Kinovea τη δείχνει 3″). Στις σκυταλοδρομίες όπως πριν. Ο τύπος του ρυθμού από ένα σημείο για τη σελίδα, τη
  *      διαφάνεια του ρυθμού και τη νέα (paceOf). Οι σελίδες του PDF ίδιες.
+ * 2.38.0: ποιος είναι η αναφορά και από ποιον αγώνα το ΑΡ (ο αναλυτής: «να φαίνεται κάπου από ποιον αθλητή αναφορά την διοργάνωση και
+ *      από το ατομικό ρεκόρ … από ποια διοργάνωση με ημερομηνία», «πιο μεγάλα και πιο έντονα»): το ΑΡ με τη διοργάνωση και την ημερομηνία
+ *      της ανάλυσής του· η αναφορά με τον αθλητή, τη διοργάνωση και την ημερομηνία της ανάλυσης από την οποία έγινε (raceId στο
+ *      ευρετήριο: swimRefWho_), αλλιώς με το όνομα και την «Πηγή / σημειώσεις» του φύλλου «Elite αναφορές». Στις διαφάνειες του βίντεο που
+ *      συγκρίνουν, κάτω, σε δύο μεγάλες γραμμές με τη γραμμή καθενός στα γραφήματα (όχι στη διαφάνεια «με μια ματιά», στα σκέλη και στις
+ *      αλλαγές της σκυτάλης, στα posts)· στο PDF ψηλά στην 1η σελίδα, στο υπόμνημα των δεικτών (στη θέση της μικρής γραμμής κάτω από τον
+ *      πίνακα), και κάτω σε κάθε άλλη σελίδα, σκούρα και έντονα, στο μεγαλύτερο μέγεθος που χωράει. Ένα πολύ μεγάλο όνομα κόβεται (…) στο
+ *      τέλος της διοργάνωσης· ο αθλητής και η ημερομηνία ποτέ. Χωρίς ΑΡ και αναφορά όπως πριν. Τα νούμερα ίδια.
  */
 
-var SWIM_VERSION = '2.37.0';
+var SWIM_VERSION = '2.38.0';
 var SWIM_APP_ID = 'kinovea-swim';
 var SWIM_INDEX_SHEET = 'Αγώνες';
 var SWIM_SUMMARY_SHEET = 'Αναλύσεις Αγώνων';
@@ -7661,6 +7669,29 @@ function swimSameMark_(other, race) {
   return other;
 }
 
+/**
+ * (2.38.0) Ποιος είναι η αναφορά, για το report (κάτω από τις συγκρίσεις των σελίδων και των διαφανειών): ο αθλητής, η διοργάνωση και η
+ * ημερομηνία της ανάλυσης από την οποία έγινε (raceId: ανάλυση του ευρετηρίου, π.χ. άλλος κολυμβητής του ίδιου βίντεο ή άλλη ανάλυση του
+ * Google Sheet), αλλιώς το όνομα και η πηγή της αναφοράς (φύλλο «Elite αναφορές»: π.χ. "WR 2024 – Pan Zhanle", "Paris 2024 · Final").
+ */
+function swimRefWho_(ref) {
+  var s = function (v) { return String(v === null || v === undefined ? '' : v).trim(); };
+  var out = { athlete: s(ref && ref.name), competition: s(ref && ref.source), date: '', fromRace: false };
+  var id = s(ref && ref.raceId);
+  if (!id) return out;
+  try {
+    var stored = swimStoredRace_(id);
+    var r = stored && stored.race;
+    if (r && (s(r.athlete) || s(r.competition) || s(r.location))) {
+      if (s(r.athlete)) out.athlete = s(r.athlete);
+      out.competition = s(r.competition) || s(r.location);
+      out.date = s(r.date);
+      out.fromRace = true;
+    }
+  } catch (e) { /* όπως στο φύλλο */ }
+  return out;
+}
+
 function swimComparisons_(race) {
   var out = { pb: null, elite: null, finalists: [], benchmarks: null };
   var pbId = race.compare && race.compare.pb ? String(race.compare.pb) : '';
@@ -7684,7 +7715,8 @@ function swimComparisons_(race) {
   if (race.reference && race.reference.times && race.reference.times.length) {
     var er = swimSameMark_(swimReferenceRace_(race.reference), race);
     if (swimSameEvent_(er, race)) {
-      out.elite = { id: String(race.reference.id || ''), label: String(race.reference.name || 'Elite'), race: er, analysis: swimAnalyze_(er) };
+      out.elite = { id: String(race.reference.id || ''), label: String(race.reference.name || 'Elite'), race: er, analysis: swimAnalyze_(er),
+        who: swimRefWho_(race.reference) };
       // Ο τελικός: όλες οι αναφορές του ίδιου αγωνίσματος με την ίδια πηγή (π.χ. οι 8 φιναλίστ).
       var source = String(race.reference.source || '').trim();
       if (source) {

@@ -119,6 +119,20 @@ race = G.swimNormalizeRace_(now);
 const extras = G.swimComparisons_(race);
 assert.strictEqual(extras.pb.id, 'pb-best');
 assert.ok(extras.elite.analysis.rows[1].strokes === 4 && extras.elite.analysis.rows[2].sr > 0, 'elite strokes per segment give SR');
+// (2.38.0) Who the reference is, for the report: the name and the source of the sheet «Elite αναφορές» (no Race ID)…
+assert.deepStrictEqual(Object.assign({}, extras.elite.who), { athlete: 'WR holder', competition: 'Paris 2024 Final', date: '', fromRace: false }, 'the reference of the sheet');
+// …the athlete, the competition and the date of the analysis it came from (a Race ID of the index: another swimmer of the video, another
+// analysis), and as the sheet with a Race ID not in the index.
+assert.deepStrictEqual(Object.assign({}, G.swimRefWho_({ name: 'Όνομα της λίστας', source: 'Πηγή', raceId: 'pb-best' })),
+  { athlete: 'ΔΟΚΙΜΑΣΤΙΚΟΣ ΑΘΛΗΤΗΣ', competition: 'Πανελλήνιο', date: '1.6.2025', fromRace: true }, 'the reference from an analysis');
+assert.deepStrictEqual(Object.assign({}, G.swimRefWho_({ name: 'Όνομα', source: 'Πηγή', raceId: 'not-in-the-index' })),
+  { athlete: 'Όνομα', competition: 'Πηγή', date: '', fromRace: false }, 'a Race ID not in the index');
+// The report: the PB with the competition and the date of its analysis, the reference with its athlete and its competition.
+{
+  const d0 = G.SwimV2.fromScript(race, G.swimAnalyze_(race), extras).details;
+  assert.deepStrictEqual(Object.assign({}, d0.pbFrom), { who: '', where: 'Πανελλήνιο', when: '1.6.2025' }, 'the PB of the report');
+  assert.deepStrictEqual(Object.assign({}, d0.refFrom), { who: 'WR holder', where: 'Paris 2024 Final', when: '' }, 'the reference of the report');
+}
 layout = G.swimBuildLayout_(race, G.swimAnalyze_(race), extras);
 checkGrid(layout, 'compare');
 const titles = layout.charts.map(c => c.title);
