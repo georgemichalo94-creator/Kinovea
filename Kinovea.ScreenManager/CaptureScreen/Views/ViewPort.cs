@@ -434,12 +434,12 @@ namespace Kinovea.ScreenManager
 
         /// <summary>
         /// (2.29.0) The line of the camera can be taken from this place: on it or its chip, a camera under the water with an image, not
-        /// while it records.
+        /// while it records. (2.52.0) Out of the water too (its line at the wall of the start).
         /// </summary>
         private bool SwimOnLine(Point location)
         {
             SwimWallCamera state = SwimState();
-            if (!state.Loaded || !SwimWallPlaces.Under(state.Distance) || SwimRecording(state) || controller.Bitmap == null || referenceSize.Width <= 0)
+            if (!state.Loaded || !SwimWallPlaces.Placed(state.Distance) || SwimRecording(state) || controller.Bitmap == null || referenceSize.Width <= 0)
                 return false;
 
             Rectangle image = SwimImageRectangle();

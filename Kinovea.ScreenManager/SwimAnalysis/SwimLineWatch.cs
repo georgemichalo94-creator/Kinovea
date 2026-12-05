@@ -38,8 +38,14 @@ namespace Kinovea.ScreenManager
     /// </summary>
     public sealed class SwimLineWatch
     {
-        /// <summary>The width of the small grey image the watch works on (its height keeps the shape of the image).</summary>
-        public const int Columns = 160;
+        /// <summary>The width of the small grey image the watch works on live (its height keeps the shape of the image).</summary>
+        public const int LiveColumns = 160;
+
+        /// <summary>
+        /// (2.52.0) …and in a recorded file read again after the attempt, at most (a third of the width of the file): the places of the head
+        /// three times finer, for the instantaneous speed (a swimmer in lane 3, about 6 m of the lane across the image: 1.25 cm a column).
+        /// </summary>
+        public const int FileColumns = 480;
 
         /// <summary>A column is of the swimmer when its longest run of changed pixels reaches this part of the height of the image.</summary>
         public const float BodyMinimum = 0.035f;
@@ -98,6 +104,15 @@ namespace Kinovea.ScreenManager
         /// <summary>The places of the head after the horn, in the order of the images.</summary>
         public readonly List<SwimLineSample> Samples = new List<SwimLineSample>();
 
+        /// <summary>(2.52.0) The width of the small grey image of this watch (LiveColumns live).</summary>
+        public int Columns { get; private set; }
+
+        /// <summary>
+        /// (2.52.0) Each point of the small grey image the mean of 2 × 2 pixels of the picture: the raw pictures of the grey cameras (one
+        /// colour a pixel, Bayer) give a true grey, without the pattern of the colours.
+        /// </summary>
+        public bool Smooth;
+
         /// <summary>The way he goes, as known now (Direction, else what the motion said, else SharedDirection).</summary>
         public int Way
         {
@@ -108,7 +123,8 @@ namespace Kinovea.ScreenManager
         private float[] gray;
         private float[] change;
         private sbyte[] kind;
-        private readonly float[] thickness = new float[Columns];
+        private readonly float[] thickness;
+        private readonly int columnGap;
         private readonly int[] histogram = new int[256];
         private int rows;
         private int found;
@@ -117,6 +133,20 @@ namespace Kinovea.ScreenManager
         private double lastHeadSeconds = double.NaN;
         private double pending = double.NaN;
         private int pendingImages;
+
+        public SwimLineWatch() : this(LiveColumns)
+        {
+        }
+
+        /// <summary>(2.52.0) A watch on a small grey image of this width.</summary>
+        public SwimLineWatch(int columns)
+        {
+            Columns = Math.Max(32, Math.Min(1024, columns));
+            thickness = new float[Columns];
+
+            // The gaps allowed in the swimmer and the room kept around him: the same part of the image whatever its width (3 at 160).
+            columnGap = Math.Max(3, (int)Math.Round(3.0 * Columns / LiveColumns));
+        }
 
         /// <summary>A new attempt: the time of the line and the places of the head go, the water learned stays.</summary>
         public void Reset()
@@ -153,7 +183,7 @@ namespace Kinovea.ScreenManager
                 background = null;
             }
 
-            if (!Small(image, gray, Columns, height))
+            if (!Small(image, gray, Columns, height, Smooth))
                 return;
 
             FeedGray(gray, height, seconds);
@@ -240,7 +270,7 @@ namespace Kinovea.ScreenManager
             }
 
             // The water is learned away from him.
-            Learn(image, from - 3, to + 3);
+            Learn(image, from - columnGap, to + columnGap);
 
             // The way he goes: from his motion since he came (or the way of the other cameras).
             float center = (from + to + 1) / 2f / Columns;
@@ -343,9 +373,13 @@ namespace Kinovea.ScreenManager
             lastHeadSeconds = seconds;
         }
 
-        /// <summary>Each column: its longest run of changed pixels of a kind (0: both), a gap of one pixel allowed, a part of the height.</summary>
+        /// <summary>
+        /// Each column: its longest run of changed pixels of a kind (0: both), a gap of one pixel allowed (2.52.0: the same part of the
+        /// height in a finer image), a part of the height.
+        /// </summary>
         private void Thickness(float threshold, int only)
         {
+            int allowed = Math.Max(1, (int)Math.Round(rows / 90.0));
             for (int x = 0; x < Columns; x++)
             {
                 int best = 0, run = 0, gap = 0;
@@ -359,9 +393,9 @@ namespace Kinovea.ScreenManager
                         if (run > best)
                             best = run;
                     }
-                    else if (run > 0 && gap == 0)
+                    else if (run > 0 && gap < allowed)
                     {
-                        gap = 1;
+                        gap++;
                     }
                     else
                     {
@@ -385,7 +419,7 @@ namespace Kinovea.ScreenManager
                 if (thickness[x] < BodyMinimum)
                     continue;
 
-                if (start < 0 || x - last > 3)
+                if (start < 0 || x - last > columnGap)
                     start = x;
 
                 last = x;
@@ -473,7 +507,16 @@ namespace Kinovea.ScreenManager
         /// The small grey image of a picture: each of its pixels the mean of four points of its part of the picture (rows from the
         /// top). False for a picture it cannot read.
         /// </summary>
-        public static unsafe bool Small(Bitmap image, float[] target, int columns, int height)
+        public static bool Small(Bitmap image, float[] target, int columns, int height)
+        {
+            return Small(image, target, columns, height, false);
+        }
+
+        /// <summary>
+        /// The small grey image of a picture (see above); (2.52.0) 'smooth': each of the four points the mean of the 2 × 2 pixels from it
+        /// (a raw picture of a grey camera, one colour a pixel, gives a true grey), from their green (the grey of a grey picture).
+        /// </summary>
+        public static unsafe bool Small(Bitmap image, float[] target, int columns, int height, bool smooth)
         {
             if (image == null || target == null || target.Length != columns * height)
                 return false;
@@ -510,15 +553,31 @@ namespace Kinovea.ScreenManager
                     int y2 = Math.Min(h - 1, (int)((cy + 0.75) * h / height));
                     byte* row1 = scan0 + (long)y1 * stride;
                     byte* row2 = scan0 + (long)y2 * stride;
+                    byte* below1 = scan0 + (long)Math.Min(h - 1, y1 + 1) * stride;
+                    byte* below2 = scan0 + (long)Math.Min(h - 1, y2 + 1) * stride;
                     for (int cx = 0; cx < columns; cx++)
                     {
-                        int x1 = Math.Min(w - 1, (int)((cx + 0.25) * w / columns)) * step;
-                        int x2 = Math.Min(w - 1, (int)((cx + 0.75) * w / columns)) * step;
+                        int p1 = Math.Min(w - 1, (int)((cx + 0.25) * w / columns));
+                        int p2 = Math.Min(w - 1, (int)((cx + 0.75) * w / columns));
+                        int x1 = p1 * step, x2 = p2 * step;
                         float sum;
-                        if (step == 1)
+                        if (smooth)
+                        {
+                            // The green of each pixel (the grey itself in the picture of a grey camera, most of it in a colour one): fast.
+                            int g = step == 1 ? 0 : 1;
+                            int r1 = Math.Min(w - 1, p1 + 1) * step + g, r2 = Math.Min(w - 1, p2 + 1) * step + g;
+                            int l1 = x1 + g, l2 = x2 + g;
+                            sum = (row1[l1] + row1[r1] + below1[l1] + below1[r1] + row1[l2] + row1[r2] + below1[l2] + below1[r2] +
+                                row2[l1] + row2[r1] + below2[l1] + below2[r1] + row2[l2] + row2[r2] + below2[l2] + below2[r2]) / 4f;
+                        }
+                        else if (step == 1)
+                        {
                             sum = row1[x1] + row1[x2] + row2[x1] + row2[x2];
+                        }
                         else
+                        {
                             sum = Grey(row1 + x1) + Grey(row1 + x2) + Grey(row2 + x1) + Grey(row2 + x2);
+                        }
 
                         target[cy * columns + cx] = sum / 4f;
                     }
@@ -548,24 +607,31 @@ namespace Kinovea.ScreenManager
     /// (Swim 2.30.0) The line of a camera read again in its recorded file once the recording stopped: every image of the file (the live
     /// watch sees only the images shown), each timed from the horn as the analysis times it (its frame from the horn's frame, at the
     /// images per second of the capture). The time of the line and the places of the head to the frame. One file at a time, below the
-    /// priority of the recording, so that the next attempt loses no image.
+    /// priority of the recording, so that the next attempt loses no image. (2.52.0) On a finer grey image (FileColumns), each point the
+    /// mean of 2 × 2 pixels, and on until the head leaves the image: the places of the head across the whole image, for the
+    /// instantaneous speed.
     /// </summary>
     public static class SwimLineFile
     {
         /// <summary>
-        /// Seconds read before the time of the line seen live: the water is learned while nobody passes (a swimmer at 2 m/s enters an
-        /// image of 3 m 0.75 s before its middle).
+        /// Seconds read before the time of the line seen live: the water is learned while nobody passes. (2.52.0) 3.5 s (2.5 s before): a
+        /// swimmer in lane 3 enters an image of about 6 m some 1.5 s before its middle.
         /// </summary>
-        public const double LeadIn = 2.5;
+        public const double LeadIn = 3.5;
 
-        /// <summary>Seconds read after the time of the line seen live (the head goes on to the edge of the image).</summary>
-        public const double After = 1.0;
+        /// <summary>(2.52.0) Seconds read after the time of the line seen live at most (the reading stops once the head left the image).</summary>
+        public const double After = 5.0;
 
         /// <summary>Without the line seen live: from this long before the horn to Longest seconds after it.</summary>
         public const double Before = 0.5;
         public const double Longest = 20.0;
 
-        private static readonly object queue = new object();
+        /// <summary>(2.52.0) The head is gone: at the side he goes out by this long, or not seen this long, once he crossed this part of the image.</summary>
+        public const double OutFor = 0.25, GoneFor = 0.6;
+        public const float Crossing = 0.3f;
+
+        /// <summary>One recorded file read at a time (the line of a camera under the water, the flight of the camera out of it).</summary>
+        internal static readonly object Queue = new object();
         private static readonly log4net.ILog log = log4net.LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
 
         /// <summary>
@@ -580,7 +646,7 @@ namespace Kinovea.ScreenManager
                 SwimLineWatch watch = null;
                 try
                 {
-                    lock (queue)
+                    lock (Queue)
                         watch = Read(path, hornFrame, fps, line, way, crossed);
                 }
                 catch (Exception e)
@@ -626,8 +692,16 @@ namespace Kinovea.ScreenManager
                 long from = info.FirstTimeStamp + (long)Math.Round(fromFrame * perFrame);
                 long to = info.FirstTimeStamp + (long)Math.Round(toFrame * perFrame);
 
-                SwimLineWatch watch = new SwimLineWatch { Line = line, Direction = way };
+                // A third of the width of the file at most (each point of the grey image some 3 × 3 pixels of it), LiveColumns at least.
+                int width = info.ReferenceSize.Width > 0 ? info.ReferenceSize.Width : SwimLineWatch.LiveColumns * 3;
+                SwimLineWatch watch = new SwimLineWatch(Math.Max(SwimLineWatch.LiveColumns, Math.Min(SwimLineWatch.FileColumns, width / 3)))
+                {
+                    Line = line, Direction = way, Smooth = true
+                };
+
                 int images = 0;
+                double outSince = double.NaN;
+                bool early = false;
                 reader.BeforeFrameEnumeration();
                 try
                 {
@@ -639,8 +713,15 @@ namespace Kinovea.ScreenManager
                             break;
 
                         double index = (frame.Timestamp - info.FirstTimeStamp) / perFrame;
-                        watch.Feed(frame.Image, (index - hornFrame) / fps);
+                        double seconds = (index - hornFrame) / fps;
+                        watch.Feed(frame.Image, seconds);
                         images++;
+                        if (Gone(watch, seconds, ref outSince))
+                        {
+                            early = true;
+                            break;
+                        }
+
                         if (!more)
                             break;
 
@@ -652,8 +733,8 @@ namespace Kinovea.ScreenManager
                     reader.AfterFrameEnumeration();
                 }
 
-                log.DebugFormat("Line read again in its file: {0} images, line at {1:0.000} s (live {2:0.000} s), {3} places of the head.",
-                    images, watch.Crossed, crossed, watch.Samples.Count);
+                log.DebugFormat("Line read again in its file: {0} images ({1} columns{2}), line at {3:0.000} s (live {4:0.000} s), {5} places of the head.",
+                    images, watch.Columns, early ? ", to the head out of the image" : "", watch.Crossed, crossed, watch.Samples.Count);
                 return images > 0 ? watch : null;
             }
             finally
@@ -671,6 +752,47 @@ namespace Kinovea.ScreenManager
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// (2.52.0) The swimmer went through the image (his head across Crossing of its width at least) and his head is gone: at the side he
+        /// goes out by for OutFor seconds, or not seen for GoneFor seconds. 'outSince': since when it is at that side (NaN: not there).
+        /// </summary>
+        internal static bool Gone(SwimLineWatch watch, double seconds, ref double outSince)
+        {
+            List<SwimLineSample> samples = watch.Samples;
+            if (samples.Count < 10 || double.IsNaN(seconds) || watch.Way == 0)
+                return false;
+
+            float lowest = float.MaxValue, highest = float.MinValue;
+            foreach (SwimLineSample p in samples)
+            {
+                lowest = Math.Min(lowest, p.Head);
+                highest = Math.Max(highest, p.Head);
+            }
+
+            if (highest - lowest < Crossing)
+                return false;
+
+            SwimLineSample last = samples[samples.Count - 1];
+            if (seconds - last.Seconds >= GoneFor)
+                return true;
+
+            // No head in this image: as before it.
+            if (last.Seconds < seconds - 1e-6)
+                return !double.IsNaN(outSince) && seconds - outSince >= OutFor;
+
+            bool atSide = watch.Way > 0 ? last.Head >= 1 - SwimLiveTrack.ExitMargin : last.Head <= SwimLiveTrack.ExitMargin;
+            if (!atSide)
+            {
+                outSince = double.NaN;
+                return false;
+            }
+
+            if (double.IsNaN(outSince))
+                outSince = seconds;
+
+            return seconds - outSince >= OutFor;
         }
     }
 }

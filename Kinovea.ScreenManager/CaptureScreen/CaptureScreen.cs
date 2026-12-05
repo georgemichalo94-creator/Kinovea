@@ -513,18 +513,25 @@ namespace Kinovea.ScreenManager
         /// <summary>
         /// (2.30.0) The file of the recording that ended, of a camera under the water: its line read again in the background, every image,
         /// timed as the analysis times it (from the frame of the horn written in its companion KVA, at the images per second of the
-        /// capture), and the time and the places of the attempt of this horn replaced by those of the file.
+        /// capture), and the time and the places of the attempt of this horn replaced by those of the file. (2.52.0) Of the camera out of
+        /// the water at the blocks: the block and the flight read with the skeleton (SwimFlightFile).
         /// </summary>
         private void SwimLineFromFile(string path, DateTime horn)
         {
             try
             {
                 string camera = CameraAlias;
-                if (swimPlace == null || !swimPlace.Under || string.IsNullOrEmpty(camera) || metadata == null || metadata.AverageTimeStampsPerFrame <= 0)
+                if (swimPlace == null || !swimPlace.Placed || string.IsNullOrEmpty(camera) || metadata == null || metadata.AverageTimeStampsPerFrame <= 0)
                     return;
 
                 double hornFrame = metadata.TimeOrigin / (double)metadata.AverageTimeStampsPerFrame;
                 double fps = metadata.CalibrationHelper.CaptureFramesPerSecond;
+                if (!swimPlace.Under)
+                {
+                    SwimFlightFromFile(path, horn, hornFrame, fps);
+                    return;
+                }
+
                 float line = swimPlace.Line;
                 int way = swimLine != null ? swimLine.Way : 0;
                 double crossed = swimLine != null ? swimLine.Crossed : double.NaN;
@@ -541,6 +548,32 @@ namespace Kinovea.ScreenManager
             {
                 log.Error("Error while asking for the line of the recorded file.", e);
             }
+        }
+
+        /// <summary>
+        /// (2.52.0) The file of the recording that ended, of the camera out of the water: the places of the nose of the swimmer from the block
+        /// to the entry, read in the background with the pose models, into the attempt of this horn (its place and scale of now).
+        /// </summary>
+        private void SwimFlightFromFile(string path, DateTime horn, double hornFrame, double fps)
+        {
+            if (!SwimPoseNet.Available)
+            {
+                log.Debug("The flight is not read: the pose models are not in the program folder.");
+                return;
+            }
+
+            SwimLiveTrack place = SwimTrack();
+            if (place == null)
+                return;
+
+            Control owner = view;
+            SwimFlightFile.ReadLater(path, hornFrame, fps, place, flight =>
+            {
+                if (flight == null || owner == null || owner.IsDisposed || !owner.IsHandleCreated)
+                    return;
+
+                owner.BeginInvoke((Action)(() => SwimLiveAttempts.SetFlight(horn, flight)));
+            });
         }
 
         /// <summary>An image shown by this screen on the wall: to the watch of its line, with its time from the horn of the attempt.</summary>
@@ -584,6 +617,7 @@ namespace Kinovea.ScreenManager
             track.Distance = swimPlace.Distance;
             track.Line = swimPlace.Line;
             track.Width = swimPlace.Width;
+            track.Poles = swimPlace.Poles == null ? new List<SwimPoleMark>() : swimPlace.Poles.Where(p => p != null).Select(p => p.Copy()).ToList();
             if (swimLine != null)
             {
                 track.Way = swimLine.Way;
@@ -617,16 +651,20 @@ namespace Kinovea.ScreenManager
             place.DropDownItems.Add(none);
             place.DropDownItems.Add(new ToolStripSeparator());
             ToolStripMenuItem middle = new ToolStripMenuItem(SwimLang.T("Η γραμμή στη μέση της εικόνας"));
-            middle.Enabled = swimPlace != null && swimPlace.Under && Math.Abs(swimPlace.Line - 0.5f) > 0.001f;
+            middle.Enabled = swimPlace != null && swimPlace.Placed && Math.Abs(swimPlace.Line - 0.5f) > 0.001f;
             middle.Click += (s, e) => SwimWallPlaces.SetLine(camera, 0.5f);
             place.DropDownItems.Add(middle);
 
             // (2.29.0) The scale of the image: the two marks of a pole of known length held along the lane at the depth of the swimmer.
+            // (2.52.0) Measured at two or three places of the image (left, middle, right): the scale along it, the sides of the lens too;
+            // out of the water too (the pole along the lane at the height of the flight).
             bool measured = swimPlace != null && swimPlace.Width > 0;
-            ToolStripMenuItem pole = new ToolStripMenuItem(measured
-                ? string.Format(System.Globalization.CultureInfo.InvariantCulture, SwimLang.T("Κλίμακα με κοντάρι… (τώρα: εικόνα {0:0.00} m)"), swimPlace.Width)
-                : SwimLang.T("Κλίμακα με κοντάρι…"));
-            pole.Enabled = swimPlace != null && swimPlace.Under && cameraConnected && !recording;
+            int measures = swimPlace != null && swimPlace.Poles != null ? swimPlace.Poles.Count : 0;
+            ToolStripMenuItem pole = new ToolStripMenuItem(!measured ? SwimLang.T("Κλίμακα με κοντάρι…") : measures >= 2
+                ? string.Format(System.Globalization.CultureInfo.InvariantCulture, SwimLang.T("Κλίμακα με κοντάρι σε άλλη θέση… (τώρα: {0} θέσεις, εικόνα {1:0.00} m)"), measures, swimPlace.Width)
+                : string.Format(System.Globalization.CultureInfo.InvariantCulture, SwimLang.T("Κλίμακα με κοντάρι… (τώρα: εικόνα {0:0.00} m)"), swimPlace.Width));
+            pole.ToolTipText = SwimLang.T("Το κοντάρι στη διαδρομή του κολυμβητή, σε 2–3 θέσεις της εικόνας (αριστερά, μέση, δεξιά): η κλίμακα διορθώνει και τις άκρες του φακού.");
+            pole.Enabled = swimPlace != null && swimPlace.Placed && cameraConnected && !recording;
             pole.Click += (s, e) =>
             {
                 if (view != null)
@@ -635,7 +673,7 @@ namespace Kinovea.ScreenManager
             place.DropDownItems.Add(pole);
             if (measured)
             {
-                ToolStripMenuItem estimate = new ToolStripMenuItem(SwimLang.T("Χωρίς κλίμακα (εκτίμηση 3 m)"));
+                ToolStripMenuItem estimate = new ToolStripMenuItem(measures >= 2 ? SwimLang.T("Χωρίς κλίμακα: σβήνουν όλες οι θέσεις (εκτίμηση 3 m)") : SwimLang.T("Χωρίς κλίμακα (εκτίμηση 3 m)"));
                 estimate.Click += (s, e) => SwimWallPlaces.SetWidth(camera, 0);
                 place.DropDownItems.Add(estimate);
             }
@@ -643,11 +681,11 @@ namespace Kinovea.ScreenManager
             return new ToolStripItem[] { place };
         }
 
-        /// <summary>(2.29.0) The line of the camera dragged onto the mark of its distance in the pool.</summary>
+        /// <summary>(2.29.0) The line of the camera dragged onto the mark of its distance in the pool (2.52.0: out of the water, the wall).</summary>
         public void SwimLineMoved(float line)
         {
             string camera = CameraAlias;
-            if (swimPlace == null || !swimPlace.Under || string.IsNullOrEmpty(camera))
+            if (swimPlace == null || !swimPlace.Placed || string.IsNullOrEmpty(camera))
                 return;
 
             SwimWallPlaces.SetLine(camera, line);
@@ -656,16 +694,17 @@ namespace Kinovea.ScreenManager
 
         /// <summary>
         /// (2.29.0) The two marks of the pole clicked on the image of the camera: their length in metres asked (the last one first), then
-        /// the metres of the lane across the image.
+        /// the metres of the lane across the image. (2.52.0) One more measure of the scale at that place of the image (along the image:
+        /// the places of the head are along it), the scale from all of them (SwimWallScale).
         /// </summary>
         public void SwimPoleMeasured(PointF a, PointF b, int imageWidth)
         {
             string camera = CameraAlias;
-            if (swimPlace == null || !swimPlace.Under || string.IsNullOrEmpty(camera) || imageWidth <= 0)
+            if (swimPlace == null || !swimPlace.Placed || string.IsNullOrEmpty(camera) || imageWidth <= 0)
                 return;
 
             IWin32Window owner = view != null ? view.FindForm() : null;
-            double pixels = Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+            double pixels = Math.Abs(a.X - b.X);
             if (pixels < 20)
             {
                 MessageBox.Show(owner, SwimLang.T("Τα δύο σημάδια είναι πολύ κοντά: κάνε κλικ στις δύο άκρες του κονταριού."), SwimLang.T("Κλίμακα με κοντάρι"),
@@ -678,9 +717,13 @@ namespace Kinovea.ScreenManager
                 return;
 
             SwimWallPlaces.PoleLength = metres.Value;
-            double width = metres.Value * imageWidth / pixels;
-            SwimWallPlaces.SetWidth(camera, width);
-            log.InfoFormat("The scale of a camera of the wall: {0:0.00} m across its image ({1:0} pixels for {2:0.00} m).", width, pixels, metres.Value);
+            SwimPoleMark mark = new SwimPoleMark { A = Math.Min(a.X, b.X) / imageWidth, B = Math.Max(a.X, b.X) / imageWidth, Metres = metres.Value };
+            if (!SwimWallPlaces.AddPole(camera, mark))
+                return;
+
+            SwimWallPlace place = SwimWallPlaces.Of(camera, swimWallNumber, swimWallCount);
+            log.InfoFormat("The scale of a camera of the wall: {0:0.00} m across its image from {1} measures of the pole (this one {2:0} pixels for {3:0.00} m, from {4:0.00} to {5:0.00} of the width).",
+                place.Width, place.Poles.Count, pixels, metres.Value, mark.A, mark.B);
         }
         #endregion
 
@@ -704,6 +747,7 @@ namespace Kinovea.ScreenManager
                 state.Distance = swimPlace.Distance;
                 state.Line = swimPlace.Line;
                 state.Width = swimPlace.Width;
+                state.Poles = swimPlace.Poles != null ? swimPlace.Poles.Count : 0;
             }
 
             state.Crossed = swimLine != null ? swimLine.Crossed : double.NaN;

@@ -1146,6 +1146,8 @@
     </Compile>
     <Compile Include="SwimAnalysis\SwimLineWatch.cs" />
     <Compile Include="SwimAnalysis\SwimLiveAttempts.cs" />
+    <Compile Include="SwimAnalysis\SwimAttemptSpeed.cs" />
+    <Compile Include="SwimAnalysis\SwimFlightFile.cs" />
     <Compile Include="SwimAnalysis\SwimAttemptReport.cs">
       <SubType>Component</SubType>
     </Compile>

@@ -27,11 +27,24 @@ namespace Kinovea.ScreenManager
         public float Line = 0.5f;
         public double Width;
 
+        /// <summary>
+        /// (2.52.0) The measures of the pole at several places of the image (left, middle, right): the scale along the image, the sides of
+        /// the lens too (SwimWallScale). Width is then the metres across the whole image they give.
+        /// </summary>
+        public List<SwimPoleMark> Poles = new List<SwimPoleMark>();
+
         /// <summary>The camera is under the water: it has a line at its distance.</summary>
         [JsonIgnore]
         public bool Under
         {
             get { return SwimWallPlaces.Under(Distance); }
+        }
+
+        /// <summary>(2.52.0) The camera has a place in the pool (out of the water too): its line and its scale can be set.</summary>
+        [JsonIgnore]
+        public bool Placed
+        {
+            get { return SwimWallPlaces.Placed(Distance); }
         }
     }
 
@@ -72,6 +85,15 @@ namespace Kinovea.ScreenManager
             return !double.IsNaN(distance) && distance > 0.01;
         }
 
+        /// <summary>(2.52.0) A place in the pool: under the water, or out of it at the blocks (its line at the wall of the start).</summary>
+        public static bool Placed(double distance)
+        {
+            return !double.IsNaN(distance) && distance > -0.01;
+        }
+
+        /// <summary>(2.52.0) The measures of the pole kept for a camera at most (the oldest go).</summary>
+        public const int MaxPoles = 6;
+
         /// <summary>A distance as the wall writes it ("2.5 m", "10 m").</summary>
         public static string Label(double distance)
         {
@@ -90,6 +112,7 @@ namespace Kinovea.ScreenManager
                     place.Distance = saved.Distance;
                     place.Line = saved.Line;
                     place.Width = saved.Width;
+                    place.Poles = saved.Poles == null ? new List<SwimPoleMark>() : saved.Poles.Where(p => p != null).Select(p => p.Copy()).ToList();
                     return place;
                 }
             }
@@ -112,10 +135,43 @@ namespace Kinovea.ScreenManager
             Change(camera, p => p.Line = Math.Max(0.02f, Math.Min(0.98f, line)));
         }
 
-        /// <summary>The metres of the lane across the image of a camera (0: not measured).</summary>
+        /// <summary>The metres of the lane across the image of a camera (0: not measured, the measures of the pole go too).</summary>
         public static void SetWidth(string camera, double width)
         {
-            Change(camera, p => p.Width = width > 0.2 && width < 50 ? width : 0);
+            Change(camera, p =>
+            {
+                p.Width = width > 0.2 && width < 50 ? width : 0;
+                if (p.Width <= 0 && p.Poles != null)
+                    p.Poles.Clear();
+            });
+        }
+
+        /// <summary>
+        /// (2.52.0) One more measure of the pole on the image of a camera (a measure at about the same place replaces the one there): the
+        /// scale along the image from all of them, and the metres across the whole image (Width) they give. False for a measure too short.
+        /// </summary>
+        public static bool AddPole(string camera, SwimPoleMark mark)
+        {
+            if (mark == null || !(mark.Metres > 0.05 && mark.Metres < 50) || float.IsNaN(mark.A) || float.IsNaN(mark.B) || Math.Abs(mark.B - mark.A) < 0.03f)
+                return false;
+
+            SwimPoleMark added = new SwimPoleMark { A = Math.Max(0, Math.Min(mark.A, mark.B)), B = Math.Min(1, Math.Max(mark.A, mark.B)), Metres = mark.Metres };
+            Change(camera, p =>
+            {
+                if (p.Poles == null)
+                    p.Poles = new List<SwimPoleMark>();
+
+                // The same place measured again: the new measure only (more than half of the shorter one in common).
+                p.Poles.RemoveAll(q => q == null || Math.Min(q.B, added.B) - Math.Max(q.A, added.A) > 0.5f * Math.Min(q.B - q.A, added.B - added.A));
+                p.Poles.Add(added);
+                while (p.Poles.Count > MaxPoles)
+                    p.Poles.RemoveAt(0);
+
+                double width = SwimWallScale.Of(0, p.Poles).Across(0, 1);
+                p.Width = width > 0.2 && width < 50 ? width : 0;
+            });
+
+            return true;
         }
 
         private static void Change(string camera, Action<SwimWallPlace> change)
@@ -215,11 +271,71 @@ namespace Kinovea.ScreenManager
         /// <summary>(2.30.0) The time and the places read again in the recorded file, every image (not ≈ from the live images).</summary>
         public bool Exact;
 
+        /// <summary>(2.52.0) The measures of the pole on its image (the scale along the image, SwimWallScale).</summary>
+        public List<SwimPoleMark> Poles = new List<SwimPoleMark>();
+
+        /// <summary>
+        /// (2.52.0) The camera out of the water at the blocks: the places of the head are those of the nose of the skeleton, from the block
+        /// to the entry into the water (read again in its file after the attempt).
+        /// </summary>
+        public bool Flight;
+
+        /// <summary>(2.52.0) A place of the head nearer the side of the image the swimmer comes in from is not used (the arms come first: the head is behind them).</summary>
+        public const double EntryMargin = 0.5;
+
+        /// <summary>(2.52.0) A place of the head this near the side the swimmer goes out by (part of the width): the head may be out already.</summary>
+        public const float ExitMargin = 0.015f;
+
+        /// <summary>(2.52.0) The scale along its image: from the measures of the pole, else its width, else the estimate.</summary>
+        public SwimWallScale Scale
+        {
+            get { return SwimWallScale.Of(Width, Poles); }
+        }
+
+        /// <summary>(2.52.0) The scale of its image is not measured (the estimate of 3 m across it).</summary>
+        public bool Unmeasured
+        {
+            get { return Width <= 0 && (Poles == null || Poles.Count == 0); }
+        }
+
         /// <summary>The metres from the wall of the start of a place of the head in the image.</summary>
         public double Metres(float head)
         {
-            double width = Width > 0 ? Width : SwimWallPlaces.EstimatedWidth;
-            return Distance + (head - Line) * (Way == 0 ? 1 : Way) * width;
+            return Distance + (Way == 0 ? 1 : Way) * Scale.Across(Line, head);
+        }
+
+        /// <summary>
+        /// (2.52.0) The places of the head along the pool in the order of time: the metres from the wall (the scale along the image) and how
+        /// near the middle of the image (1 in the middle, 0 at a side). Under the water without the places too near the side he comes in
+        /// from (EntryMargin: the arms taken for the head) or goes out by (ExitMargin: the head out of the image).
+        /// </summary>
+        public List<SwimHeadPlace> Places()
+        {
+            List<SwimHeadPlace> places = new List<SwimHeadPlace>();
+            if (Samples == null || double.IsNaN(Distance) || Way == 0)
+                return places;
+
+            SwimWallScale scale = Scale;
+            float entry = Way > 0 ? 0f : 1f;
+            double last = double.NaN;
+            foreach (SwimLineSample s in Samples.Where(s => !float.IsNaN(s.Head) && !double.IsNaN(s.Seconds) && s.Head >= 0 && s.Head <= 1).OrderBy(s => s.Seconds))
+            {
+                if (!double.IsNaN(last) && s.Seconds - last < 1e-6)
+                    continue;
+
+                if (!Flight)
+                {
+                    if ((Way > 0 && s.Head >= 1 - ExitMargin) || (Way < 0 && s.Head <= ExitMargin))
+                        continue;
+                    if (Math.Abs(scale.Across(entry, s.Head)) < EntryMargin)
+                        continue;
+                }
+
+                places.Add(new SwimHeadPlace(s.Seconds, Distance + Way * scale.Across(Line, s.Head), Math.Max(0, 1 - 2 * Math.Abs(s.Head - 0.5))));
+                last = s.Seconds;
+            }
+
+            return places;
         }
 
         /// <summary>
@@ -285,7 +401,7 @@ namespace Kinovea.ScreenManager
 
         public List<SwimLiveTrack> Tracks = new List<SwimLiveTrack>();
 
-        private List<List<SwimSpeedPoint>> speed;
+        private SwimAttemptCurve curve;
 
         /// <summary>The time of the line at this distance, seconds from the horn (NaN: not seen).</summary>
         public double TimeAt(double distance)
@@ -310,31 +426,47 @@ namespace Kinovea.ScreenManager
             }
         }
 
+        /// <summary>(2.52.0) A camera out of the water at the blocks (its place 0 m).</summary>
+        internal static bool Outside(SwimLiveTrack track)
+        {
+            return track != null && SwimWallPlaces.Placed(track.Distance) && !SwimWallPlaces.Under(track.Distance);
+        }
+
         /// <summary>(2.30.0) The speeds are computed again (a line read again in its file).</summary>
         internal void Forget()
         {
-            speed = null;
+            curve = null;
         }
 
-        /// <summary>A camera of the attempt has no measured width: its speeds are an estimate.</summary>
+        /// <summary>A camera of the attempt has no measured scale: its speeds are an estimate.</summary>
         public bool Estimated
         {
-            get { return Tracks.Any(t => SwimWallPlaces.Under(t.Distance) && t.Width <= 0); }
+            get { return Tracks.Any(t => (SwimWallPlaces.Under(t.Distance) || (t.Flight && t.Samples.Count > 0)) && t.Unmeasured); }
         }
 
-        /// <summary>The speed of the head along each camera, from the nearest camera (computed once).</summary>
-        public List<List<SwimSpeedPoint>> Speed
+        /// <summary>
+        /// (2.52.0) The speed of the head along the whole pool (SwimAttemptSpeed): every image and its trend, the flight to the entry from
+        /// the camera out of the water, the cameras under the water joined where their images overlap. Computed once.
+        /// </summary>
+        public SwimAttemptCurve Curve
         {
             get
             {
-                if (speed == null)
+                SwimAttemptCurve c = curve;
+                if (c == null)
                 {
-                    speed = Tracks.Where(t => SwimWallPlaces.Under(t.Distance)).OrderBy(t => t.Distance)
-                        .Select(t => t.Speed()).Where(p => p.Count > 0).ToList();
+                    c = SwimAttemptSpeed.Compute(Tracks);
+                    curve = c;
                 }
 
-                return speed;
+                return c;
             }
+        }
+
+        /// <summary>The speed of the head along the pool in parts (one where the cameras see him without a gap), from the nearest.</summary>
+        public List<List<SwimSpeedPoint>> Speed
+        {
+            get { return Curve.Instant; }
         }
 
         /// <summary>The highest speed of the head and where (NaN: none).</summary>
@@ -382,8 +514,11 @@ namespace Kinovea.ScreenManager
     {
         public const int Max = 5;
 
-        /// <summary>The recording stops by itself this long after the time of the farthest line.</summary>
-        public const double AutoStopAfter = 2.0;
+        /// <summary>
+        /// The recording stops by itself this long after the time of the farthest line. (2.52.0) 2.5 s (2 s before): the head goes on to the
+        /// side of the image of the farthest camera, for the speed after its line (a swimmer in lane 3: about 3 m of the lane after it).
+        /// </summary>
+        public const double AutoStopAfter = 2.5;
 
         /// <summary>…and at the latest this long after the horn, when the farthest line was not seen.</summary>
         public const double AutoStopLatest = 25.0;
@@ -553,9 +688,41 @@ namespace Kinovea.ScreenManager
                 Raise();
         }
 
+        /// <summary>
+        /// (2.52.0) The flight read again in the file of the camera out of the water (the nose of the skeleton from the block to the entry,
+        /// SwimFlightFile): into the attempt of that horn (kept for its end when it has not ended yet). A read that found no flight
+        /// (no samples) changes nothing. On the thread of the window.
+        /// </summary>
+        public static void SetFlight(DateTime horn, SwimLiveTrack flight)
+        {
+            if (flight == null || string.IsNullOrEmpty(flight.Camera))
+                return;
+
+            flight.Flight = true;
+            flight.Exact = true;
+            bool applied;
+            lock (locker)
+            {
+                SwimLiveAttempt attempt = attempts.LastOrDefault(a => SameHorn(a.Horn, horn));
+                if (attempt == null)
+                {
+                    exact.Add(new KeyValuePair<DateTime, SwimLiveTrack>(horn, flight));
+                    return;
+                }
+
+                applied = Apply(attempt, flight);
+            }
+
+            if (applied)
+                Raise();
+        }
+
         /// <summary>A line read again into the track of its camera in an attempt (true when it changed it).</summary>
         private static bool Apply(SwimLiveAttempt attempt, SwimLiveTrack read)
         {
+            if (read.Flight)
+                return ApplyFlight(attempt, read);
+
             SwimLiveTrack track = attempt.Tracks.FirstOrDefault(t => t.Camera == read.Camera && SwimWallPlaces.Under(t.Distance));
             if (track == null)
                 return false;
@@ -571,6 +738,32 @@ namespace Kinovea.ScreenManager
                 track.Samples = read.Samples;
             if (read.Way != 0)
                 track.Way = read.Way;
+            attempt.Forget();
+            return true;
+        }
+
+        /// <summary>
+        /// (2.52.0) The flight into the attempt: in place of the track of the camera out of the water (its place and scale stay those of the
+        /// attempt), else as one more track. Nothing without samples.
+        /// </summary>
+        private static bool ApplyFlight(SwimLiveAttempt attempt, SwimLiveTrack read)
+        {
+            if (read.Samples == null || read.Samples.Count < SwimAttemptSpeed.MinPlaces || read.Way == 0)
+                return false;
+
+            SwimLiveTrack track = attempt.Tracks.FirstOrDefault(t => t.Camera == read.Camera && (t.Flight || SwimLiveAttempt.Outside(t)));
+            if (track == null)
+            {
+                attempt.Tracks.Add(read);
+            }
+            else
+            {
+                track.Flight = true;
+                track.Exact = true;
+                track.Samples = read.Samples;
+                track.Way = read.Way;
+            }
+
             attempt.Forget();
             return true;
         }

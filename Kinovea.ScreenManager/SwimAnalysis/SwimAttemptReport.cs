@@ -20,7 +20,9 @@ namespace Kinovea.ScreenManager
     /// show it): the speed of the head along the pool for the last five attempts in their colours, the lines 5, 10, 15 m with their
     /// times, the highest speed; beside it the times from the horn of the five attempts, the parts of the last one with their mean
     /// speed and its difference from the best. Back to the cameras, or a new swimmer (the attempts go). The cameras see the swimmer
-    /// only in their images: between two cameras the curve is a dotted line, the times of the lines stay exact.
+    /// only in their images: between two cameras the curve is a dotted line, the times of the lines stay exact. (2.52.0) The
+    /// instantaneous speed everywhere (SwimAttemptSpeed): every image of the files, one curve where the images of the cameras overlap,
+    /// the block and the flight from the camera out of the water to the entry; the highest speed in the air and in the water.
     /// </summary>
     public sealed class SwimAttemptReport : Control
     {
@@ -158,6 +160,17 @@ namespace Kinovea.ScreenManager
             return double.IsNaN(t) ? "–" : t.ToString("0.00", CultureInfo.InvariantCulture);
         }
 
+        private static string Fixed(double v, string format)
+        {
+            return double.IsNaN(v) ? "–" : v.ToString(format, CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>(2.52.0) The scale of the camera out of the water is not measured: the places of the flight are an estimate.</summary>
+        private static bool FlightEstimated(SwimLiveAttempt attempt)
+        {
+            return attempt != null && attempt.Tracks.Any(t => t.Flight && t.Samples.Count > 0 && t.Unmeasured);
+        }
+
         private static void DrawHead(Graphics g, RectangleF r, SwimLiveAttempt attempt, List<SwimLiveAttempt> list, float s, float fs)
         {
             Font caption = SwimCaptureWall.Display(9.5f * fs);
@@ -176,18 +189,22 @@ namespace Kinovea.ScreenManager
             if (attempt == null)
                 return;
 
-            // From the right: the time of the farthest line (green when the best), the highest speed, the reaction.
+            // From the right: the time of the farthest line (green when the best), the highest speed in the water, (2.52.0) the entry.
+            SwimAttemptCurve curve = attempt.Curve;
             float x = r.Right;
             SwimLiveAttempt best;
             double bestTime = double.IsNaN(far) ? double.NaN : SwimLiveAttempts.Best(far, out best);
             bool isBest = !double.IsNaN(final) && !double.IsNaN(bestTime) && Math.Abs(final - bestTime) < 1e-9 && list.Count > 1;
             x = Number(g, x, r.Top, double.IsNaN(far) ? SwimLang.T("Χρόνος") : SwimWallPlaces.Label(far) + (isBest ? " · " + SwimLang.T("καλύτερη") : ""),
-                Seconds(final), "s", isBest ? SwimTheme.Green : SwimTheme.Dim, 30f, s, fs, false);
-            SwimSpeedPoint topSpeed = attempt.Top;
-            string at = double.IsNaN(topSpeed.Metres) ? "" : " · " + topSpeed.Metres.ToString("0.0", CultureInfo.InvariantCulture) + " m";
-            x = Number(g, x, r.Top, SwimLang.T("Μέγιστη ταχύτητα") + at, double.IsNaN(topSpeed.Speed) ? "–" : (attempt.Estimated ? "≈" : "") + topSpeed.Speed.ToString("0.00", CultureInfo.InvariantCulture),
-                "m/s", SwimTheme.Dim, 24f, s, fs, true);
-            Number(g, x, r.Top, SwimLang.T("Αντίδραση"), Seconds(attempt.Reaction), "s", SwimTheme.Dim, 24f, s, fs, true);
+                Seconds(final), "s", isBest ? SwimTheme.Green : SwimTheme.Dim, 30f, s, fs, true);
+
+            SwimSpeedPoint water = curve.TopWater;
+            string at = double.IsNaN(water.Metres) ? "" : " · " + water.Metres.ToString("0.0", CultureInfo.InvariantCulture) + " m";
+            x = Number(g, x, r.Top, SwimLang.T("Μέγιστη στο νερό") + at, double.IsNaN(water.Speed) ? "–" : (attempt.Estimated ? "≈" : "") + Fixed(water.Speed, "0.00"),
+                "m/s", SwimTheme.Dim, 24f, s, fs, curve.HasFlight);
+
+            if (curve.HasFlight)
+                Number(g, x, r.Top, SwimLang.T("Είσοδος"), (FlightEstimated(attempt) ? "≈" : "") + Fixed(curve.EntryMetres, "0.00"), "m", SwimTheme.Dim, 24f, s, fs, false);
         }
 
         /// <summary>A number of the head, its right edge at 'right'; returns the left edge (with the line before it).</summary>
@@ -255,15 +272,21 @@ namespace Kinovea.ScreenManager
         }
 
         #region The graph
+        /// <summary>
+        /// (2.52.0) The instantaneous speed along the pool: the last attempt every image (thick) and its trend (dashed), the older ones their
+        /// trend (thin); the block and the flight up to the entry (from the camera out of the water), the lines with their times, the highest
+        /// speeds in the air and in the water, and along the bottom where each camera saw the swimmer and where the curve comes from.
+        /// </summary>
         private static void DrawGraph(Graphics g, RectangleF r, List<SwimLiveAttempt> list, SwimLiveAttempt attempt, float s, float fs)
         {
             SwimTheme.FillRounded(g, SwimTheme.Surface, r, 4 * s);
             SwimTheme.DrawRounded(g, SwimTheme.GridLine, r, 4 * s);
             Font caption = SwimCaptureWall.Display(9.5f * fs);
             Font small = SwimCaptureWall.Display(8.5f * fs);
+            Font tiny = SwimCaptureWall.Display(7.5f * fs);
             Font label = SwimCaptureWall.Display(9.5f * fs);
             using (SolidBrush text = new SolidBrush(SwimTheme.Text))
-                SwimTheme.Tracked(g, SwimLang.Upper(SwimLang.T("Ταχύτητα κατά μήκος της πισίνας")), caption, text, r.Left + 14 * s, r.Top + 12 * s);
+                SwimTheme.Tracked(g, SwimLang.Upper(SwimLang.T("Στιγμιαία ταχύτητα κατά μήκος της πισίνας")), caption, text, r.Left + 14 * s, r.Top + 12 * s);
 
             // The legend: one chip per attempt (the last one thicker), right aligned.
             float lx = r.Right - 14 * s;
@@ -280,29 +303,77 @@ namespace Kinovea.ScreenManager
                 lx -= w + 36 * s;
             }
 
-            // The plot: metres from the wall of the start (to the farthest camera, 15 m at least), metres per second.
-            List<double> lines = attempt == null ? new List<double>() : attempt.Lines.Where(d => d >= 4.99).ToList();
-            double farthest = list.SelectMany(a => a.Tracks).Where(t => SwimWallPlaces.Under(t.Distance)).Select(t => t.Distance).DefaultIfEmpty(15).Max();
-            double xMax = Math.Max(15, Math.Ceiling(farthest + 0.01));
-            double topSpeed = list.SelectMany(a => a.Speed).SelectMany(p => p).Select(p => p.Speed).DefaultIfEmpty(0).Max();
-            double yMax = Math.Max(4, Math.Min(7, Math.Ceiling(topSpeed + 0.4)));
-            RectangleF plot = new RectangleF(r.Left + 50 * s, r.Top + 56 * s, r.Width - 66 * s, r.Height - 56 * s - 58 * s);
+            SwimAttemptCurve curve = attempt == null ? null : attempt.Curve;
+            float subtitle = r.Top + 12 * s + caption.GetHeight(g) + 6 * s;
+            string how = curve != null && !double.IsNaN(curve.ImagesPerSecond)
+                ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("παχιά: κάθε καρέ ({0:0} το δευτ.) · λεπτή διακεκομμένη: η μέση τάση · οι προηγούμενες προσπάθειες λεπτές"), curve.ImagesPerSecond)
+                : SwimLang.T("παχιά: κάθε καρέ · λεπτή διακεκομμένη: η μέση τάση · οι προηγούμενες προσπάθειες λεπτές");
+            using (SolidBrush brush = new SolidBrush(SwimTheme.Dim))
+            using (StringFormat line = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+                g.DrawString(how, small, brush, new RectangleF(r.Left + 14 * s, subtitle, r.Width - 28 * s, small.GetHeight(g) + 2), line);
+
+            // The plot: metres from the wall of the start, metres per second; below it the cameras.
+            int bands = curve == null ? 0 : curve.Cameras.Count;
+            float bandRow = 13 * s;
+            float bottomRoom = 48 * s + (bands > 0 ? bands * bandRow + 20 * s : 0);
+            float plotTop = subtitle + small.GetHeight(g) + 34 * s;
+            RectangleF plot = new RectangleF(r.Left + 50 * s, plotTop, r.Width - 66 * s, r.Bottom - bottomRoom - plotTop);
             if (plot.Width < 60 || plot.Height < 40)
                 return;
 
-            Func<double, float> X = m => plot.Left + (float)(m / xMax * plot.Width);
+            List<double> lines = attempt == null ? new List<double>() : attempt.Lines.Where(d => d >= 4.99).ToList();
+            double farthest = list.SelectMany(a => a.Tracks).Where(t => SwimWallPlaces.Under(t.Distance)).Select(t => t.Distance).DefaultIfEmpty(15).Max();
+            double reach = list.SelectMany(a => a.Curve.Instant).SelectMany(p => p).Select(p => p.Metres).DefaultIfEmpty(0).Max();
+            double xMax = Math.Max(15.5, Math.Min(farthest + 4, Math.Max(farthest + 0.5, reach + 0.3)));
+            xMax = Math.Ceiling(xMax * 2) / 2;
+            double topSpeed = 0;
+            foreach (SwimLiveAttempt a in list)
+            {
+                SwimAttemptCurve c = a.Curve;
+                List<List<SwimSpeedPoint>> shown = a == attempt || c.Trend.Count == 0 ? c.Instant : c.Trend;
+                topSpeed = Math.Max(topSpeed, shown.SelectMany(p => p).Select(p => p.Speed).DefaultIfEmpty(0).Max());
+            }
+
+            double yMax = Math.Max(4, Math.Min(9, Math.Ceiling(topSpeed + 0.4)));
+            Func<double, float> X = m => plot.Left + (float)(Math.Max(0, Math.Min(xMax, m)) / xMax * plot.Width);
             Func<double, float> Y = v => plot.Bottom - (float)(Math.Max(0, Math.Min(yMax, v)) / yMax * plot.Height);
 
-            // Where no camera sees the swimmer (between the cameras of the last attempt): hatched.
-            List<double[]> seen = attempt == null ? new List<double[]>() : attempt.Speed.Select(p => new[] { p.Min(q => q.Metres), p.Max(q => q.Metres) }).OrderBy(a => a[0]).ToList();
+            // The block and the flight: above the water, not seen by the cameras under it.
+            if (curve != null && curve.HasFlight)
+            {
+                float x0 = X(0), x1 = X(curve.EntryMetres);
+                using (SolidBrush air = new SolidBrush(Color.FromArgb(12, SwimTheme.Accent)))
+                    g.FillRectangle(air, x0, plot.Top, Math.Max(0, x1 - x0), plot.Height);
+
+                double airStart = curve.Instant.Count > 0 && curve.Instant[0].Count > 0 ? Math.Max(0, curve.Instant[0][0].Metres) : 0;
+                double takeOff = curve.TakeOffMetres;
+                using (SolidBrush brush = new SolidBrush(SwimTheme.Dim))
+                using (StringFormat center = new StringFormat { Alignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
+                {
+                    float y = plot.Bottom - small.GetHeight(g) - 6 * s;
+                    if (!double.IsNaN(takeOff) && takeOff > airStart + 0.3 && curve.EntryMetres > takeOff + 0.3)
+                    {
+                        g.DrawString(SwimLang.T("βατήρας"), small, brush, new RectangleF(X(airStart), y, X(takeOff) - X(airStart), 20 * s), center);
+                        g.DrawString(SwimLang.T("πτήση"), small, brush, new RectangleF(X(takeOff), y, X(curve.EntryMetres) - X(takeOff), 20 * s), center);
+                    }
+                    else
+                    {
+                        g.DrawString(SwimLang.T("βατήρας · πτήση"), small, brush, new RectangleF(X(airStart), y, Math.Max(40 * s, X(curve.EntryMetres) - X(airStart)), 20 * s), center);
+                    }
+                }
+            }
+
+            // Where no camera saw the swimmer (between the parts of the curve of the last attempt): hatched.
+            List<List<SwimSpeedPoint>> parts = curve == null ? new List<List<SwimSpeedPoint>>() : curve.Instant;
             using (HatchBrush hatch = new HatchBrush(HatchStyle.WideUpwardDiagonal, Color.FromArgb(28, SwimTheme.Dim), Color.Transparent))
             {
-                for (int i = 0; i + 1 < seen.Count; i++)
+                for (int i = 0; i + 1 < parts.Count; i++)
                 {
-                    if (seen[i + 1][0] - seen[i][1] < 0.3)
+                    double from = parts[i][parts[i].Count - 1].Metres, to = parts[i + 1][0].Metres;
+                    if (to - from < 0.3)
                         continue;
 
-                    RectangleF gap = RectangleF.FromLTRB(X(seen[i][1]), plot.Top, X(seen[i + 1][0]), plot.Bottom);
+                    RectangleF gap = RectangleF.FromLTRB(X(from), plot.Top, X(to), plot.Bottom);
                     g.FillRectangle(hatch, gap);
                     using (SolidBrush brush = new SolidBrush(SwimTheme.Faint))
                     using (StringFormat center = new StringFormat { Alignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
@@ -314,20 +385,24 @@ namespace Kinovea.ScreenManager
             }
 
             using (Pen grid = new Pen(SwimTheme.GridLine, 1f))
+            using (Pen half = new Pen(Color.FromArgb(120, SwimTheme.GridLine), 1f))
             using (SolidBrush ink = new SolidBrush(SwimTheme.Dim))
             using (StringFormat center = new StringFormat { Alignment = StringAlignment.Center })
             using (StringFormat right = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center })
             {
-                for (int m = 0; m <= (int)xMax; m++)
+                for (int k = 0; k * 2.5 <= xMax + 1e-9; k++)
                 {
+                    double m = k * 2.5;
                     g.DrawLine(grid, X(m), plot.Top, X(m), plot.Bottom);
-                    g.DrawString(m.ToString(CultureInfo.InvariantCulture), label, ink, new RectangleF(X(m) - 20 * s, plot.Bottom + 6 * s, 40 * s, 20 * s), center);
+                    g.DrawString(m.ToString("0.#", CultureInfo.InvariantCulture), label, ink, new RectangleF(X(m) - 24 * s, plot.Bottom + 6 * s, 48 * s, 20 * s), center);
                 }
 
-                for (int v = 0; v <= (int)yMax; v++)
+                for (int k = 0; k * 0.5 <= yMax + 1e-9; k++)
                 {
-                    g.DrawLine(grid, plot.Left, Y(v), plot.Right, Y(v));
-                    g.DrawString(v.ToString(CultureInfo.InvariantCulture), label, ink, new RectangleF(plot.Left - 40 * s, Y(v) - 10 * s, 32 * s, 20 * s), right);
+                    float y = Y(k * 0.5);
+                    g.DrawLine(k % 2 == 0 ? grid : half, plot.Left, y, plot.Right, y);
+                    if (k % 2 == 0)
+                        g.DrawString((k / 2).ToString(CultureInfo.InvariantCulture), label, ink, new RectangleF(plot.Left - 40 * s, y - 10 * s, 32 * s, 20 * s), right);
                 }
 
                 g.DrawString("m/s", small, ink, plot.Left - 44 * s, plot.Top - 22 * s);
@@ -341,8 +416,22 @@ namespace Kinovea.ScreenManager
                 g.DrawLine(axis, plot.Left, plot.Top, plot.Left, plot.Bottom);
             }
 
+            // The entry into the water: from there the cameras under the water.
+            if (curve != null && curve.HasFlight)
+            {
+                float ex = X(curve.EntryMetres), top = Y(yMax - 0.1);
+                using (Pen pen = new Pen(Color.FromArgb(215, SwimTheme.Amber), 1.5f * s))
+                    g.DrawLine(pen, ex, top, ex, plot.Bottom);
+
+                string tag = string.Format(CultureInfo.InvariantCulture, SwimLang.T("είσοδος {0:0.0} m · από εδώ οι κάμερες κάτω από το νερό"), curve.EntryMetres);
+                float w = g.MeasureString(tag, small).Width;
+                float tx = ex + 6 * s + w > plot.Right ? ex - 6 * s - w : ex + 6 * s;
+                using (SolidBrush brush = new SolidBrush(SwimTheme.Amber))
+                    g.DrawString(tag, small, brush, Math.Max(plot.Left, tx), top - small.GetHeight(g) / 2f);
+            }
+
             // The lines 5, 10, 15 m with the times of the attempt.
-            using (Pen dashed = new Pen(SwimTheme.Red, 1.6f * s) { DashStyle = DashStyle.Dash })
+            using (Pen dashed = new Pen(Color.FromArgb(200, SwimTheme.Dim), 1.2f * s) { DashStyle = DashStyle.Dash })
             using (SolidBrush text = new SolidBrush(SwimTheme.Text))
             {
                 foreach (double d in lines)
@@ -356,74 +445,118 @@ namespace Kinovea.ScreenManager
                 }
             }
 
-            // The curves: the older attempts thin, the last one thick; dotted between two cameras.
+            // The curves: the older attempts their trend (thin), the last one every image (thick) and its trend (dashed).
             Region clip = g.Clip;
             g.SetClip(RectangleF.Inflate(plot, 0, 2 * s));
             foreach (SwimLiveAttempt a in list)
             {
-                bool last = a == attempt;
-                Color color = SwimLiveAttempts.ColorOf(a);
-                List<List<SwimSpeedPoint>> parts = a.Speed;
-                using (Pen pen = new Pen(last ? color : Color.FromArgb(185, color), last ? 3f * s : 1.6f * s) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
-                using (Pen dotted = new Pen(Color.FromArgb(last ? 170 : 110, color), 1.4f * s) { DashStyle = DashStyle.Dot })
-                {
-                    for (int i = 0; i < parts.Count; i++)
-                    {
-                        PointF[] points = parts[i].Select(p => new PointF(X(p.Metres), Y(p.Speed))).ToArray();
-                        if (points.Length >= 2)
-                            g.DrawLines(pen, points);
+                if (a == attempt)
+                    continue;
 
-                        if (i + 1 < parts.Count && parts[i].Count > 0 && parts[i + 1].Count > 0)
-                        {
-                            SwimSpeedPoint end = parts[i][parts[i].Count - 1], begin = parts[i + 1][0];
-                            g.DrawLine(dotted, X(end.Metres), Y(end.Speed), X(begin.Metres), Y(begin.Speed));
-                        }
+                SwimAttemptCurve c = a.Curve;
+                Color color = SwimLiveAttempts.ColorOf(a);
+                using (Pen pen = new Pen(Color.FromArgb(180, color), 1.6f * s) { LineJoin = LineJoin.Round })
+                    DrawParts(g, pen, c.Trend.Count > 0 ? c.Trend : c.Instant, X, Y);
+            }
+
+            if (curve != null)
+            {
+                Color color = SwimLiveAttempts.ColorOf(attempt);
+                using (Pen pen = new Pen(color, 3f * s) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+                using (Pen dotted = new Pen(Color.FromArgb(170, color), 1.4f * s) { DashStyle = DashStyle.Dot })
+                {
+                    DrawParts(g, pen, curve.Instant, X, Y);
+                    for (int i = 0; i + 1 < curve.Instant.Count; i++)
+                    {
+                        SwimSpeedPoint end = curve.Instant[i][curve.Instant[i].Count - 1], begin = curve.Instant[i + 1][0];
+                        g.DrawLine(dotted, X(end.Metres), Y(end.Speed), X(begin.Metres), Y(begin.Speed));
                     }
                 }
+
+                using (Pen trend = new Pen(Color.FromArgb(215, SwimTheme.Text), 1.4f * s) { DashPattern = new[] { 5f, 4.5f } })
+                    DrawParts(g, trend, curve.Trend, X, Y);
             }
 
             g.Clip = clip;
 
-            // The highest speed of the attempt.
-            if (attempt != null)
+            if (curve != null)
             {
-                SwimSpeedPoint top = attempt.Top;
-                if (!double.IsNaN(top.Speed))
+                // The highest speeds of the attempt: in the air (to the left of it) and in the water.
+                Color color = SwimLiveAttempts.ColorOf(attempt);
+                string approx = attempt.Estimated ? "≈" : "";
+                if (!double.IsNaN(curve.TopAir.Speed))
                 {
-                    Color color = SwimLiveAttempts.ColorOf(attempt);
-                    float cx = X(top.Metres), cy = Y(top.Speed), radius = 5.5f * s;
-                    using (SolidBrush fill = new SolidBrush(SwimTheme.Back))
-                        g.FillEllipse(fill, cx - radius, cy - radius, 2 * radius, 2 * radius);
-                    using (Pen pen = new Pen(color, 2.4f * s))
-                        g.DrawEllipse(pen, cx - radius, cy - radius, 2 * radius, 2 * radius);
-
-                    string tag = SwimLang.T("μέγιστη") + " " + (attempt.Estimated ? "≈" : "") + top.Speed.ToString("0.00", CultureInfo.InvariantCulture) + " m/s · " +
-                        top.Metres.ToString("0.0", CultureInfo.InvariantCulture) + " m";
-                    using (SolidBrush brush = new SolidBrush(color))
-                        g.DrawString(tag, label, brush, Math.Min(plot.Right - g.MeasureString(tag, label).Width, cx + 10 * s), Math.Max(plot.Top + 2 * s, cy - 24 * s));
+                    string tag = string.Format(CultureInfo.InvariantCulture, SwimLang.T("στον αέρα {0} m/s"), (FlightEstimated(attempt) ? "≈" : "") + Fixed(curve.TopAir.Speed, "0.00"));
+                    Marker(g, plot, X(curve.TopAir.Metres), Y(curve.TopAir.Speed), color, tag, label, false, s);
                 }
 
-                // The cameras along the bottom: where each one saw the swimmer.
-                int index = 0;
-                foreach (SwimLiveTrack t in attempt.Tracks.Where(t => SwimWallPlaces.Under(t.Distance)).OrderBy(t => t.Distance))
+                if (!double.IsNaN(curve.TopWater.Speed))
                 {
-                    List<SwimSpeedPoint> part = t.Speed();
-                    if (part.Count == 0)
-                        continue;
+                    string tag = string.Format(CultureInfo.InvariantCulture, SwimLang.T("στο νερό {0} m/s · {1:0.0} m"), approx + Fixed(curve.TopWater.Speed, "0.00"), curve.TopWater.Metres);
+                    Marker(g, plot, X(curve.TopWater.Metres), Y(curve.TopWater.Speed), color, tag, label, true, s);
+                }
 
-                    float x0 = X(part.Min(p => p.Metres)), x1 = X(part.Max(p => p.Metres));
-                    float y = plot.Bottom + 30 * s + (index++ % 2) * 6 * s;
-                    using (SolidBrush brush = new SolidBrush(SwimTheme.Border))
-                        g.FillRectangle(brush, x0, y, Math.Max(2, x1 - x0), 3 * s);
+                // The cameras along the bottom: where each one saw the swimmer (dark) and where the curve comes from (bright).
+                float by = plot.Bottom + 48 * s;
+                using (SolidBrush ink = new SolidBrush(SwimTheme.Dim))
+                using (StringFormat right = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
+                {
+                    for (int i = 0; i < curve.Cameras.Count; i++)
+                    {
+                        SwimCameraSpan span = curve.Cameras[i];
+                        float y = by + i * bandRow, height = bandRow - 4 * s;
+                        g.DrawString(span.Air ? SwimLang.T("έξω") : SwimWallPlaces.Label(span.Distance), tiny, ink, new RectangleF(r.Left + 4 * s, y - 2 * s, plot.Left - r.Left - 12 * s, height + 4 * s), right);
+                        if (!double.IsNaN(span.SeenFrom) && !double.IsNaN(span.SeenTo))
+                            SwimTheme.FillRounded(g, Color.FromArgb(150, SwimTheme.Border), RectangleF.FromLTRB(X(span.SeenFrom), y, Math.Max(X(span.SeenFrom) + 3 * s, X(span.SeenTo)), y + height), height / 2f);
+                        if (!double.IsNaN(span.UsedFrom) && !double.IsNaN(span.UsedTo))
+                            SwimTheme.FillRounded(g, Color.FromArgb(230, span.Air ? SwimTheme.Amber : SwimTheme.Accent), RectangleF.FromLTRB(X(span.UsedFrom), y, Math.Max(X(span.UsedFrom) + 3 * s, X(span.UsedTo)), y + height), height / 2f);
+                    }
+                }
+
+                if (curve.Cameras.Count > 0)
+                {
+                    using (SolidBrush brush = new SolidBrush(SwimTheme.Dim))
+                    using (StringFormat far = new StringFormat { Alignment = StringAlignment.Far, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+                        g.DrawString(SwimLang.T("σκούρο: πού είδε τον κολυμβητή κάθε κάμερα · φωτεινό: από πού πάρθηκε η καμπύλη (πορτοκαλί: πάνω από το νερό)"), tiny, brush,
+                            new RectangleF(plot.Left, by + curve.Cameras.Count * bandRow + 2 * s, plot.Width, 16 * s), far);
                 }
             }
 
-            if (attempt == null || attempt.Speed.Count == 0)
+            if (curve == null || curve.Instant.Count == 0)
             {
                 using (SolidBrush brush = new SolidBrush(SwimTheme.Dim))
                 using (StringFormat center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                    g.DrawString(SwimLang.T("Δεν υπάρχουν θέσεις του κολυμβητή από τις κάμερες κάτω από το νερό."), label, brush, plot, center);
+                    g.DrawString(SwimLang.T("Δεν υπάρχουν θέσεις του κολυμβητή από τις κάμερες."), label, brush, plot, center);
             }
+        }
+
+        private static void DrawParts(Graphics g, Pen pen, List<List<SwimSpeedPoint>> parts, Func<double, float> X, Func<double, float> Y)
+        {
+            foreach (List<SwimSpeedPoint> part in parts)
+            {
+                PointF[] points = part.Select(p => new PointF(X(p.Metres), Y(p.Speed))).ToArray();
+                if (points.Length >= 2)
+                    g.DrawLines(pen, points);
+            }
+        }
+
+        /// <summary>A highest speed: a dot in the colour of the attempt, its text beside it (to the right or to the left), inside the plot.</summary>
+        private static void Marker(Graphics g, RectangleF plot, float cx, float cy, Color color, string tag, Font font, bool toRight, float s)
+        {
+            float radius = 5.5f * s;
+            using (SolidBrush fill = new SolidBrush(color))
+                g.FillEllipse(fill, cx - radius, cy - radius, 2 * radius, 2 * radius);
+            using (Pen ring = new Pen(SwimTheme.Back, 2.2f * s))
+                g.DrawEllipse(ring, cx - radius, cy - radius, 2 * radius, 2 * radius);
+
+            SizeF size = g.MeasureString(tag, font);
+            float x = toRight ? cx + 10 * s : cx - 10 * s - size.Width;
+            x = Math.Max(plot.Left + 2 * s, Math.Min(plot.Right - size.Width, x));
+            float y = Math.Max(plot.Top + 2 * s, Math.Min(plot.Bottom - size.Height, cy - size.Height - 6 * s));
+            using (SolidBrush shade = new SolidBrush(Color.FromArgb(170, SwimTheme.Surface)))
+                g.FillRectangle(shade, x - 2 * s, y, size.Width + 4 * s, size.Height);
+            using (SolidBrush brush = new SolidBrush(SwimTheme.Text))
+                g.DrawString(tag, font, brush, x, y);
         }
         #endregion
 
@@ -434,37 +567,34 @@ namespace Kinovea.ScreenManager
             SwimTheme.DrawRounded(g, SwimTheme.GridLine, r, 4 * s);
             Font caption = SwimCaptureWall.Display(9.5f * fs);
             Font head = SwimCaptureWall.Display(8.5f * fs);
-            Font cell = SwimCaptureWall.Display(11f * fs);
-            Font bold = SwimCaptureWall.Display(12f * fs);
+            Font cell = SwimCaptureWall.Display(12f * fs);
+            Font name = SwimCaptureWall.Display(10.5f * fs);
+            Font part = SwimCaptureWall.Display(11f * fs);
+            Font small = SwimCaptureWall.Display(8.5f * fs);
             float x0 = r.Left + 14 * s, x1 = r.Right - 14 * s;
             float y = r.Top + 12 * s;
             using (SolidBrush text = new SolidBrush(SwimTheme.Text))
-                SwimTheme.Tracked(g, SwimLang.Upper(SwimLang.T("Χρόνοι από την κόρνα")), caption, text, x0, y);
+                SwimTheme.Tracked(g, SwimLang.Upper(SwimLang.T("Χρόνοι από το σήμα")), caption, text, x0, y);
 
-            y += caption.GetHeight(g) + 12 * s;
+            y += caption.GetHeight(g) + 16 * s;
             List<double> lines = attempt == null ? new List<double>() : attempt.Lines.Where(d => d >= 4.99).Take(4).ToList();
-            List<string> columns = new List<string> { "#", SwimLang.T("Αντίδρ.") };
-            columns.AddRange(lines.Select(d => SwimWallPlaces.Label(d)));
-            columns.Add(SwimLang.T("Μέγ. m/s"));
-            int count = columns.Count;
-            float first = 34 * s;
-            float width = (x1 - x0 - first) / Math.Max(1, count - 1);
-            Func<int, RectangleF> Column = (i) => i == 0 ? new RectangleF(x0, 0, first, 0) : new RectangleF(x0 + first + (i - 1) * width, 0, width, 0);
+            List<string> columns = lines.Select(d => SwimWallPlaces.Label(d)).ToList();
+            columns.Add(SwimLang.T("Μέγ. νερό"));
+            float first = Math.Max(76 * s, (x1 - x0) * 0.25f);
+            float width = (x1 - x0 - first) / Math.Max(1, columns.Count);
+            Func<int, RectangleF> Column = i => new RectangleF(x0 + first + i * width, 0, width, 0);
 
             using (SolidBrush brush = new SolidBrush(SwimTheme.Dim))
-            using (StringFormat right = new StringFormat { Alignment = StringAlignment.Far, FormatFlags = StringFormatFlags.NoWrap })
             {
-                for (int i = 0; i < count; i++)
+                for (int i = 0; i < columns.Count; i++)
                 {
-                    RectangleF c = Column(i);
-                    if (i == 0)
-                        g.DrawString(columns[i], head, brush, c.Left, y);
-                    else
-                        g.DrawString(columns[i], head, brush, new RectangleF(c.Left, y, c.Width, 20 * s), right);
+                    string caps = SwimLang.Upper(columns[i]);
+                    float w = SwimTheme.TrackedWidth(g, caps, head, 0.1f);
+                    SwimTheme.Tracked(g, caps, head, brush, Column(i).Right - w, y, 0.1f);
                 }
             }
 
-            y += head.GetHeight(g) + 6 * s;
+            y += head.GetHeight(g) + 8 * s;
             float rowHeight = 34 * s;
             Dictionary<double, double> best = new Dictionary<double, double>();
             foreach (double d in lines)
@@ -473,48 +603,38 @@ namespace Kinovea.ScreenManager
                 best[d] = SwimLiveAttempts.Best(d, out b);
             }
 
-            for (int row = 0; row < SwimLiveAttempts.Max; row++)
+            double fastest = list.Select(a => a.Curve.TopWater.Speed).Where(v => !double.IsNaN(v)).DefaultIfEmpty(double.NaN).Max();
+            foreach (SwimLiveAttempt a in list)
             {
-                SwimLiveAttempt a = row < list.Count ? list[row] : null;
-                RectangleF line = new RectangleF(x0 - 6 * s, y, x1 - x0 + 12 * s, rowHeight);
-                if (a != null && a == attempt)
-                    SwimTheme.FillRounded(g, Color.FromArgb(34, SwimLiveAttempts.ColorOf(a)), line, 3 * s);
-
                 using (Pen sep = new Pen(SwimTheme.GridLine, 1f))
-                    g.DrawLine(sep, x0, y, x1, y);
+                    g.DrawLine(sep, x0 - 4 * s, y, x1 + 4 * s, y);
 
-                float cy = y + rowHeight / 2f;
-                Color dot = a != null ? SwimLiveAttempts.ColorOf(a) : SwimTheme.Faint;
-                using (SolidBrush brush = new SolidBrush(dot))
-                    g.FillEllipse(brush, x0, cy - 5 * s, 10 * s, 10 * s);
-
-                using (SolidBrush brush = new SolidBrush(a != null ? SwimTheme.Text : SwimTheme.Faint))
-                using (StringFormat left = new StringFormat { LineAlignment = StringAlignment.Center })
-                    g.DrawString(a != null ? a.Number.ToString(CultureInfo.InvariantCulture) : "·", bold, brush, new RectangleF(x0 + 14 * s, y, first, rowHeight), left);
+                bool current = a == attempt;
+                using (SolidBrush brush = new SolidBrush(SwimLiveAttempts.ColorOf(a)))
+                using (StringFormat left = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
+                    g.DrawString(a.Number.ToString(CultureInfo.InvariantCulture) + (current ? " · " + SwimLang.T("τώρα") : ""), name, brush, new RectangleF(x0, y, first, rowHeight), left);
 
                 List<string> values = new List<string>();
                 List<Color> colors = new List<Color>();
-                values.Add(a == null ? "–" : Seconds(a.Reaction));
-                colors.Add(SwimTheme.Text);
                 foreach (double d in lines)
                 {
-                    double t = a == null ? double.NaN : a.TimeAt(d);
+                    double t = a.TimeAt(d);
                     bool isBest = !double.IsNaN(t) && list.Count > 1 && Math.Abs(t - best[d]) < 1e-9;
-                    values.Add(Seconds(t) + (isBest && d == lines[lines.Count - 1] ? " ★" : ""));
+                    values.Add(Seconds(t));
                     colors.Add(isBest ? SwimTheme.Green : SwimTheme.Text);
                 }
 
-                SwimSpeedPoint top = a == null ? new SwimSpeedPoint(double.NaN, double.NaN) : a.Top;
-                values.Add(double.IsNaN(top.Speed) ? "–" : top.Speed.ToString("0.00", CultureInfo.InvariantCulture));
-                colors.Add(SwimTheme.Text);
+                double top = a.Curve.TopWater.Speed;
+                values.Add(double.IsNaN(top) ? "–" : (a.Estimated ? "≈" : "") + Fixed(top, "0.00"));
+                colors.Add(!double.IsNaN(top) && list.Count > 1 && Math.Abs(top - fastest) < 1e-9 ? SwimTheme.Green : SwimTheme.Text);
 
                 using (StringFormat right = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
                 {
                     for (int i = 0; i < values.Count; i++)
                     {
-                        RectangleF c = Column(i + 1);
-                        using (SolidBrush brush = new SolidBrush(a == null ? SwimTheme.Faint : colors[i]))
-                            g.DrawString(values[i], a == attempt ? bold : cell, brush, new RectangleF(c.Left, y, c.Width, rowHeight), right);
+                        RectangleF c = Column(i);
+                        using (SolidBrush brush = new SolidBrush(colors[i]))
+                            g.DrawString(values[i], cell, brush, new RectangleF(c.Left, y, c.Width, rowHeight), right);
                     }
                 }
 
@@ -524,31 +644,48 @@ namespace Kinovea.ScreenManager
             if (attempt == null)
                 return;
 
-            // The parts of the attempt: from the horn to the first line, then from line to line, with their mean speed.
-            y += 16 * s;
-            using (SolidBrush brush = new SolidBrush(SwimTheme.Dim))
-                SwimTheme.Tracked(g, SwimLang.Upper(SwimLang.F($"Τμήματα · προσπάθεια {attempt.Number}")), head, brush, x0, y);
+            // The parts of the attempt: (2.52.0) from the horn to the entry, then to the first line and from line to line, with their mean speed.
+            y += 22 * s;
+            using (SolidBrush text = new SolidBrush(SwimTheme.Text))
+                SwimTheme.Tracked(g, SwimLang.Upper(SwimLang.F($"Τα τμήματα της {attempt.Number}ης")), caption, text, x0, y);
 
-            y += head.GetHeight(g) + 6 * s;
+            y += caption.GetHeight(g) + 12 * s;
+            SwimAttemptCurve curve = attempt.Curve;
+            List<string[]> rows = new List<string[]>();
+            if (curve.HasFlight && curve.EntrySeconds > 0)
+                rows.Add(new[] { SwimLang.T("σήμα → είσοδος"), Seconds(curve.EntrySeconds) + " s", (FlightEstimated(attempt) ? "≈" : "") + Fixed(curve.EntryMetres / curve.EntrySeconds, "0.00") });
+
             double fromDistance = 0, fromTime = 0;
             foreach (double d in lines)
             {
                 double t = attempt.TimeAt(d);
-                string name = SwimWallPlaces.Label(fromDistance).Replace(" m", "") + " – " + SwimWallPlaces.Label(d);
+                string span = SwimWallPlaces.Label(fromDistance).Replace(" m", "") + " → " + SwimWallPlaces.Label(d);
                 string time = double.IsNaN(t) || double.IsNaN(fromTime) ? "–" : (t - fromTime).ToString("0.00", CultureInfo.InvariantCulture) + " s";
-                string speed = double.IsNaN(t) || double.IsNaN(fromTime) || t - fromTime <= 0 ? "" : ((d - fromDistance) / (t - fromTime)).ToString("0.00", CultureInfo.InvariantCulture) + " m/s";
-                using (SolidBrush ink = new SolidBrush(SwimTheme.Text))
-                using (SolidBrush dim = new SolidBrush(SwimTheme.Dim))
-                using (StringFormat right = new StringFormat { Alignment = StringAlignment.Far, FormatFlags = StringFormatFlags.NoWrap })
-                {
-                    g.DrawString(name, cell, ink, x0, y);
-                    g.DrawString(time, cell, ink, new RectangleF(x0, y, (x1 - x0) * 0.66f, 24 * s), right);
-                    g.DrawString(speed, cell, dim, new RectangleF(x0, y, x1 - x0, 24 * s), right);
-                }
-
-                y += 26 * s;
+                string speed = double.IsNaN(t) || double.IsNaN(fromTime) || t - fromTime <= 0 ? "" : ((d - fromDistance) / (t - fromTime)).ToString("0.00", CultureInfo.InvariantCulture);
+                rows.Add(new[] { span, time, speed });
                 fromDistance = d;
                 fromTime = t;
+            }
+
+            using (SolidBrush ink = new SolidBrush(SwimTheme.Text))
+            using (SolidBrush dim = new SolidBrush(SwimTheme.Dim))
+            using (StringFormat middle = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
+            using (StringFormat right = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
+            {
+                float unit = g.MeasureString(" m/s", small).Width;
+                foreach (string[] row in rows)
+                {
+                    RectangleF line = new RectangleF(x0, y, x1 - x0, 28 * s);
+                    g.DrawString(row[0], part, ink, line, middle);
+                    g.DrawString(row[1], small, dim, new RectangleF(x0 + (x1 - x0) * 0.44f, y, (x1 - x0) * 0.3f, line.Height), middle);
+                    if (!string.IsNullOrEmpty(row[2]))
+                    {
+                        g.DrawString(row[2], part, ink, new RectangleF(x0, y, x1 - x0 - unit, line.Height), right);
+                        g.DrawString(" m/s", small, dim, new RectangleF(x0, y + 1 * s, x1 - x0, line.Height), right);
+                    }
+
+                    y += 30 * s;
+                }
             }
 
             // The difference from the best other attempt at the farthest line.
@@ -587,7 +724,7 @@ namespace Kinovea.ScreenManager
                         g.DrawString(number, big, brush, new RectangleF(box.Left + 8 * s, box.Top, w + 4 * s, box.Height), middle);
                     using (SolidBrush brush = new SolidBrush(SwimTheme.Text))
                     using (StringFormat middle = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
-                        g.DrawString(SwimLang.F($"στα {SwimWallPlaces.Label(far)} από την προσπάθεια {otherAttempt.Number}"), cell, brush,
+                        g.DrawString(SwimLang.F($"στα {SwimWallPlaces.Label(far)} από την προσπάθεια {otherAttempt.Number}"), small, brush,
                             new RectangleF(box.Left + 16 * s + w, box.Top, box.Width - w - 22 * s, box.Height), middle);
                     y = box.Bottom;
                 }
@@ -595,14 +732,16 @@ namespace Kinovea.ScreenManager
 
             // How it was measured.
             Font note = SwimCaptureWall.Display(8.5f * fs);
-            // (2.30.0) Once every line was read again in its recorded file, the times are to the frame.
-            string noteText = attempt.Exact ? SwimLang.T("Οι χρόνοι από τα αρχεία των καμερών, καρέ καρέ.")
-                : SwimLang.T("≈ από τη ζωντανή εικόνα. Ο ακριβής χρόνος ελέγχεται καρέ καρέ στην ανάλυση.");
+            // (2.30.0) Once every line was read again in its recorded file, the times are to the frame; (2.52.0) the curve too.
+            string noteText = attempt.Exact ? SwimLang.T("Η καμπύλη και οι χρόνοι από τα αρχεία των καμερών, καρέ προς καρέ.")
+                : SwimLang.T("≈ από τη ζωντανή εικόνα, ώσπου να διαβαστούν τα αρχεία των καμερών (λίγα δευτερόλεπτα μετά το στοπ).");
+            if (curve.HasFlight)
+                noteText += " " + SwimLang.T("Βατήρας και πτήση: η μύτη του σκελετού στην εξωτερική κάμερα.");
             if (attempt.Estimated)
-                noteText += " " + SwimLang.T("Η ταχύτητα με εκτίμηση της κλίμακας των καμερών.");
+                noteText += " " + SwimLang.T("Η ταχύτητα με εκτίμηση της κλίμακας των καμερών.") + " " + SwimLang.T("Δεξί κλικ στην κάμερα → Θέση στην πισίνα → Κλίμακα με κοντάρι.");
 
-            float noteHeight = 40 * s;
-            using (SolidBrush brush = new SolidBrush(SwimTheme.Dim))
+            float noteHeight = 58 * s;
+            using (SolidBrush brush = new SolidBrush(attempt.Estimated ? SwimTheme.Amber : SwimTheme.Dim))
                 g.DrawString(noteText, note, brush, new RectangleF(x0, Math.Max(y + 10 * s, r.Bottom - 12 * s - noteHeight), x1 - x0, noteHeight));
         }
         #endregion

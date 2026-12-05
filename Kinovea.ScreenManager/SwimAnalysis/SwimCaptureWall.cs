@@ -61,6 +61,9 @@ namespace Kinovea.ScreenManager
         /// <summary>(2.29.0) The metres of the lane across its image, measured with a pole (0: not measured).</summary>
         public double Width;
 
+        /// <summary>(2.52.0) The places of its image where the pole was measured (the scale along the image from two or more).</summary>
+        public int Poles;
+
         /// <summary>(2.29.0) The mouse is on its line (it can be dragged) or drags it.</summary>
         public bool LineActive;
     }
@@ -389,7 +392,7 @@ namespace Kinovea.ScreenManager
                 if (hasImage && recording)
                     PaintRecordingFrame(g, image, progress, s);
 
-                if (hasImage && SwimWallPlaces.Under(camera.Distance))
+                if (hasImage && SwimWallPlaces.Placed(camera.Distance))
                     PaintLine(g, image, camera, s, fs);
 
                 RectangleF inner = RectangleF.Inflate(image, -7 * s, -7 * s);
@@ -448,7 +451,8 @@ namespace Kinovea.ScreenManager
 
         /// <summary>
         /// (2.28.0) The line of a camera under the water at its distance (dashed, its distance on top) and, once the head of the swimmer
-        /// passed it in the attempt going on, its time from the horn (≈: from the live image) at its foot.
+        /// passed it in the attempt going on, its time from the horn (≈: from the live image) at its foot. (2.52.0) Out of the water at the
+        /// blocks: the wall of the start (0 m), for the places of the flight.
         /// </summary>
         private static void PaintLine(Graphics g, Rectangle image, SwimWallCamera camera, float s, float fs)
         {
@@ -503,9 +507,12 @@ namespace Kinovea.ScreenManager
         /// </summary>
         public static string LineLabel(SwimWallCamera camera)
         {
-            string label = SwimWallPlaces.Label(camera.Distance);
+            bool wall = !SwimWallPlaces.Under(camera.Distance);
+            string label = SwimWallPlaces.Label(camera.Distance) + (wall ? " · " + SwimLang.T("τοίχος") : "");
             if (camera.LineActive)
-                return label + " · " + SwimLang.T("σύρε τη γραμμή στο σημάδι της πισίνας");
+                return label + " · " + (wall ? SwimLang.T("σύρε τη γραμμή στον τοίχο της εκκίνησης") : SwimLang.T("σύρε τη γραμμή στο σημάδι της πισίνας"));
+            if (camera.Width > 0 && camera.Poles >= 2)
+                return label + " · " + string.Format(CultureInfo.InvariantCulture, SwimLang.T("εικόνα {0:0.00} m · {1} θέσεις κονταριού"), camera.Width, camera.Poles);
             if (camera.Width > 0)
                 return label + " · " + string.Format(CultureInfo.InvariantCulture, SwimLang.T("εικόνα {0:0.00} m"), camera.Width);
             return label;

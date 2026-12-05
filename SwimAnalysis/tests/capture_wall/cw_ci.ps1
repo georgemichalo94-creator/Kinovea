@@ -332,8 +332,11 @@ $t15 = $a3.TimeAt(15); $t5 = $a3.TimeAt(5)
 Check ($t5 -gt 1.4 -and $t5 -lt 1.9 -and $t15 -gt 6.0 -and $t15 -lt 7.5) ('a fictional attempt: 5 m in {0:0.00} s, 15 m in {1:0.00} s' -f $t5, $t15)
 $top = $a3.Top
 Check ($top.Speed -gt 4.3 -and $top.Speed -lt 4.8 -and $top.Metres -gt 3 -and $top.Metres -lt 4.5) ('its highest speed {0:0.00} m/s at {1:0.0} m (the camera of 2.5 m sees the entry)' -f $top.Speed, $top.Metres)
+# (2.52.0) One curve where the images of the cameras overlap (2.5 and 5 m), apart where no camera sees the swimmer (5 to 10, 10 to 15 m).
 $parts = @($a3.Speed)
-Check ($parts.Count -eq 4) ('its speed in four parts, one per camera under the water (' + $parts.Count + ')')
+Check ($parts.Count -eq 3) ('its speed in three parts: the cameras of 2.5 and 5 m joined, then 10 m, then 15 m (' + $parts.Count + ')')
+$water = $a3.Curve.TopWater
+Check (-not $a3.Curve.HasFlight -and [Math]::Abs($water.Speed - $top.Speed) -lt 1e-9) ('without the flight: the highest speed in the water is the highest one ({0:0.00} m/s)' -f $water.Speed)
 $tAttempts.GetMethod('Replace').Invoke($null, [object[]]@(,$attempts))
 Check ($tAttempts.GetProperty('Report').GetValue($null) -and $tAttempts.GetProperty('List').GetValue($null).Count -eq 3) 'the attempts kept, the report asked for'
 
@@ -371,6 +374,14 @@ $c.Width = 2.84
 Check (($lineLabel.Invoke($null, [object[]]@($c))) -eq '5 m · εικόνα 2.84 m') 'the chip of a measured line: the metres across its image'
 $c.LineActive = $true
 Check (($lineLabel.Invoke($null, [object[]]@($c))) -eq '5 m · σύρε τη γραμμή στο σημάδι της πισίνας') 'the chip of a line under the mouse: how to move it'
+# (2.52.0) The pole at three places of the image; the line of the camera out of the water at the wall of the start.
+$c.LineActive = $false; $c.Poles = 3
+Check (($lineLabel.Invoke($null, [object[]]@($c))) -eq '5 m · εικόνα 2.84 m · 3 θέσεις κονταριού') 'the chip of a line measured at three places of the image'
+$outCam = Cam 1 'Κάμερα 1' $true $true $true $false 50 0 0
+$outCam.Distance = 0
+Check (($lineLabel.Invoke($null, [object[]]@($outCam))) -eq '0 m · τοίχος') 'the chip of the camera out of the water: the wall of the start'
+$outCam.LineActive = $true
+Check (($lineLabel.Invoke($null, [object[]]@($outCam))) -eq '0 m · τοίχος · σύρε τη γραμμή στον τοίχο της εκκίνησης') 'the line of the camera out of the water under the mouse: onto the wall'
 $scale = @(0..4 | ForEach-Object { Cam ($_ + 1) $names[$_] $true $true $true $false 50 0 0 })
 for ($i = 0; $i -lt 5; $i++) { $scale[$i].Distance = $distances[$i] }
 $scale[1].LineActive = $true; $scale[1].Line = [single]0.42
@@ -410,7 +421,18 @@ $keys = @('Ζωντανή εικόνα', 'Έτοιμο για εγγραφή', '
   'Η γραμμή στη μέση της εικόνας', 'Το επόμενο «Σήμα εκκίνησης» γυρίζει μόνο του στις κάμερες.',
   'σύρε τη γραμμή στο σημάδι της πισίνας', 'εικόνα {0:0.00} m', 'Κλίμακα: κλικ στο ένα σημάδι του κονταριού (δεξί κλικ: ακύρωση)',
   'Κλίμακα: κλικ στο άλλο σημάδι του κονταριού', 'Κλίμακα με κοντάρι', 'Κλίμακα με κοντάρι…', 'Κλίμακα με κοντάρι… (τώρα: εικόνα {0:0.00} m)',
-  'Χωρίς κλίμακα (εκτίμηση 3 m)', 'Πόσα μέτρα απέχουν τα δύο σημάδια του κονταριού;', 'Τα δύο σημάδια είναι πολύ κοντά: κάνε κλικ στις δύο άκρες του κονταριού.')
+  'Χωρίς κλίμακα (εκτίμηση 3 m)', 'Πόσα μέτρα απέχουν τα δύο σημάδια του κονταριού;', 'Τα δύο σημάδια είναι πολύ κοντά: κάνε κλικ στις δύο άκρες του κονταριού.',
+  'Κλίμακα με κοντάρι σε άλλη θέση… (τώρα: {0} θέσεις, εικόνα {1:0.00} m)', 'Χωρίς κλίμακα: σβήνουν όλες οι θέσεις (εκτίμηση 3 m)', 'τοίχος',
+  'σύρε τη γραμμή στον τοίχο της εκκίνησης', 'εικόνα {0:0.00} m · {1} θέσεις κονταριού', 'Μέγιστη στο νερό', 'Είσοδος', 'Στιγμιαία ταχύτητα κατά μήκος της πισίνας',
+  'παχιά: κάθε καρέ ({0:0} το δευτ.) · λεπτή διακεκομμένη: η μέση τάση · οι προηγούμενες προσπάθειες λεπτές',
+  'παχιά: κάθε καρέ · λεπτή διακεκομμένη: η μέση τάση · οι προηγούμενες προσπάθειες λεπτές', 'βατήρας', 'πτήση', 'βατήρας · πτήση',
+  'είσοδος {0:0.0} m · από εδώ οι κάμερες κάτω από το νερό', 'στον αέρα {0} m/s', 'στο νερό {0} m/s · {1:0.0} m', 'έξω',
+  'σκούρο: πού είδε τον κολυμβητή κάθε κάμερα · φωτεινό: από πού πάρθηκε η καμπύλη (πορτοκαλί: πάνω από το νερό)',
+  'Δεν υπάρχουν θέσεις του κολυμβητή από τις κάμερες.', 'Χρόνοι από το σήμα', 'Μέγ. νερό', 'Τα τμήματα της {0}ης', 'σήμα → είσοδος',
+  'Η καμπύλη και οι χρόνοι από τα αρχεία των καμερών, καρέ προς καρέ.',
+  '≈ από τη ζωντανή εικόνα, ώσπου να διαβαστούν τα αρχεία των καμερών (λίγα δευτερόλεπτα μετά το στοπ).',
+  'Βατήρας και πτήση: η μύτη του σκελετού στην εξωτερική κάμερα.', 'Δεξί κλικ στην κάμερα → Θέση στην πισίνα → Κλίμακα με κοντάρι.',
+  'Το κοντάρι στη διαδρομή του κολυμβητή, σε 2–3 θέσεις της εικόνας (αριστερά, μέση, δεξιά): η κλίμακα διορθώνει και τις άκρες του φακού.')
 $missing = @($keys | Where-Object { -not $map.ContainsKey($_) })
 Check ($missing.Count -eq 0) ('the English of the new texts' + ($(if ($missing.Count -gt 0) { ': missing ' + ($missing -join ' | ') } else { '' })))
 
