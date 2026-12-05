@@ -2954,7 +2954,9 @@ namespace Kinovea.ScreenManager
             }
 
             // Actual saving of the frames.
+            // (Swim 2.51.0) Gray frames compressed with libjpeg-turbo, as while recording (the same files, written faster).
             Frame delayedFrame = new Frame(imageDescriptor.BufferSize);
+            SwimRecordJpeg jpeg = SwimRecordJpeg.For(imageDescriptor.Format, imageDescriptor.Width, imageDescriptor.Height, imageDescriptor.TopDown, uncompressed);
             for (int age = maxAge; age >= minAge; age--)
             {
                 if (recordingThumbnail == null)
@@ -2966,8 +2968,17 @@ namespace Kinovea.ScreenManager
 
                 bool copied = delayer.GetStrong(age, delayedFrame);
                 if (copied)
-                    writer.SaveFrame(imageDescriptor.Format, delayedFrame.Buffer, delayedFrame.PayloadLength, imageDescriptor.TopDown);
+                {
+                    int length = jpeg != null ? jpeg.Compress(delayedFrame.Buffer, delayedFrame.PayloadLength) : 0;
+                    if (length > 0)
+                        writer.SaveFrame(Kinovea.Services.ImageFormat.JPEG, jpeg.Buffer, length, true);
+                    else
+                        writer.SaveFrame(imageDescriptor.Format, delayedFrame.Buffer, delayedFrame.PayloadLength, imageDescriptor.TopDown);
+                }
             }
+
+            if (jpeg != null)
+                jpeg.Dispose();
 
             writer.CloseSavingContext(true);
             writer.Dispose();

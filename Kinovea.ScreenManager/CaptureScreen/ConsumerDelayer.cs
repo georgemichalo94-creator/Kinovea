@@ -30,6 +30,7 @@ namespace Kinovea.ScreenManager
         private ImageDescriptor delayerImageDescriptor;
         private Frame delayedFrame;
         private MJPEGWriter writer;
+        private SwimRecordJpeg jpeg;
         private bool recording;
         private bool stopRecordAsked;
         private string shortId;
@@ -104,6 +105,10 @@ namespace Kinovea.ScreenManager
             log.DebugFormat("Frame budget for writer [{0}]: {1:0.000} ms.", shortId, interval);
             SaveResult result = writer.OpenSavingContext(filename, info, formatString, delayerImageDescriptor.Format, uncompressed, interval, fileInterval, rotation);
 
+            // (Swim 2.51.0) Gray frames compressed with libjpeg-turbo: the encoder of FFmpeg could not keep up with 5 cameras at 50 fps.
+            // (Set before recording: the consumer thread sees it with the writer. An older one is left to the collector: it may be in use.)
+            jpeg = SwimRecordJpeg.For(delayerImageDescriptor.Format, delayerImageDescriptor.Width, delayerImageDescriptor.Height, delayerImageDescriptor.TopDown, uncompressed);
+
             recording = true;
 
             return result;
@@ -174,7 +179,14 @@ namespace Kinovea.ScreenManager
                 // Compositers (e.g: quadrants with different ages) are only supported in display.
                 bool copied = delayer.GetStrong(age, delayedFrame);
                 if (copied)
-                    writer.SaveFrame(delayerImageDescriptor.Format, delayedFrame.Buffer, delayedFrame.PayloadLength, delayerImageDescriptor.TopDown);
+                {
+                    SwimRecordJpeg compressor = jpeg;
+                    int length = compressor != null ? compressor.Compress(delayedFrame.Buffer, delayedFrame.PayloadLength) : 0;
+                    if (length > 0)
+                        writer.SaveFrame(Kinovea.Services.ImageFormat.JPEG, compressor.Buffer, length, true);
+                    else
+                        writer.SaveFrame(delayerImageDescriptor.Format, delayedFrame.Buffer, delayedFrame.PayloadLength, delayerImageDescriptor.TopDown);
+                }
             }
 
             Ellapsed = stopwatch.ElapsedMilliseconds - then;
@@ -193,6 +205,12 @@ namespace Kinovea.ScreenManager
             writer.CloseSavingContext(true);
             writer.Dispose();
             writer = null;
+
+            if (jpeg != null)
+            {
+                jpeg.Dispose();
+                jpeg = null;
+            }
 
             recording = false;
         }

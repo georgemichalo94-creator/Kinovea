@@ -27,6 +27,7 @@ namespace Kinovea.ScreenManager
 
         private ImageDescriptor imageDescriptor;
         private MJPEGWriter writer;
+        private SwimRecordJpeg jpeg;
         private bool recording;
         private string shortId;
         private Stopwatch stopwatch = new Stopwatch();
@@ -68,6 +69,10 @@ namespace Kinovea.ScreenManager
 
             SaveResult result = writer.OpenSavingContext(filename, info, formatString, imageDescriptor.Format, uncompressed, interval, fileInterval, rotation);
 
+            // (Swim 2.51.0) Gray frames compressed with libjpeg-turbo: the encoder of FFmpeg could not keep up with 5 cameras at 50 fps.
+            // (An older one is left to the collector: it may be in use by the consumer thread.)
+            jpeg = SwimRecordJpeg.For(imageDescriptor.Format, imageDescriptor.Width, imageDescriptor.Height, imageDescriptor.TopDown, uncompressed);
+
             recording = true;
 
             return result;
@@ -80,6 +85,12 @@ namespace Kinovea.ScreenManager
                 writer.CloseSavingContext(true);
                 writer.Dispose();
                 writer = null;
+
+                if (jpeg != null)
+                {
+                    jpeg.Dispose();
+                    jpeg = null;
+                }
 
                 recording = false;
             }
@@ -94,7 +105,12 @@ namespace Kinovea.ScreenManager
 
             long then = stopwatch.ElapsedMilliseconds;
 
-            writer.SaveFrame(imageDescriptor.Format, entry.Buffer, entry.PayloadLength, imageDescriptor.TopDown);
+            SwimRecordJpeg compressor = jpeg;
+            int length = compressor != null ? compressor.Compress(entry.Buffer, entry.PayloadLength) : 0;
+            if (length > 0)
+                writer.SaveFrame(ImageFormat.JPEG, compressor.Buffer, length, true);
+            else
+                writer.SaveFrame(imageDescriptor.Format, entry.Buffer, entry.PayloadLength, imageDescriptor.TopDown);
 
             Ellapsed = stopwatch.ElapsedMilliseconds - then;
         }
