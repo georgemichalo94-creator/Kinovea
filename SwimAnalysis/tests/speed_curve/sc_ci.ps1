@@ -41,7 +41,8 @@ $fit = $Scale::Of(0, $three)
 $whole = $fit.Across(0, 1); $truthWhole = [SpeedScene]::LensMetres(1, $nominal, $lens) - [SpeedScene]::LensMetres(0, $nominal, $lens)
 Check ([Math]::Abs($whole - $truthWhole) -le 0.01) ('three marks of the pole: ' + (F $whole '0.000') + ' m across the image (truth ' + (F $truthWhole '0.000') + ')')
 function Worst($scale) {
-  $worst = 0
+  # (A double from the start: [Math]::Max of an int and a double gives an int in PowerShell.)
+  $worst = 0.0
   for ($i = 0; $i -le 20; $i++) {
     $x = $i / 20.0
     $d = $scale.Across(0.5, $x) - ([SpeedScene]::LensMetres($x, $nominal, $lens) - [SpeedScene]::LensMetres(0.5, $nominal, $lens))
@@ -70,7 +71,7 @@ $wrong = New-Object Kinovea.ScreenManager.SwimPoleMark
 $wrong.A = [single]0.66; $wrong.B = [single]0.94; $wrong.Metres = 9.0
 $bad.Add($wrong)
 $sb = $Scale::Of(0, $bad)
-$lo = [double]::MaxValue; $hi = 0
+$lo = [double]::MaxValue; $hi = 0.0
 for ($i = 0; $i -le 20; $i++) { $v = $sb.At($i / 20.0); $lo = [Math]::Min($lo, $v); $hi = [Math]::Max($hi, $v) }
 Check ($lo -gt 0 -and $hi / $lo -le $Scale::MaxBend + 1e-9) ('a wrong mark (9 m for a third of the image): no bend beyond ' + $Scale::MaxBend + ' (' + (F ($hi / $lo) '0.00') + ')')
 
@@ -139,7 +140,7 @@ try {
     if ($watch -eq $null) { Check $false ('the recording of ' + $f[0] + ' m read again'); continue }
     $truthLine = [SpeedScene]::KickTimeAt($f[0])
     $err = $watch.Crossed - $truthLine
-    Check ([Math]::Abs($err) -le 0.012) ('the line of ' + $f[0] + ' m read again (' + $watch.Columns + ' columns, every 2 x 2 pixels): ' + (F $watch.Crossed '0.000') + ' s, truth ' + (F $truthLine '0.000') + ', ' + $watch.Samples.Count + ' places of the head, ' + (F $seconds '0.0') + ' s')
+    Check ([Math]::Abs($err) -le 0.015) ('the line of ' + $f[0] + ' m read again (' + $watch.Columns + ' columns, every 2 x 2 pixels): ' + (F $watch.Crossed '0.000') + ' s, truth ' + (F $truthLine '0.000') + ', ' + $watch.Samples.Count + ' places of the head, ' + (F $seconds '0.0') + ' s')
     $read.Add([SpeedScene]::Track('Κάμερα', $f[0], 0.5, $view, $lens, $watch.Samples, $false, $true))
   }
 

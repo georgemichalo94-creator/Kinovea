@@ -108,6 +108,19 @@ namespace Kinovea.ScreenManager
         public int Columns { get; private set; }
 
         /// <summary>
+        /// (2.52.0) The images a second of a recorded file read again (0: live, the images shown): the water is learned as fast in time as
+        /// live (Learning at LearningImages a second), not in images (at 100 a second it took the thin arms ahead of the head for water
+        /// and lost the head); and not in FrontShare of the width ahead of the swimmer (his arms come first).
+        /// </summary>
+        public double ImagesPerSecond;
+
+        /// <summary>(2.52.0) The images a second Learning was set for (the live images of the wall).</summary>
+        public const double LearningImages = 30;
+
+        /// <summary>(2.52.0) Read again in a file: the water ahead of the swimmer not learned in this part of the width.</summary>
+        public const float FrontShare = 0.15f;
+
+        /// <summary>
         /// (2.52.0) Each point of the small grey image the mean of 2 × 2 pixels of the picture: the raw pictures of the grey cameras (one
         /// colour a pixel, Bayer) give a true grey, without the pattern of the colours.
         /// </summary>
@@ -269,8 +282,10 @@ namespace Kinovea.ScreenManager
                 return;
             }
 
-            // The water is learned away from him.
-            Learn(image, from - columnGap, to + columnGap);
+            // The water is learned away from him (2.52.0: in a file, not just ahead of him either).
+            int front = ImagesPerSecond > 0 ? (int)Math.Round(FrontShare * Columns) : 0;
+            int dir = Way;
+            Learn(image, from - columnGap - (dir < 0 ? front : 0), to + columnGap + (dir > 0 ? front : 0));
 
             // The way he goes: from his motion since he came (or the way of the other cameras).
             float center = (from + to + 1) / 2f / Columns;
@@ -490,6 +505,7 @@ namespace Kinovea.ScreenManager
         /// <summary>The water is learned in the columns outside 'from'–'to' (all of them when both are negative).</summary>
         private void Learn(float[] image, int from, int to)
         {
+            float rate = ImagesPerSecond > 0 ? (float)(1 - Math.Pow(1 - Learning, LearningImages / ImagesPerSecond)) : Learning;
             for (int x = 0; x < Columns; x++)
             {
                 if (x >= from && x <= to)
@@ -498,7 +514,7 @@ namespace Kinovea.ScreenManager
                 for (int y = 0; y < rows; y++)
                 {
                     int i = y * Columns + x;
-                    background[i] += Learning * (image[i] - background[i]);
+                    background[i] += rate * (image[i] - background[i]);
                 }
             }
         }
@@ -626,7 +642,10 @@ namespace Kinovea.ScreenManager
         public const double Before = 0.5;
         public const double Longest = 20.0;
 
-        /// <summary>(2.52.0) The head is gone: at the side he goes out by this long, or not seen this long, once he crossed this part of the image.</summary>
+        /// <summary>
+        /// (2.52.0) The head is gone: at the side he goes out by this long, or not seen this long near that side (twice as long elsewhere),
+        /// once he crossed this part of the image.
+        /// </summary>
         public const double OutFor = 0.25, GoneFor = 0.6;
         public const float Crossing = 0.3f;
 
@@ -696,7 +715,7 @@ namespace Kinovea.ScreenManager
                 int width = info.ReferenceSize.Width > 0 ? info.ReferenceSize.Width : SwimLineWatch.LiveColumns * 3;
                 SwimLineWatch watch = new SwimLineWatch(Math.Max(SwimLineWatch.LiveColumns, Math.Min(SwimLineWatch.FileColumns, width / 3)))
                 {
-                    Line = line, Direction = way, Smooth = true
+                    Line = line, Direction = way, Smooth = true, ImagesPerSecond = fps
                 };
 
                 int images = 0;
@@ -756,7 +775,8 @@ namespace Kinovea.ScreenManager
 
         /// <summary>
         /// (2.52.0) The swimmer went through the image (his head across Crossing of its width at least) and his head is gone: at the side he
-        /// goes out by for OutFor seconds, or not seen for GoneFor seconds. 'outSince': since when it is at that side (NaN: not there).
+        /// goes out by for OutFor seconds, or not seen for GoneFor seconds near that side (twice as long elsewhere). 'outSince': since when
+        /// it is at that side (NaN: not there).
         /// </summary>
         internal static bool Gone(SwimLineWatch watch, double seconds, ref double outSince)
         {
@@ -774,8 +794,10 @@ namespace Kinovea.ScreenManager
             if (highest - lowest < Crossing)
                 return false;
 
+            // Not seen any more: gone once near the side he goes out by, else after twice as long (bubbles over him for a while).
             SwimLineSample last = samples[samples.Count - 1];
-            if (seconds - last.Seconds >= GoneFor)
+            bool nearSide = watch.Way > 0 ? last.Head >= 0.85f : last.Head <= 0.15f;
+            if (seconds - last.Seconds >= (nearSide ? GoneFor : 2 * GoneFor))
                 return true;
 
             // No head in this image: as before it.

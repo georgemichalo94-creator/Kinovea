@@ -266,8 +266,11 @@ namespace Kinovea.ScreenManager
         /// <summary>Seconds on each side of a place for the trend of the speed: under the water, in the air.</summary>
         public const double TrendHalf = 0.3, AirTrendHalf = 0.16;
 
-        /// <summary>The fewest places in the time of a speed (with fewer, the time is doubled once: the live images are fewer a second).</summary>
-        public const int MinPlaces = 5;
+        /// <summary>
+        /// The fewest places in the time of a speed (with fewer, the time is doubled once, FewestPlaces then: the live images are fewer a
+        /// second, and at the sides of an image the time is on one side only).
+        /// </summary>
+        public const int MinPlaces = 5, FewestPlaces = 4;
 
         /// <summary>Plausible speeds of the head (m/s): under the water, in the air (the head goes faster than the body as it turns).</summary>
         public const double WaterMax = 5.5, AirMax = 9.0, Slowest = 0.2;
@@ -469,7 +472,7 @@ namespace Kinovea.ScreenManager
                     to++;
 
                 double slope, at;
-                bool ok = Line(places, from, to, t, out slope, out at);
+                bool ok = Line(places, from, to, t, MinPlaces, out slope, out at);
                 if (!ok)
                 {
                     int a = i, b = i;
@@ -477,7 +480,7 @@ namespace Kinovea.ScreenManager
                         a--;
                     while (b + 1 < n && places[b + 1].Seconds - t <= 2 * half + 1e-9)
                         b++;
-                    ok = Line(places, a, b, t, out slope, out at);
+                    ok = Line(places, a, b, t, FewestPlaces, out slope, out at);
                 }
 
                 if (ok && slope > Slowest && slope < max)
@@ -494,12 +497,12 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>The line fitted to the places from..to: its slope (m/s) and its metres at the time t.</summary>
-        private static bool Line(List<SwimHeadPlace> places, int from, int to, double t, out double slope, out double at)
+        private static bool Line(List<SwimHeadPlace> places, int from, int to, double t, int fewest, out double slope, out double at)
         {
             slope = double.NaN;
             at = double.NaN;
             int n = to - from + 1;
-            if (n < MinPlaces)
+            if (n < fewest)
                 return false;
 
             double st = 0, sm = 0, stt = 0, stm = 0;
