@@ -37,12 +37,13 @@ function Native($argList) {
   try { return (& $ff @argList 2>&1 | ForEach-Object { "$_" }) } finally { $ErrorActionPreference = $old }
 }
 $Y800 = [Kinovea.Services.ImageFormat]::Y800
-$W = [RecordBench]::W; $H = [RecordBench]::H
+# (PowerShell names are not case sensitive: $w below would be $W, so the size has its own names.)
+$width = [RecordBench]::W; $height = [RecordBench]::H
 $quality = [Kinovea.ScreenManager.SwimRecordJpeg]::Quality
 
 $then = Get-Date
 $made = [RecordBench]::MakeFrames(25)
-Write-Output ('info ' + $made + ' fictional frames of ' + $W + 'x' + $H + ' (raw Bayer RGGB) drawn in ' + [Math]::Round(((Get-Date) - $then).TotalSeconds, 1) + ' s')
+Write-Output ('info ' + $made + ' fictional frames of ' + $width + 'x' + $height + ' (raw Bayer RGGB) drawn in ' + [Math]::Round(((Get-Date) - $then).TotalSeconds, 1) + ' s')
 
 # When the program compresses: gray (Y800) stored top-down and compressed recording; otherwise the encoder of FFmpeg as before.
 $c = [RecordBench]::Compressor($Y800, $true, $false)
@@ -60,7 +61,7 @@ if ($null -ne $c) {
   # The markers: baseline (SOF0) of 3 components, 2x2 1x1 1x1 (YUV 4:2:0), the size of the image.
   $sof = -1
   for ($i = 2; $i -lt [Math]::Min($n, 2000) - 1; $i++) { if ($b[$i] -eq 0xFF -and $b[$i + 1] -eq 0xC0) { $sof = $i; break } }
-  $ok = $sof -gt 0 -and $b[$sof + 9] -eq 3 -and (256 * $b[$sof + 5] + $b[$sof + 6]) -eq $H -and (256 * $b[$sof + 7] + $b[$sof + 8]) -eq $W -and $b[$sof + 11] -eq 0x22 -and $b[$sof + 14] -eq 0x11 -and $b[$sof + 17] -eq 0x11
+  $ok = $sof -gt 0 -and $b[$sof + 9] -eq 3 -and (256 * $b[$sof + 5] + $b[$sof + 6]) -eq $height -and (256 * $b[$sof + 7] + $b[$sof + 8]) -eq $width -and $b[$sof + 11] -eq 0x22 -and $b[$sof + 14] -eq 0x11 -and $b[$sof + 17] -eq 0x11
   Check $ok 'baseline JPEG of 3 components in YUV 4:2:0 of the size of the frame (as the encoder of FFmpeg made it)'
   $short = New-Object byte[] 1000
   Check ($c.Compress($short, $short.Length) -eq 0) 'a frame too short is not compressed (it goes to the encoder of FFmpeg)'
@@ -88,7 +89,7 @@ try {
     Check ("$($w.Open)" -eq 'Success' -and $w.Saved -eq $count -and $w.Compressed -eq $count) ($k.E + ': ' + $count + ' frames compressed by libjpeg-turbo and written (' + $w.Open + ', ' + $w.Saved + ' written, ' + $w.Compressed + ' compressed)')
     $r = [RecordBench]::Read($path, $count)
     Check ("$($r.Open)" -eq 'Success' -and $r.Frames -eq $count -and $r.InOrder) ($k.E + ': the reader of Kinovea reads ' + $r.Frames + ' frames, in order: ' + $r.InOrder)
-    Check ($r.Width -eq $W -and $r.Height -eq $H) ($k.E + ': ' + $r.Width + 'x' + $r.Height)
+    Check ($r.Width -eq $width -and $r.Height -eq $height) ($k.E + ': ' + $r.Width + 'x' + $r.Height)
     Check ([Math]::Abs($r.Fps - 50) -lt 0.01) ($k.E + ': ' + $r.Fps + ' fps')
     Check ($r.Compared -ge 7 -and $r.Psnr -ge 38) ($k.E + (': the image read back is the frame given: PSNR {0:0.0} dB over {1} frames (the encoder of FFmpeg before: {2:0.0} dB)' -f $r.Psnr, $r.Compared, $refRead.Psnr))
     Check ([Math]::Abs($r.MeanDiff) -le 0.5) ($k.E + (': the levels kept (mean difference {0:+0.00;-0.00}, largest {1})' -f $r.MeanDiff, $r.MaxDiff))
@@ -101,7 +102,7 @@ try {
     $out = (Native @('-nostdin', '-i', $path, '-map', '0:v', '-f', 'null', '-')) -join "`n"
     $m = [regex]::Matches($out, 'frame=\s*([0-9]+)')
     $frames = if ($m.Count -gt 0) { [int]$m[$m.Count - 1].Groups[1].Value } else { -1 }
-    Check ($out -match 'mjpeg' -and $out -match ('' + $W + 'x' + $H) -and $frames -eq $count) ($k.E + ': ffmpeg reads mjpeg ' + $W + 'x' + $H + ', ' + $frames + ' frames')
+    Check ($out -match 'mjpeg' -and $out -match ('' + $width + 'x' + $height) -and $frames -eq $count) ($k.E + ': ffmpeg reads mjpeg ' + $width + 'x' + $height + ', ' + $frames + ' frames')
     Remove-Item -Force $path -ErrorAction SilentlyContinue
   }
 
@@ -115,9 +116,11 @@ try {
 
   # libjpeg-turbo at other qualities (information for the choice of the quality).
   foreach ($q in @(85, 90, 92, 95, 97, 98)) {
-    $bq = [RecordBench]::Bench($q, 2)
+    $bq = [RecordBench]::Bench($q, 2, $false)
     Write-Output ('info libjpeg-turbo quality {0}: {1:0.0} ms a frame, {2:0} KB, PSNR {3:0.0} dB' -f $bq.Q, $bq.Ms, $bq.Kb, $bq.Psnr)
   }
+  $bq = [RecordBench]::Bench($quality, 2, $true)
+  Write-Output ('info libjpeg-turbo quality {0} as a gray JPEG (one component, not used): {1:0.0} ms a frame, {2:0} KB, PSNR {3:0.0} dB' -f $bq.Q, $bq.Ms, $bq.Kb, $bq.Psnr)
 } catch {
   Check $false ('the recording with libjpeg-turbo: ' + $_.Exception.ToString())
 } finally {

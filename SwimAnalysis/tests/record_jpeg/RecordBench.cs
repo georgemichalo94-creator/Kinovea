@@ -421,7 +421,7 @@ public static class RecordBench
         public double Psnr;
     }
 
-    public static Quality Bench(int q, int passes)
+    public static Quality Bench(int q, int passes, bool grayJpeg)
     {
         int cw = (W + 1) / 2, ch = (H + 1) / 2;
         byte[] neutral = new byte[cw * ch];
@@ -452,7 +452,8 @@ public static class RecordBench
                     IntPtr buffer = po.AddrOfPinnedObject();
                     uint size = cap;
                     s.Start();
-                    int r = tjCompressFromYUVPlanes(handle, planes, W, strides, H, 2, ref buffer, ref size, q, 1024 | 2048);
+                    // (TJSAMP_GRAY 3: one component, only the Y plane is read; TJSAMP_420 2: the gray with neutral colour planes.)
+                    int r = tjCompressFromYUVPlanes(handle, planes, W, strides, H, grayJpeg ? 3 : 2, ref buffer, ref size, q, 1024 | 2048);
                     s.Stop();
                     pi.Free();
                     if (r != 0)
