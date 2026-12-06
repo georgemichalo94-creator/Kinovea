@@ -279,6 +279,17 @@ try {
   Check ($ps2.Count -eq 2 -and $ps2[1].TitleGreek -eq 'Κολύμβηση 2' -and (Near $ps2[1].Swim.Final 12.92 1e-9)) ('two swims: ' + $ps2.Count + ', the second ' + $ps2[1].Swim.Final + ' s')
   $snap = $tSnap.GetMethod('Of').Invoke($null, [object[]]@((B $race2), (B $ps2[0])))
   Check ($null -ne $snap -and (Near $snap.Times[25] 12.62 1e-9) -and (Near $snap.Dak $ps2[0].Swim.Block.Dak 1e-4) -and (Near $snap.VClean $ps2[0].Swim.CleanSpeed 1e-4)) ('the comparison keeps the numbers of the first swim: 25 m ' + $snap.Times[25] + ', ΔΑΚ ' + $snap.Dak)
+  # The name of the first swim in the list of the second: the same swimmer (the same analysis), with a name or before it has one;
+  # a swim of another analysis without a name stays «Άλλος αθλητής».
+  $lblNamed = [string]$tSnap.GetMethod('Label').Invoke((B $snap), [object[]]@((B $race2)))
+  $race2.Athlete = ''; $race2.AthleteId = ''
+  $snapU = $tSnap.GetMethod('Of').Invoke($null, [object[]]@((B $race2), (B $ps2[0])))
+  $lblUnnamed = [string]$tSnap.GetMethod('Label').Invoke((B $snapU), [object[]]@((B $race2)))
+  $sameU = [bool]$tSnap.GetMethod('SameAthlete').Invoke((B $snapU), [object[]]@((B $race2)))
+  $other = $tSnap.GetMethod('Copy').Invoke((B $snapU), $null); $other.Key = 'another-analysis|' + $ps2[0].Id
+  $lblOther = [string]$tSnap.GetMethod('Label').Invoke((B $other), [object[]]@((B $race2)))
+  $race2.Athlete = 'Αθλητής Δείγμα'; $race2.AthleteId = '990101'
+  Check ($lblNamed -eq 'Κολύμβηση 1' -and $lblUnnamed -eq 'Κολύμβηση 1' -and $sameU -and $lblOther -eq 'Άλλος αθλητής · Κολ. 1 (06.12)') ('the name of the comparison: ' + $lblNamed + ' / without a name ' + $lblUnnamed + ' / of another analysis ' + $lblOther)
   $dt = [System.Collections.Generic.Dictionary``2].MakeGenericType([string], $tSnap)
   $dict = [Activator]::CreateInstance($dt); $dict[$ps2[1].Id] = (B $snap); $race2.SwimTestCompare = $dict
   $c2 = Compute $race2

@@ -409,6 +409,9 @@ namespace Kinovea.ScreenManager
         {
             if (race == null)
                 return false;
+            // Another swim of the same analysis: the same swimmer, with a name or before it has one («Κολύμβηση 1», not «Άλλος αθλητής»).
+            if (!string.IsNullOrEmpty(race.Id) && !string.IsNullOrEmpty(Key) && Key.StartsWith(race.Id + "|", StringComparison.Ordinal))
+                return true;
             if (!string.IsNullOrEmpty(AthleteId) && !string.IsNullOrEmpty(race.AthleteId))
                 return AthleteId == race.AthleteId;
             return !string.IsNullOrEmpty(Athlete) && string.Equals(Athlete.Trim(), (race.Athlete ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
