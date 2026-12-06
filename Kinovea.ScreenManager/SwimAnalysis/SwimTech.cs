@@ -379,6 +379,18 @@ namespace Kinovea.ScreenManager
         public static readonly int[] SwimOffsets = new int[] { 5, 10, 15, 20 };
 
         /// <summary>
+        /// (2.54.0) In a pool of 50 m the 25 m of a swim is the head there, not a touch: T marks it too after the 20 (its end, the same mark
+        /// as W: SwimAnalysisManager.AddSwimEnd).
+        /// </summary>
+        public static readonly int[] SwimOffsets50 = new int[] { 5, 10, 15, 20, 25 };
+
+        /// <summary>(2.54.0) The distances of T in a swim of 25 m of this video (with the 25 in a pool of 50 m).</summary>
+        public static int[] SwimOffsetsOf(SwimRace race)
+        {
+            return race != null && SwimTest25.PoolOf(race) == 50 ? SwimOffsets50 : SwimOffsets;
+        }
+
+        /// <summary>
         /// (2.54.0) The rounding of the strokes of the analysis (SwimSettings.StrokeRounding) for the 25 m of a swim test, as the race has
         /// them: kept in step by the analysis when it computes (SwimAnalysisManager).
         /// </summary>
@@ -939,7 +951,8 @@ namespace Kinovea.ScreenManager
                 p.FirstStroke = first(SwimMarkType.Stroke, t => t > b && t <= b + FirstStrokeSeconds);
             }
 
-            // (2.54.0) A swim of 25 m: its touch at 25 (W) and, from the water, the signal before its push-off (G, if one was given); no
+            // (2.54.0) A swim of 25 m: its end at 25 (the touch W; in a pool of 50 m the head there, W or T, the same mark) and, from the
+            // water, the signal before its push-off (G, if one was given); no
             // approach (its push-off is t = 0: the strokes before it are of the swim before).
             if (p.SwimTest)
             {
@@ -1472,11 +1485,12 @@ namespace Kinovea.ScreenManager
             if (current != null && current.Contains(timestamp))
             {
                 double t = timing.Seconds(timestamp, current.Origin);
-                // (2.54.0) A swim of 25 m: 5/10/15/20 up to its touch, whatever its pace (a distance not seen is passed over).
+                // (2.54.0) A swim of 25 m: 5/10/15/20 (in a pool of 50 m the 25 too, its end) up to its end, whatever its pace (a distance not
+                // seen is passed over).
                 bool swim = current.SwimTest;
                 if (t > 0 && (swim ? !current.Touch.HasValue || t < current.Touch.Value : t <= PositiveSeconds))
                 {
-                    foreach (int offset in swim ? SwimOffsets : current.Kind == SwimPhaseKind.Start ? StartOffsets : TurnOffsets)
+                    foreach (int offset in swim ? SwimOffsetsOf(race) : current.Kind == SwimPhaseKind.Start ? StartOffsets : TurnOffsets)
                     {
                         if (offset <= 0 || current.Splits.ContainsKey(offset) || IsCheckpoint(race, current.Wall, offset))
                             continue;

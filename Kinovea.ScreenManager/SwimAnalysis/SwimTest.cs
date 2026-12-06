@@ -17,10 +17,11 @@ using Newtonsoft.Json.Linq;
 namespace Kinovea.ScreenManager
 {
     /// <summary>
-    /// (2.54.0) The 25 m of an attempt of a swim test (SwimRace.SwimTest), measured as the race analysis measures a race of 25 m in a pool of
-    /// 25 m: SwimCalculator.Compute on a race made of the marks of the attempt (its origin as the start, T at 5/10/15/20 and the touch W at 25
-    /// as its checkpoints, its strokes, kicks and breakout), so the times, the speeds of the segments, the strokes at the marks (with the
-    /// rounding of the analysis), the rate and the length of the cycle (only in the clean swimming, 15–20) are the ones of a race. The race
+    /// (2.54.0) The 25 m of an attempt of a swim test (SwimRace.SwimTest), measured as the race analysis measures the first 25 m of a race in
+    /// the pool of the video: SwimCalculator.Compute on a race made of the marks of the attempt (its origin as the start, T at 5/10/15/20 and
+    /// its end at 25 as its checkpoints: the touch W, in a pool of 50 m the head there, W or T; its strokes, kicks and breakout), so the
+    /// times, the speeds of the segments, the strokes at the marks (with the rounding of the analysis), the rate and the length of the cycle
+    /// (only in the clean swimming: 15–20 in a pool of 25 m, 15–25 in a pool of 50 m) are the ones of a race. The race
     /// gives a ΔΑΚ only to the lengths of a 50 (SwimCalculator.Blocks50): the one of this length with the same formula (the strokes and the
     /// seconds from the 15 to the wall, per 10 m), and the 25 m as one block the same way (strokes, speed, weighted rate and length).
     /// Nothing of the race analysis itself changes.
@@ -32,6 +33,24 @@ namespace Kinovea.ScreenManager
 
         /// <summary>From the water (t = 0 at the push-off), not from a start.</summary>
         public bool Push;
+
+        /// <summary>
+        /// The pool of the swim, 25 or 50 m (PoolOf): its race has it, so that the clean swimming is the one of a race in that pool (in a pool
+        /// of 25 m 15–20, the 20–25 the finish; in a pool of 50 m 15–25, the 25 m the head there and not a touch).
+        /// </summary>
+        public int Pool = Length;
+
+        /// <summary>In a pool of 50 m: the end of the swim is the head at 25 m (W or T), not a touch.</summary>
+        public bool HeadAt25
+        {
+            get { return Pool != Length; }
+        }
+
+        /// <summary>The pool of the swims of a video: 50 m in a pool of 50 m, else 25 m.</summary>
+        public static int PoolOf(SwimRace race)
+        {
+            return race != null && !race.IsYards && race.Pool == 50 ? 50 : Length;
+        }
 
         /// <summary>The race of the 25 m (never saved) and its computation.</summary>
         public SwimRace Race;
@@ -64,10 +83,40 @@ namespace Kinovea.ScreenManager
             get { return TimeAt(Length); }
         }
 
-        /// <summary>The segment of the clean swimming (15–20), null when its times are missing.</summary>
-        public SwimRow Clean
+        /// <summary>The segments of the clean swimming with their times (15–20 in a pool of 25 m, 15–20 and 20–25 in a pool of 50 m).</summary>
+        public List<SwimRow> CleanRows
         {
-            get { return Computed == null ? null : Computed.Rows.FirstOrDefault(r => r.IsFree && r.T.HasValue && r.SegTime.HasValue); }
+            get
+            {
+                return Computed == null ? new List<SwimRow>()
+                    : Computed.Rows.Where(r => r.IsFree && r.T.HasValue && r.SegTime.HasValue && r.SegTime.Value > 0).ToList();
+            }
+        }
+
+        /// <summary>The speed of the clean swimming: its metres over its seconds (in a pool of 25 m the speed of the 15–20), null without it.</summary>
+        public double? CleanSpeed
+        {
+            get
+            {
+                List<SwimRow> rows = CleanRows;
+                if (rows.Count == 0 || Race == null)
+                    return null;
+                if (rows.Count == 1)
+                    return rows[0].Vel;
+                double meters = rows.Sum(r => Race.Pos(r.D) - Race.Pos(r.PrevD)) * Race.K;
+                double seconds = rows.Sum(r => r.SegTime.Value);
+                return seconds > 0 ? meters / seconds : (double?)null;
+            }
+        }
+
+        /// <summary>The time at the end of the clean swimming (the 20, in a pool of 50 m the 25), null without it.</summary>
+        public double? CleanEnd
+        {
+            get
+            {
+                List<SwimRow> rows = CleanRows;
+                return rows.Count > 0 ? rows[rows.Count - 1].T : null;
+            }
         }
 
         /// <summary>Marks of the attempt that go into its race (the splits are made from T and W).</summary>
@@ -88,6 +137,7 @@ namespace Kinovea.ScreenManager
 
             SwimTest25 m = new SwimTest25();
             m.Push = p.Kind == SwimPhaseKind.Turn;
+            m.Pool = PoolOf(race);
             SwimRace r = new SwimRace();
             r.Id = race.Id + "|" + p.Id;
             r.Kind = SwimRace.KindRace;
@@ -96,7 +146,8 @@ namespace Kinovea.ScreenManager
             r.AthleteGender = race.AthleteGender ?? "";
             r.Style = string.IsNullOrEmpty(race.Style) ? "fs" : race.Style;
             r.Distance = Length;
-            r.Pool = Length;
+            // The 25 m of a race in the pool of the video: in a pool of 50 m the 20–25 is clean swimming (no finish there).
+            r.Pool = m.Pool;
             r.PoolUnit = SwimRace.UnitMeters;
             r.EntryHead = race.HeadEntry();
             r.Checkpoints = new List<int>(Marks);
@@ -255,9 +306,10 @@ namespace Kinovea.ScreenManager
 
             if (DakStrokes.HasValue) o["dakStrokes"] = DakStrokes.Value;
             if (DakTime.HasValue) o["dakTime"] = Math.Round(DakTime.Value, 3);
-            SwimRow clean = Clean;
-            if (clean != null && clean.Vel.HasValue) o["vClean"] = Math.Round(clean.Vel.Value, 4);
+            double? vClean = CleanSpeed;
+            if (vClean.HasValue) o["vClean"] = Math.Round(vClean.Value, 4);
             o["strokeMarks"] = StrokeMarks;
+            o["pool"] = Pool;
             return o;
         }
     }
@@ -345,8 +397,8 @@ namespace Kinovea.ScreenManager
 
             s.DakStrokes = p.Swim.DakStrokes;
             s.DakTime = p.Swim.DakTime.HasValue ? Math.Round(p.Swim.DakTime.Value, 3) : (double?)null;
-            SwimRow clean = p.Swim.Clean;
-            s.VClean = clean != null && clean.Vel.HasValue ? Math.Round(clean.Vel.Value, 4) : (double?)null;
+            double? vClean = p.Swim.CleanSpeed;
+            s.VClean = vClean.HasValue ? Math.Round(vClean.Value, 4) : (double?)null;
             foreach (KeyValuePair<string, double> pair in p.Values)
                 s.Values[pair.Key] = pair.Value;
             return s;

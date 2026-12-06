@@ -8788,14 +8788,16 @@ function swimV2Pages_(src, parts, slides) {
 
 /**
  * 2.40.0: οι σελίδες της τεχνικής ανάλυσης κολύμβησης (Kinovea 2.54.0, ένα βίντεο κολυμβήσεων 25 μ.: race.swimTest), με τους αριθμούς του
- * Kinovea όπως ήρθαν (οι ίδιοι με το βίντεο του) και τις ζώνες ΔΑΚ του 50άρι του ίδιου στυλ και φύλου σε πισίνα 25μ. (το πιο κοντινό αγώνισμα).
+ * Kinovea όπως ήρθαν (οι ίδιοι με το βίντεο του) και τις ζώνες ΔΑΚ του 50άρι του ίδιου στυλ και φύλου στην πισίνα του βίντεο (25μ. ή 50μ.:
+ * το πιο κοντινό αγώνισμα· σε πισίνα 50μ. ο ΔΑΚ των 15→25 είναι καθαρή κολύμβηση, όπως ο ΔΑΚ των 15→45 ενός 50άρι εκεί).
  * { html, pages, title, version, slides? }. Σφάλμα όταν καμία κολύμβηση δεν έχει χρόνους (το Kinovea λέει γιατί, το PDF του φύλλου).
  */
 function swimTestPages_(src, slides) {
   if (typeof SwimV2.swimTestDocument !== 'function') throw new Error(swimT_('το SwimReportV2 του Apps Script δεν έχει την τεχνική ανάλυση κολύμβησης (θέλει την 2.40.0)'));
   var race = src.race, zones = race.dakZones || null;
+  var pool = Number(race.pool) === 50 && race.poolUnit !== 'yd' ? 50 : 25;
   if (!zones && SWIM_DAK_ZONES) {
-    try { zones = swimDakZonesFor_({ kind: 'race', style: race.style, distance: 50, pool: 25, poolUnit: 'm', gender: race.gender }); } catch (e) { zones = null; }
+    try { zones = swimDakZonesFor_({ kind: 'race', style: race.style, distance: 50, pool: pool, poolUnit: 'm', gender: race.gender }); } catch (e) { zones = null; }
   }
   if (zones && zones.elite === undefined) zones = null;
   var doc = SwimV2.swimTestDocument(race, zones);

@@ -680,8 +680,9 @@ namespace Kinovea.ScreenManager
 
             modeSwitch.SetSelected(technical ? 1 : 0);
             SwimPage selected = tabs.SelectedTab;
-            // (2.54.0) A video of swims of 25 m: their page in place of the starts, the turns and their evaluation.
-            bool swims = race != null && race.IsTraining && !string.IsNullOrEmpty(race.SwimTest);
+            // (2.54.0) A video of swims of 25 m: their page in place of the starts, the turns and their evaluation (in metres: in a pool of
+            // yards the starts and the turns, as the measurements).
+            bool swims = race != null && race.IsSwimTest;
             List<SwimPage> pages = technical
                 ? (swims ? new List<SwimPage> { tabRace, tabTechSwim, tabTechMedia, tabConnection } : new List<SwimPage> { tabRace, tabTechStart, tabTechTurns, tabTechMedia, tabTechEval, tabConnection })
                 : new List<SwimPage> { tabRace, tabStart, tabSwim, tabTurns, tabFinish, tabFinals, tabConnection };
@@ -2985,6 +2986,7 @@ namespace Kinovea.ScreenManager
             SwimRace r = manager.Race;
             int oldPool = r.Pool;
             string oldUnit = r.PoolUnit;
+            bool swimsBefore = r.IsSwimTest;
             SwimPresets.ApplyPool(r, cmbPool.SelectedIndex);
             bool poolChanged = r.Pool != oldPool || r.PoolUnit != oldUnit;
             if (r.PoolUnit != oldUnit)
@@ -3006,6 +3008,10 @@ namespace Kinovea.ScreenManager
             updating = false;
             CommitRaceInfo(true);
             RefreshCalibration();
+
+            // (2.54.0) A video of swims of 25 m whose pool goes to yards or back: its pages follow (the swims are measured in metres).
+            if (r.IsSwimTest != swimsBefore)
+                SetTechnicalView(true, false);
         }
 
         private void CommitKind()
@@ -3019,6 +3025,16 @@ namespace Kinovea.ScreenManager
             string swimTest = cmbKind.SelectedIndex == 2 ? SwimRace.SwimTestDive : cmbKind.SelectedIndex == 3 ? SwimRace.SwimTestPush : null;
             if (r.IsTraining == training && (r.SwimTest ?? "") == (swimTest ?? ""))
                 return;
+
+            // (2.54.0) The swims of 25 m are measured in metres: not in a pool of yards (the kind stays as it was).
+            if (swimTest != null && r.IsYards)
+            {
+                updating = true;
+                cmbKind.SelectedIndex = !r.IsTraining ? 0 : r.SwimTest == SwimRace.SwimTestDive ? 2 : r.SwimTest == SwimRace.SwimTestPush ? 3 : 1;
+                updating = false;
+                ShowStatus(SwimLang.T("Η κολύμβηση 25 μ. μετριέται σε πισίνα μέτρων: άλλαξε πρώτα την πισίνα σε 25 ή 50 μ. (στα Στοιχεία)."), true);
+                return;
+            }
 
             if (training && r.Marks.Any(m => m.Type == SwimMarkType.Split))
             {
@@ -3042,10 +3058,16 @@ namespace Kinovea.ScreenManager
             RefreshPb();
             // (2.22.0) A technique analysis gets the lists of its comparisons (previous technique analyses and elite).
             manager.RefreshPbCandidates();
+            // (2.54.0) In a pool of 50 m the 25 m of a swim is the head there (T after the 20, or W).
+            bool head = swimTest != null && SwimTest25.PoolOf(r) == 50;
             ShowStatus(swimTest != null
                 ? (swimTest == SwimRace.SwimTestPush
-                    ? SwimLang.T("Κολύμβηση 25 μ. από μέσα: F η αποκόλληση από τον τοίχο (t = 0, νέα κολύμβηση), G το σήμα αν δόθηκε, K δελφινισμοί, B έξοδος, T τα 5/10/15/20, C χεριές, W το άγγιγμα στα 25 μ.")
-                    : SwimLang.T("Κολύμβηση 25 μ. με εκκίνηση: G σήμα (t = 0, νέα κολύμβηση), R αντίδραση, F αποδέσμευση, E είσοδος, K δελφινισμοί, B έξοδος, T τα 5/10/15/20, C χεριές, W το άγγιγμα στα 25 μ."))
+                    ? (head
+                        ? SwimLang.T("Κολύμβηση 25 μ. από μέσα (πισίνα 50 μ.): F η αποκόλληση από τον τοίχο (t = 0, νέα κολύμβηση), G το σήμα αν δόθηκε, K δελφινισμοί, B έξοδος, T τα 5/10/15/20/25, C χεριές (τα 25 μ. και με το W).")
+                        : SwimLang.T("Κολύμβηση 25 μ. από μέσα: F η αποκόλληση από τον τοίχο (t = 0, νέα κολύμβηση), G το σήμα αν δόθηκε, K δελφινισμοί, B έξοδος, T τα 5/10/15/20, C χεριές, W το άγγιγμα στα 25 μ."))
+                    : (head
+                        ? SwimLang.T("Κολύμβηση 25 μ. με εκκίνηση (πισίνα 50 μ.): G σήμα (t = 0, νέα κολύμβηση), R αντίδραση, F αποδέσμευση, E είσοδος, K δελφινισμοί, B έξοδος, T τα 5/10/15/20/25, C χεριές (τα 25 μ. και με το W).")
+                        : SwimLang.T("Κολύμβηση 25 μ. με εκκίνηση: G σήμα (t = 0, νέα κολύμβηση), R αντίδραση, F αποδέσμευση, E είσοδος, K δελφινισμοί, B έξοδος, T τα 5/10/15/20, C χεριές, W το άγγιγμα στα 25 μ.")))
                 : training
                 ? SwimLang.T("Βίντεο προπόνησης: G σήμα (νέα εκκίνηση), W επαφή στον τοίχο (νέα στροφή), T για 5/10/15, H/J χέρια/πίσω πόδι, O αρχή περιστροφής, P στιγμιότυπο, A γωνία.")
                 : SwimLang.T("Βίντεο αγώνα: race analysis και τεχνική ανάλυση της εκκίνησης και των στροφών."), false);

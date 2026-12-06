@@ -551,7 +551,9 @@ namespace Kinovea.ScreenManager
             // Four groups of at most four values (the panel draws four a group): the start (with a dive), under the water, the distances,
             // the 25 m (time, ΔΑΚ, rate and length of the clean swimming).
             SwimBlock b = swim.Block;
-            SwimRow clean = swim.Clean;
+            // The rate and the length of the clean swimming as the report has them (weighted by the time of its segments: in a pool of 25 m
+            // the ones of the 15–20), shown at its end.
+            double? cleanEnd = swim.CleanEnd;
             List<PanelGroup> groups = new List<PanelGroup>();
             if (!push)
             {
@@ -572,14 +574,14 @@ namespace Kinovea.ScreenManager
             PanelGroup g = new PanelGroup { Title = SwimLang.T("25 Μ.") };
             AddValue(g, SwimLang.T("ΧΡΟΝΟΣ"), t25, "0.00", "s", t25, 0);
             AddValue(g, "ΔΑΚ", b != null ? b.Dak : null, "0.00", "", t25, 0);
-            AddValue(g, SwimLang.T("ΣΥΧΝΟΤΗΤΑ"), clean != null ? clean.Sr : null, "0.0", "", clean != null ? clean.T : null, 0);
-            AddValue(g, SwimLang.T("ΜΗΚΟΣ ΚΥΚΛΟΥ"), clean != null ? clean.Sl : null, "0.00", u, clean != null ? clean.T : null, 0);
+            AddValue(g, SwimLang.T("ΣΥΧΝΟΤΗΤΑ"), b != null && cleanEnd.HasValue ? b.Sr : null, "0.0", "", cleanEnd, 0);
+            AddValue(g, SwimLang.T("ΜΗΚΟΣ ΚΥΚΛΟΥ"), b != null && cleanEnd.HasValue ? b.Sl : null, "0.00", u, cleanEnd, 0);
             groups.Add(g);
             d.Groups.Clear();
             d.Groups.AddRange(groups.Where(x => x.Values.Count > 0));
 
             AddMark(d.Events, t20, "20 " + u);
-            AddMark(d.Events, t25, SwimLang.T("άγγιγμα"));
+            AddMark(d.Events, t25, swim.HeadAt25 ? "25 " + u : SwimLang.T("άγγιγμα"));
             AddMark(d.Lines, t25, SwimLang.T("25 Μ."));
             AddMark(d.Measured, t20, "20 " + u);
             AddMark(d.Measured, t25, "25 " + u);

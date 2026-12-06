@@ -125,6 +125,38 @@ assert.ok(q.indexOf('Αποδέσμευση') < 0 && q.indexOf('Πτήση') < 0
 assert.ok(q.indexOf('Αθλήτρια Δείγμα Β · Κολ. 3') > 0 && q.indexOf('Άλλος αθλητής ή αθλήτρια') > 0, 'another swimmer as the comparison');
 assert.ok(!BAD.test(q), 'nothing missing written');
 
+// ---- 2b) A swim in a pool of 50 m: its 25 m is the head there (no touch, no finish), its clean swimming 15–25 as a race in a pool of 50 m
+// has it (the rate and the length weighted by the time of the two segments, the speed its 10 m over their seconds), as Kinovea sends them.
+function swim25p50(times, strokes) {
+  const s = swim25(times, strokes);
+  s.pool = 50;
+  let rate = 0, time = 0;
+  s.rows.forEach(x => {
+    x.clean = x.d === 20 || x.d === 25;
+    if (x.clean) { x.sr = (x.n / 2) * 60 / x.seg; x.sl = x.v * 60 / x.sr; x.dps = x.sl / 2; rate += x.sr * x.seg / 60; time += x.seg; }
+    else { delete x.sr; delete x.sl; delete x.dps; }
+  });
+  s.sr = rate * 60 / time; s.sl = 10 / rate; s.vClean = 10 / time;
+  return s;
+}
+const p50Race = race('swt5', 'dive', [{ id: 'sw50', kind: 'start', wall: 0, attempt: 1, label: 'Κολύμβηση 1', entryHead: true, values: startA, swimTest: true,
+  swim: swim25p50([1.62, 4.05, 6.95, 9.75, 12.50], [0, 2, 5, 5, 5]) }]);
+p50Race.pool = 50;
+p50Race.tech.snapshots = [];
+r = call({ action: 'pdf', v2: true, slides: true, race: p50Race });
+assert.ok(r.ok && r.v2, JSON.stringify(r).slice(0, 300));
+const w = strip(r.v2.html), w1 = strip(r.v2.html.split('<div class="page')[1]);
+assert.ok(w1.indexOf('Πισίνα 50μ.') > 0, 'the pool of the swim');
+assert.ok(w1.indexOf('Καθαρή κολύμβηση · 15–25 μ.') > 0 && w.indexOf('(15–20') < 0 && w.indexOf('· 15–20') < 0 && w.indexOf('Ταχύτητα 15–20') < 0, 'the clean swimming of a pool of 50 m');
+assert.ok(w1.indexOf('>' + F(10 / (2.80 + 2.75)) + '<') > 0, 'its speed: its 10 m over its seconds (' + F(10 / 5.55) + ')');
+const sw50 = p50Race.tech.phases[0].swim;
+assert.ok(w1.indexOf(F(sw50.sr, 1)) > 0 && w1.indexOf(F(sw50.sl)) > 0, 'its rate and its length as they came');
+assert.ok(w1.indexOf('τερματισμός') < 0, 'no finish at 25 m in a pool of 50 m');
+assert.ok(w.indexOf('με τον τύπο της ανάλυσης αγώνα (ανά 10 μ.)') > 0 && w.indexOf('σε πισίνα 25μ.') < 0, 'the ΔΑΚ with the formula of the race');
+assert.ok(w.indexOf('Όπως στην ανάλυση αγώνα σε πισίνα 50μ.') > 0, 'the table every 5 m as in a pool of 50 m');
+assert.ok(!BAD.test(w) && r.v2.slides && !BAD.test(strip(r.v2.slides.html)), 'nothing missing written, its slides');
+assert.ok(r.v2.slides.html.indexOf('(15–25 μ.)') > 0, 'the slides of a pool of 50 m');
+
 // ---- 3) Without the file of the 2nd version that knows the swims: the PDF of the sheet, as before (and why).
 // ---- 4) The English: every text of the pages and the slides translated, no NaN.
 G.SWIM_LANG_ = 'en';
@@ -133,9 +165,12 @@ const before = new Set(V2.missing());
 const en = V2.swimTestDocument(nr, G.swimDakZonesNorm_(zones));
 const enSlides = V2.swimTestSlides(nr, G.swimDakZonesNorm_(zones));
 const enPush = V2.swimTestDocument(G.swimNormalizeRace_(JSON.parse(JSON.stringify(pushRace))), null);
+const enP50 = V2.swimTestDocument(G.swimNormalizeRace_(JSON.parse(JSON.stringify(p50Race))), G.swimDakZonesNorm_(zones));
+const enP50Slides = V2.swimTestSlides(G.swimNormalizeRace_(JSON.parse(JSON.stringify(p50Race))), null);
 const missing = V2.missing().filter(k => !before.has(k) && /[Ͱ-Ͽ]/.test(k));
 if (process.env.LIST_MISSING) { console.log(JSON.stringify(missing, null, 1)); process.exit(0); }
 assert.deepStrictEqual(missing, [], "texts without English");
 assert.ok(!BAD.test(strip(en.html)) && !BAD.test(strip(enSlides.html)) && !BAD.test(strip(enPush.html)), 'English: nothing missing written');
+assert.ok(!BAD.test(strip(enP50.html)) && !BAD.test(strip(enP50Slides.html)) && strip(enP50.html).indexOf('50m pool') > 0, 'English: a pool of 50 m');
 G.SWIM_LANG_ = 'el';
 console.log('swim test: pages, comparison, from the water, slides, English: all passed');

@@ -235,9 +235,9 @@ namespace Kinovea.ScreenManager
                     AddMark(SwimMarkType.RotationStart, timestamp, SwimLang.T("Αρχή περιστροφής"));
                     return true;
                 case PlayerScreenCommands.SwimWallContact:
-                    // (2.54.0) A video of swims of 25 m: the touch at 25 m of the swim (not a new turn).
+                    // (2.54.0) A video of swims of 25 m: the end of the swim at 25 m, its touch (not a new turn).
                     if (Race.IsSwimTest)
-                        AddMark(SwimMarkType.WallContact, timestamp, SwimLang.T("Άγγιγμα στα 25 μ."));
+                        AddSwimEnd(timestamp, null);
                     else if (Race.IsTraining)
                         AddMark(SwimMarkType.WallContact, timestamp, SwimLang.T("Επαφή στον τοίχο (νέα στροφή)"));
                     else
@@ -283,6 +283,46 @@ namespace Kinovea.ScreenManager
                 Status(string.Format(CultureInfo.InvariantCulture, SwimLang.T("Κολύμβηση {0}: σήμα (t = 0 της προσπάθειας)."), n), false);
             else
                 Status(string.Format(CultureInfo.InvariantCulture, SwimLang.T("Εκκίνηση {0}: σήμα (t = 0 της προσπάθειας)."), n), false);
+        }
+
+        /// <summary>
+        /// (2.54.0) The end of a swim of 25 m at this frame: its touch (W) or, in a pool of 50 m, the head at 25 m (W, T after the 20 or its
+        /// button), a contact mark either way (SwimTest25.Measure). One a swim: a new press in the same swim replaces the one before (Undo
+        /// puts it back). False (with a beep and why) when the frame is not after the origin of a swim.
+        /// </summary>
+        private bool AddSwimEnd(long timestamp, List<SwimTechPhase> phases)
+        {
+            bool head = SwimTest25.PoolOf(Race) == 50;
+            string what = head ? SwimLang.T("Τα 25 μ.") : SwimLang.T("Άγγιγμα στα 25 μ.");
+            if (Race.Marks.Any(m => m.Type == SwimMarkType.WallContact && SameFrame(m.Timestamp, timestamp)))
+            {
+                bool snapshot = Settings.AutoTechSnapshots;
+                if (!snapshot)
+                    SystemSounds.Beep.Play();
+                Status(what + SwimLang.T(": υπάρχει ήδη σε αυτό το καρέ (δεν καταχωρήθηκε δεύτερη φορά)."), !snapshot);
+                return true;
+            }
+
+            if (phases == null)
+                phases = SwimTechCalculator.Compute(Race, Computed, Timing);
+            SwimTechPhase owner = SwimTechCalculator.OwnerOf(phases, timestamp);
+            if (owner == null || !owner.SwimTest || Timing.Seconds(timestamp, owner.Origin) <= 0)
+            {
+                SystemSounds.Beep.Play();
+                Status(what + (Race.SwimTestFromWater
+                    ? SwimLang.T(": μαρκάρεται μετά την αποκόλληση (F) μιας κολύμβησης.")
+                    : SwimLang.T(": μαρκάρεται μετά το σήμα (G) μιας κολύμβησης.")), true);
+                return false;
+            }
+
+            long low = owner.Origin, high = owner.EventEnd;
+            SwimMark mark = new SwimMark { Type = SwimMarkType.WallContact, Timestamp = timestamp };
+            bool again = Race.Marks.Any(m => m.Type == SwimMarkType.WallContact && m.Timestamp > low && m.Timestamp < high);
+            AddReplacing(mark, m => m.Type == SwimMarkType.WallContact && m.Timestamp > low && m.Timestamp < high);
+            ResolveProposalsByMark(SwimMarkType.WallContact, timestamp);
+            Status(string.Format(CultureInfo.InvariantCulture, "{0}: {1:0.00} s ({2}){3}", what, Timing.Seconds(timestamp, owner.Origin), owner.Title,
+                again ? SwimLang.T(" · στη θέση του προηγούμενου") : ""), false);
+            return true;
         }
 
         /// <summary>
@@ -384,11 +424,13 @@ namespace Kinovea.ScreenManager
                 if (!next.HasValue)
                 {
                     SystemSounds.Beep.Play();
-                    // (2.54.0) A swim of 25 m: T for 5/10/15/20 after its origin, W for the touch at 25.
+                    // (2.54.0) A swim of 25 m: T for 5/10/15/20 after its origin (in a pool of 50 m the 25 too), W for its end at 25.
                     if (Race.IsSwimTest)
                     {
-                        Status(SwimLang.T("Δεν μένει απόσταση για το T εδώ: σε μια κολύμβηση 25 μ. το T μαρκάρει τα 5/10/15/20 μετά την ") +
-                            (Race.SwimTestFromWater ? SwimLang.T("αποκόλληση (F)") : SwimLang.T("εκκίνηση (G)")) + SwimLang.T(" και το άγγιγμα στα 25 μ. είναι το W."), true);
+                        bool head = SwimTest25.PoolOf(Race) == 50;
+                        Status(SwimLang.T("Δεν μένει απόσταση για το T εδώ: σε μια κολύμβηση 25 μ. το T μαρκάρει τα ") + (head ? "5/10/15/20/25" : "5/10/15/20") + SwimLang.T(" μετά την ") +
+                            (Race.SwimTestFromWater ? SwimLang.T("αποκόλληση (F)") : SwimLang.T("εκκίνηση (G)")) +
+                            (head ? SwimLang.T(" (τα 25 μ. είναι το τέλος της, όπως το W).") : SwimLang.T(" και το άγγιγμα στα 25 μ. είναι το W.")), true);
                         return;
                     }
 
@@ -398,6 +440,13 @@ namespace Kinovea.ScreenManager
                 }
 
                 offset = next.Value;
+            }
+
+            // (2.54.0) The 25 of a swim (T after the 20 in a pool of 50 m, or its button): its end, the same mark as W.
+            if (Race.IsSwimTest && offset == SwimTest25.Length)
+            {
+                AddSwimEnd(timestamp, phases);
+                return;
             }
 
             int wall = -1;

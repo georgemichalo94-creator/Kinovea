@@ -24,8 +24,9 @@ namespace Kinovea.ScreenManager
         private SwimPage tabTechSwim;
         private ComboBox cmbSwimPhase;
         private Label lblSwimPhaseInfo;
-        private Label lblSwSignalTitle, lblSwFeetTitle, lblSwEntryTitle;
+        private Label lblSwSignalTitle, lblSwFeetTitle, lblSwEntryTitle, lblSwSplitsTitle, lblSwTouchTitle, lblSwimHint;
         private Label lblSwSignal, lblSwReaction, lblSwFeet, lblSwEntry, lblSwKicks, lblSwBreakout, lblSwSplits, lblSwStrokes, lblSwTouch;
+        private Button btnSwim25;
         private ComboBox cmbSwimCompare;
         private Label lblSwimCompare;
         private DataGridView gridSwim25;
@@ -89,15 +90,18 @@ namespace Kinovea.ScreenManager
                 TechPickButton(SwimLang.T("📍 Απόσταση"), SwimLang.T("Κλικ στο κεφάλι εκεί που βγαίνει από το νερό: απόσταση εξόδου."), () => SelectedPhase(cmbSwimPhase), false,
                     SwimPickTarget.StartBreakout, SwimPickTarget.PhaseBreakout));
             lblSwSplits = ValueLabel();
-            AddEventRow(t, SwimLang.T("Κεφάλι στα 5 / 10 / 15 / 20"), PlayerScreenCommands.SwimTechSplit, "5 / 10 / 15 / 20",
-                SwimLang.T("Το κεφάλι περνά τα 5, 10, 15 και 20 μ. (με τη σειρά, ή με τα κουμπιά για συγκεκριμένη απόσταση)."), lblSwSplits,
-                SwimOffsetButton("5", 5), SwimOffsetButton("10", 10), SwimOffsetButton("15", 15), SwimOffsetButton("20", 20));
+            // In a pool of 50 m the 25 m is the head there too (T after the 20, or its button): the end of the swim, as W.
+            btnSwim25 = SwimOffsetButton("25", SwimTest25.Length);
+            toolTip.SetToolTip(btnSwim25, SwimLang.T("Πισίνα 50 μ.: το κεφάλι στα 25 μ. σε αυτό το καρέ, το τέλος της κολύμβησης (όπως το W)."));
+            lblSwSplitsTitle = AddEventRow(t, SwimLang.T("Κεφάλι στα 5 / 10 / 15 / 20"), PlayerScreenCommands.SwimTechSplit, "5 / 10 / 15 / 20",
+                SwimLang.T("Το κεφάλι περνά τα 5, 10, 15 και 20 μ. (με τη σειρά, ή με τα κουμπιά για συγκεκριμένη απόσταση). Σε πισίνα 50 μ. και τα 25 μ."), lblSwSplits,
+                SwimOffsetButton("5", 5), SwimOffsetButton("10", 10), SwimOffsetButton("15", 15), SwimOffsetButton("20", 20), btnSwim25);
             lblSwStrokes = ValueLabel();
             AddEventRow(t, SwimLang.T("Χεριές"), PlayerScreenCommands.SwimStroke, SwimLang.T("Χεριά"),
                 SwimLang.T("Ελεύθερο/ύπτιο: κάθε είσοδος χεριού. Πεταλούδα/πρόσθιο: κάθε κύκλος. Όπως στην ανάλυση αγώνα."), lblSwStrokes);
             lblSwTouch = ValueLabel();
-            AddEventRow(t, SwimLang.T("Άγγιγμα στα 25 μ."), PlayerScreenCommands.SwimWallContact, SwimLang.T("Άγγιγμα"),
-                SwimLang.T("Το χέρι αγγίζει τον τοίχο στα 25 μ.: ο χρόνος της κολύμβησης."), lblSwTouch);
+            lblSwTouchTitle = AddEventRow(t, SwimLang.T("Άγγιγμα στα 25 μ."), PlayerScreenCommands.SwimWallContact, SwimLang.T("Άγγιγμα"),
+                SwimLang.T("Το χέρι αγγίζει τον τοίχο στα 25 μ.: ο χρόνος της κολύμβησης. Σε πισίνα 50 μ.: το κεφάλι στα 25 μ. (W ή T). Ένα σε κάθε κολύμβηση: ξανά το W το μετακινεί."), lblSwTouch);
 
             // The comparison of the swim: another swim of this video or one kept on this computer (the same swimmer or another).
             TableLayoutPanel cmp = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 3, Margin = new Padding(0), Padding = new Padding(0, 4, 0, 4) };
@@ -126,13 +130,11 @@ namespace Kinovea.ScreenManager
             gridSwim25.Dock = DockStyle.Top;
             gridSwim25.Height = 168;
             gridSwim25.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            Label hint = new Label { Dock = DockStyle.Top, Height = 34, ForeColor = SwimTheme.Dim,
-                Text = SwimLang.T("Όπως στην ανάλυση αγώνα: χεριές στα σημάδια, συχνότητα και μήκος κύκλου στην καθαρή κολύμβηση (15–20 μ.), ΔΑΚ = (χεριές + χρόνος 15→25) ÷ 1.0. ") +
-                    SwimLang.T("Χρόνοι από το σήμα (από μέσα: από την αποκόλληση). Κάτω: οι τιμές της εκκίνησης ή της αποκόλλησης κάθε κολύμβησης.") };
+            lblSwimHint = new Label { Dock = DockStyle.Top, Height = 34, ForeColor = SwimTheme.Dim };
             gridSwimStart = CreateTechGrid();
 
             page.Controls.Add(gridSwimStart);
-            page.Controls.Add(hint);
+            page.Controls.Add(lblSwimHint);
             page.Controls.Add(gridSwim25);
             page.Controls.Add(cmp);
             page.Controls.Add(t);
@@ -196,6 +198,16 @@ namespace Kinovea.ScreenManager
             lblSwFeetTitle.Text = push ? SwimLang.T("Αποκόλληση από τον τοίχο (t = 0)") : SwimLang.T("Αποδέσμευση (μπροστινό πόδι)");
             lblSwEntryTitle.Text = push ? SwimLang.T("Είσοδος (μόνο με εκκίνηση)") : SwimLang.T("Είσοδος κεφαλιού στο νερό");
 
+            // (2.54.0) A pool of 50 m: the 25 m is the head there (W or T), the clean swimming 15–25 (as a race in a pool of 50 m).
+            bool head = SwimTest25.PoolOf(race) == 50;
+            lblSwSplitsTitle.Text = head ? SwimLang.T("Κεφάλι στα 5 / 10 / 15 / 20 / 25") : SwimLang.T("Κεφάλι στα 5 / 10 / 15 / 20");
+            lblSwTouchTitle.Text = head ? SwimLang.T("Τα 25 μ. (κεφάλι, W ή T)") : SwimLang.T("Άγγιγμα στα 25 μ.");
+            btnSwim25.Visible = head;
+            lblSwimHint.Text = (head
+                    ? SwimLang.T("Όπως στην ανάλυση αγώνα σε πισίνα 50 μ.: χεριές στα σημάδια, συχνότητα και μήκος κύκλου στην καθαρή κολύμβηση (15–25 μ.), ΔΑΚ = (χεριές + χρόνος 15→25) ÷ 1.0. ")
+                    : SwimLang.T("Όπως στην ανάλυση αγώνα: χεριές στα σημάδια, συχνότητα και μήκος κύκλου στην καθαρή κολύμβηση (15–20 μ.), ΔΑΚ = (χεριές + χρόνος 15→25) ÷ 1.0. ")) +
+                SwimLang.T("Χρόνοι από το σήμα (από μέσα: από την αποκόλληση). Κάτω: οι τιμές της εκκίνησης ή της αποκόλλησης κάθε κολύμβησης.");
+
             if (!race.IsTraining || string.IsNullOrEmpty(race.SwimTest))
                 lblSwimPhaseInfo.Text = SwimLang.T("Το βίντεο δεν είναι κολύμβηση 25 μ.: διάλεξε «Κολύμβηση 25 μ.» στο «Είδος βίντεο» (καρτέλα Αγώνας).");
             else if (race.IsYards)
@@ -205,7 +217,8 @@ namespace Kinovea.ScreenManager
                     : SwimLang.T("Καμία κολύμβηση: πάτησε G στο καρέ του σήματος (t = 0).");
             else if (phase != null)
                 lblSwimPhaseInfo.Text = phase.Title + " · " + (push ? SwimLang.T("από μέσα") : SwimLang.T("με εκκίνηση")) +
-                    (swim != null && swim.Final.HasValue ? " · " + swim.Final.Value.ToString("0.00", CultureInfo.InvariantCulture) + " s" : SwimLang.T(" · χωρίς άγγιγμα (W) ακόμη"));
+                    (swim != null && swim.Final.HasValue ? " · " + swim.Final.Value.ToString("0.00", CultureInfo.InvariantCulture) + " s"
+                        : head ? SwimLang.T(" · χωρίς τα 25 μ. (W ή T) ακόμη") : SwimLang.T(" · χωρίς άγγιγμα (W) ακόμη"));
 
             Func<double?, string> sec = v => v.HasValue ? v.Value.ToString("0.00", CultureInfo.InvariantCulture) + " s" : "–";
             Func<string, string> val = key => { double? v = phase != null ? phase.Value(key) : null; return v.HasValue ? v.Value.ToString("0.00", CultureInfo.InvariantCulture) : null; };
@@ -245,10 +258,11 @@ namespace Kinovea.ScreenManager
             }
 
             lblSwSplits.Text = parts.Count > 0 ? string.Join(" · ", parts.ToArray()) + " s" : "–";
-            SwimRow clean = swim != null ? swim.Clean : null;
+            // The rate and the length of the clean swimming as the panel and the report have them (weighted by the time of its segments).
+            SwimBlock block = swim != null ? swim.Block : null;
             lblSwStrokes.Text = swim == null || swim.StrokeMarks == 0 ? "–" : swim.StrokeMarks.ToString(CultureInfo.InvariantCulture) +
-                (clean != null && clean.Sr.HasValue ? SwimLang.T(" · συχνότητα ") + clean.Sr.Value.ToString("0.0", CultureInfo.InvariantCulture) : "") +
-                (clean != null && clean.Sl.HasValue ? SwimLang.T(" · μήκος κύκλου ") + clean.Sl.Value.ToString("0.00", CultureInfo.InvariantCulture) + SwimLang.T(" μ.") : "");
+                (block != null && block.Sr.HasValue ? SwimLang.T(" · συχνότητα ") + block.Sr.Value.ToString("0.0", CultureInfo.InvariantCulture) : "") +
+                (block != null && block.Sl.HasValue ? SwimLang.T(" · μήκος κύκλου ") + block.Sl.Value.ToString("0.00", CultureInfo.InvariantCulture) + SwimLang.T(" μ.") : "");
             lblSwTouch.Text = swim != null && swim.Final.HasValue
                 ? sec(swim.Final) + (swim.Block != null && swim.Block.Dak.HasValue ? " · ΔΑΚ " + swim.Block.Dak.Value.ToString("0.00", CultureInfo.InvariantCulture) : "")
                 : "–";
