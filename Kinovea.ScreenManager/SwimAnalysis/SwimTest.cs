@@ -289,6 +289,9 @@ namespace Kinovea.ScreenManager
         /// <summary>The strokes of each segment (key: the mark at its end).</summary>
         public Dictionary<int, double> Strokes = new Dictionary<int, double>();
 
+        /// <summary>The speed of each segment (m/s, key: the mark at its end), as its race computed it.</summary>
+        public Dictionary<int, double> Speeds = new Dictionary<int, double>();
+
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public double? Dak;
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public double? DakStrokes;
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public double? DakTime;
@@ -327,6 +330,8 @@ namespace Kinovea.ScreenManager
                     s.Times[row.D] = Math.Round(row.T.Value, 3);
                 if (row.Strokes.HasValue)
                     s.Strokes[row.D] = row.Strokes.Value;
+                if (row.Vel.HasValue)
+                    s.Speeds[row.D] = Math.Round(row.Vel.Value, 4);
             }
 
             SwimBlock b = p.Swim.Block;

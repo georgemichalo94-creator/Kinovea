@@ -71,13 +71,14 @@ namespace Kinovea.ScreenManager
         {
             // (2.48.0) In English too (the Apps Script 2.34.0 writes the pages, the slides and the posts in English; an older one answers
             // with the PDF of the sheet, as before).
-            return race != null && !race.IsTraining && Settings != null && Settings.PdfV2 && !v2Off && SwimPdfPrinter.BrowserPath != null;
+            // (2.54.0) And the technique analysis of swimming (a training video of swims of 25 m): its pages (Apps Script 2.40.0).
+            return race != null && (!race.IsTraining || race.IsSwimTest) && Settings != null && Settings.PdfV2 && !v2Off && SwimPdfPrinter.BrowserPath != null;
         }
 
         /// <summary>The PDF button: without a browser to print the pages, the PDF of the sheet as before (said once).</summary>
         private void V2BrowserNote()
         {
-            if (v2BrowserWarned || Settings == null || !Settings.PdfV2 || Race == null || Race.IsTraining || SwimPdfPrinter.BrowserPath != null)
+            if (v2BrowserWarned || Settings == null || !Settings.PdfV2 || Race == null || (Race.IsTraining && !Race.IsSwimTest) || SwimPdfPrinter.BrowserPath != null)
                 return;
 
             v2BrowserWarned = true;

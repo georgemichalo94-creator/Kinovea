@@ -483,6 +483,11 @@ namespace Kinovea.ScreenManager
                 }
             }
 
+            // (2.54.0) A swim of 25 m: its 25 m as the report has them (the segments of 5 m of its race, the 20, the touch, the rate, the length,
+            // the ΔΑΚ) and the line of the speed on to the touch.
+            if (p.SwimTest && p.Swim != null && p.Swim.Computed != null)
+                SwimPanel(d, p, k, u, marks);
+
             // The part drawn: from a little before the first event to a little after the last one, inside the window of the phase (the
             // window of a training attempt lasts 25 s after its origin: its events would be squeezed into a corner).
             double firstEvent = 0, lastEvent = 0;
@@ -521,6 +526,85 @@ namespace Kinovea.ScreenManager
             double chartEnd = d.Speed != null ? d.SpeedTo : d.Segments.Count > 0 ? d.Segments.Max(s => s.To) : d.T1;
             d.ChartTo = chartEnd > d.T0 + 0.5 ? Math.Min(d.T1, chartEnd) : d.T1;
             return d;
+        }
+
+        /// <summary>
+        /// (2.54.0) The panel of a swim of 25 m: the segments of 5 m are the ones of its race (SwimTest25: the same numbers as the report, in
+        /// place of the ones of its start), the group of its 25 m (the 20, the touch, the strokes, the rate and the length of the clean
+        /// swimming, the ΔΑΚ), the 20 and the touch on the line of time, and the line of the speed on through the means of the segments to the
+        /// touch (from the first distance, as the start and the turn have it to their 15). The clock at the end: from the origin to the touch.
+        /// </summary>
+        private static void SwimPanel(PanelData d, SwimTechPhase p, double k, string u, List<KeyValuePair<double, double>> marks)
+        {
+            SwimTest25 swim = p.Swim;
+            bool push = swim.Push;
+            Func<int, double?> at = x => swim.TimeAt(x);
+            double? t15 = at(15), t20 = at(20), t25 = at(SwimTest25.Length);
+
+            d.Segments.Clear();
+            foreach (SwimRow row in swim.Computed.Rows)
+            {
+                double? from = row.PrevD == 0 ? 0 : at(row.PrevD);
+                AddSegment(d, from, row.T, row.Vel);
+            }
+
+            // Four groups of at most four values (the panel draws four a group): the start (with a dive), under the water, the distances,
+            // the 25 m (time, ΔΑΚ, rate and length of the clean swimming).
+            SwimBlock b = swim.Block;
+            SwimRow clean = swim.Clean;
+            List<PanelGroup> groups = new List<PanelGroup>();
+            if (!push)
+            {
+                double? release = p.Block ?? p.OfficialRelease;
+                PanelGroup start = new PanelGroup { Title = SwimLang.T("ΕΚΚΙΝΗΣΗ") };
+                AddValue(start, SwimLang.T("ΑΝΤΙΔΡΑΣΗ"), p.Reaction, "0.00", "s", p.Reaction, 0);
+                AddValue(start, SwimLang.T("ΑΠΟΔΕΣΜΕΥΣΗ"), release, "0.00", "s", release, 0);
+                AddValue(start, SwimLang.T("ΠΤΗΣΗ"), p.Value("flight"), "0.00", "s", p.Entry, 0);
+                AddValue(start, SwimLang.T("ΕΙΣΟΔΟΣ"), p.EntryDist, "0.0", u, p.Entry, 0);
+                groups.Add(start);
+            }
+
+            groups.Add(UnderwaterGroup(p, u));
+            PanelGroup dist = new PanelGroup { Title = SwimLang.T("ΑΠΟΣΤΑΣΕΙΣ") };
+            foreach (int x in new[] { 5, 10, 15, 20 })
+                AddValue(dist, x + " " + u, at(x), "0.00", "s", at(x), 0);
+            groups.Add(dist);
+            PanelGroup g = new PanelGroup { Title = SwimLang.T("25 Μ.") };
+            AddValue(g, SwimLang.T("ΧΡΟΝΟΣ"), t25, "0.00", "s", t25, 0);
+            AddValue(g, "ΔΑΚ", b != null ? b.Dak : null, "0.00", "", t25, 0);
+            AddValue(g, SwimLang.T("ΣΥΧΝΟΤΗΤΑ"), clean != null ? clean.Sr : null, "0.0", "", clean != null ? clean.T : null, 0);
+            AddValue(g, SwimLang.T("ΜΗΚΟΣ ΚΥΚΛΟΥ"), clean != null ? clean.Sl : null, "0.00", u, clean != null ? clean.T : null, 0);
+            groups.Add(g);
+            d.Groups.Clear();
+            d.Groups.AddRange(groups.Where(x => x.Values.Count > 0));
+
+            AddMark(d.Events, t20, "20 " + u);
+            AddMark(d.Events, t25, SwimLang.T("άγγιγμα"));
+            AddMark(d.Lines, t25, SwimLang.T("25 Μ."));
+            AddMark(d.Measured, t20, "20 " + u);
+            AddMark(d.Measured, t25, "25 " + u);
+            if (t25.HasValue)
+            {
+                d.MainTime = t25;
+                d.MainLabel = push ? string.Format(SwimLang.T("ΑΠΟΚΟΛΛΗΣΗ → 25 {0}"), u) : string.Format(SwimLang.T("ΣΗΜΑ → 25 {0}"), u);
+            }
+
+            // The line of the speed after the first distance: through the means of all the segments to the touch.
+            List<KeyValuePair<double, double>> all = new List<KeyValuePair<double, double>>(marks);
+            if (t20.HasValue)
+                all.Add(new KeyValuePair<double, double>(t20.Value, 20 * k));
+            if (t25.HasValue)
+                all.Add(new KeyValuePair<double, double>(t25.Value, SwimTest25.Length * k));
+            List<double> mx, my;
+            MonotonePoints(all, out mx, out my);
+            Func<double, double> before = d.Speed;
+            if (before == null || mx.Count < 2 || (t15.HasValue && mx[mx.Count - 1] <= t15.Value + 1e-6 && !t20.HasValue))
+                return;
+
+            double first = mx[0];
+            Monotone tail = SegmentLine(mx, my, first, Math.Max(0, before(first)));
+            d.Speed = t => t <= first ? before(t) : tail.At(t);
+            d.SpeedTo = Math.Max(d.SpeedTo, tail.Last);
         }
 
         /// <summary>The underwater values of a start or a turn: the kicks as they pass, their rate, the breakout and its distance.</summary>

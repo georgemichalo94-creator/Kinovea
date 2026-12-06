@@ -1082,7 +1082,8 @@ namespace Kinovea.ScreenManager
         /// <summary>(2.53.0) The slides of a technique analysis for its package: a training video, with a browser to make them pictures.</summary>
         private static bool WantsTechSlides(SwimRace race)
         {
-            return race != null && race.IsTraining && SwimPdfPrinter.BrowserPath != null;
+            // (2.54.0) A video of swims of 25 m: its slides come with its pages (WantsV2).
+            return race != null && race.IsTraining && !race.IsSwimTest && SwimPdfPrinter.BrowserPath != null;
         }
 
         /// <summary>

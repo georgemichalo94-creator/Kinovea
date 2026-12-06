@@ -170,7 +170,7 @@
  *      τα καρέ των στιγμιότυπων τα βάζει το Kinovea ({{SNAP:id}}). Το PDF και το φύλλο ίδια.
  */
 
-var SWIM_VERSION = '2.39.0';
+var SWIM_VERSION = '2.40.0';
 var SWIM_APP_ID = 'kinovea-swim';
 var SWIM_INDEX_SHEET = 'Αγώνες';
 var SWIM_SUMMARY_SHEET = 'Αναλύσεις Αγώνων';
@@ -457,8 +457,9 @@ function swimHandleRequest_(req) {
       var chartData = result.charts;
       delete result.charts;
       // Το Kinovea ζήτησε τη 2η έκδοση και το project δεν έχει το αρχείο SwimReportV2: το λέει (το PDF του φύλλου, όπως πριν).
-      if (action === 'pdf' && req.v2 === true && typeof SwimV2 === 'undefined' && (req.race || {}).kind !== 'training') result.v2Missing = true;
-      if (v2 && result.v2src && result.v2src.race.kind !== 'training') {
+      if (action === 'pdf' && req.v2 === true && typeof SwimV2 === 'undefined' && ((req.race || {}).kind !== 'training' || (req.race || {}).swimTest)) result.v2Missing = true;
+      // 2.40.0: και η τεχνική ανάλυση κολύμβησης (Kinovea 2.54.0, ένα βίντεο κολυμβήσεων 25 μ.): οι σελίδες της στη θέση του PDF του φύλλου.
+      if (v2 && result.v2src && (result.v2src.race.kind !== 'training' || result.v2src.race.swimTest)) {
         try {
           result.v2 = swimV2Pages_(result.v2src, swimPdfParts_(req), req.slides === true);
           result.timings = timings({ v2: Date.now() - reported });
@@ -502,7 +503,7 @@ function swimHandleRequest_(req) {
         if (req.pdfData && result.pdfShort && result.pdfShort.blob) result.pdfShort.data = Utilities.base64Encode(result.pdfShort.blob.getBytes());
         // 2.39.0: οι διαφάνειες της τεχνικής ανάλυσης για το πακέτο αποστολής (Kinovea 2.53.0: «slides» στο αίτημα μιας προπόνησης), με
         // τα νούμερα του PDF του φύλλου· ένα σφάλμα τους δεν χαλά το PDF (το Kinovea λέει γιατί δεν ήρθαν).
-        if (req.slides === true && result.v2src && result.v2src.race.kind === 'training') {
+        if (req.slides === true && result.v2src && result.v2src.race.kind === 'training' && !result.v2src.race.swimTest) {
           var techSlides = swimTechSlides_(result.v2src);
           if (techSlides.error) result.techSlidesError = techSlides.error;
           else result.techSlides = techSlides;
@@ -1983,6 +1984,9 @@ function swimNormalizeRace_(raw) {
   // (2.30.0) Οι ζώνες ΔΑΚ με τις οποίες το Kinovea σχεδίασε το στροφόμετρο του βίντεο (null: όπως είναι στο φύλλο «Ζώνες ΔΑΚ»)· μόνο
   // όταν τις στέλνει (ο αγώνας χωρίς αυτές μένει όπως ήταν).
   if (r.dakZones !== undefined) race.dakZones = swimDakZonesNorm_(r.dakZones);
+  // (2.40.0) Ένα βίντεο κολυμβήσεων 25 μ. (Kinovea 2.54.0, η τεχνική ανάλυση κολύμβησης): «dive» (με εκκίνηση) ή «push» (από μέσα)· μόνο
+  // όταν είναι (οι άλλες αναλύσεις μένουν όπως ήταν).
+  if (race.kind === 'training' && (r.swimTest === 'dive' || r.swimTest === 'push')) race.swimTest = r.swimTest;
   // (2.33.0) Και οι ζώνες κάθε σκέλους ενός ομαδικού (Kinovea 2.47.0), με τις οποίες σχεδιάστηκε το στροφόμετρο του σκέλους.
   if (Array.isArray(r.legDakZones) && race.relay) race.legDakZones = [0, 1, 2, 3].map(function (i) { return swimDakZonesNorm_(r.legDakZones[i]); });
 
@@ -2253,6 +2257,13 @@ function swimNormalizeTech_(raw) {
     };
     // 2.27.0: η είσοδος του κεφαλιού (Kinovea 2.41.0)· μόνο όταν είναι (οι αναλύσεις πριν από αυτό μένουν όπως ήταν).
     if (p.entryHead === true) phase.entryHead = true;
+    // 2.40.0: μια κολύμβηση 25 μ. (Kinovea 2.54.0): τα 25 μ. όπως τα μέτρησε το Kinovea (swim: οι ίδιοι αριθμοί με το βίντεο) και η σύγκρισή
+    // της (swimCompare).
+    if (p.swimTest === true) {
+      phase.swimTest = true;
+      if (p.swim && typeof p.swim === 'object') phase.swim = p.swim;
+      if (p.swimCompare && typeof p.swimCompare === 'object') phase.swimCompare = p.swimCompare;
+    }
     tech.phases.push(phase);
   });
   (t.angles || []).forEach(function (a) {
@@ -8746,6 +8757,8 @@ function swimExportPdfs_(ss, made) {
  * διαφάνειες του αγώνα, { html, video, social }, των σελίδων του PDF (μόνο η σύντομη: οι δικές της)· ένα σφάλμα τους δεν χαλά το PDF.
  */
 function swimV2Pages_(src, parts, slides) {
+  // 2.40.0: η τεχνική ανάλυση κολύμβησης (Kinovea 2.54.0): δύο σελίδες για κάθε κολύμβηση, οι διαφάνειές της για το πακέτο.
+  if (src.race.kind === 'training' && src.race.swimTest) return swimTestPages_(src, slides);
   var extras = src.extras || {};
   // (2.28.0) Ομαδικό με τους κολυμβητές του: το ατομικό ρεκόρ του καθενός για τη σελίδα της εκκίνησης στη σκυτάλη.
   if (swimIsRelayOfFour_(src.race) && src.race.relayLegs && src.race.relayLegs.length && !extras.relayPbs) {
@@ -8768,6 +8781,33 @@ function swimV2Pages_(src, parts, slides) {
     } catch (err) {
       out.slidesError = String(err && err.message ? err.message : err);
       try { console.log('swim slides ' + (err && err.stack ? err.stack : out.slidesError)); } catch (e) { /* χωρίς καταγραφή */ }
+    }
+  }
+  return out;
+}
+
+/**
+ * 2.40.0: οι σελίδες της τεχνικής ανάλυσης κολύμβησης (Kinovea 2.54.0, ένα βίντεο κολυμβήσεων 25 μ.: race.swimTest), με τους αριθμούς του
+ * Kinovea όπως ήρθαν (οι ίδιοι με το βίντεο του) και τις ζώνες ΔΑΚ του 50άρι του ίδιου στυλ και φύλου σε πισίνα 25μ. (το πιο κοντινό αγώνισμα).
+ * { html, pages, title, version, slides? }. Σφάλμα όταν καμία κολύμβηση δεν έχει χρόνους (το Kinovea λέει γιατί, το PDF του φύλλου).
+ */
+function swimTestPages_(src, slides) {
+  if (typeof SwimV2.swimTestDocument !== 'function') throw new Error(swimT_('το SwimReportV2 του Apps Script δεν έχει την τεχνική ανάλυση κολύμβησης (θέλει την 2.40.0)'));
+  var race = src.race, zones = race.dakZones || null;
+  if (!zones && SWIM_DAK_ZONES) {
+    try { zones = swimDakZonesFor_({ kind: 'race', style: race.style, distance: 50, pool: 25, poolUnit: 'm', gender: race.gender }); } catch (e) { zones = null; }
+  }
+  if (zones && zones.elite === undefined) zones = null;
+  var doc = SwimV2.swimTestDocument(race, zones);
+  if (!doc) throw new Error(swimT_('καμία κολύμβηση με χρόνους: μάρκαρε τα 5/10/15/20 (T) και το άγγιγμα στα 25 μ. (W)'));
+  var out = { html: doc.html, pages: doc.pages, title: doc.title, version: SWIM_VERSION };
+  if (slides) {
+    try {
+      var sl = SwimV2.swimTestSlides(race, zones);
+      if (sl) out.slides = { html: sl.html, video: sl.video, social: sl.social };
+    } catch (err) {
+      out.slidesError = String(err && err.message ? err.message : err);
+      try { console.log('swim test slides ' + (err && err.stack ? err.stack : out.slidesError)); } catch (e) { /* χωρίς καταγραφή */ }
     }
   }
   return out;
