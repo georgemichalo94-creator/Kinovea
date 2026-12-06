@@ -195,7 +195,12 @@ namespace Kinovea.ScreenManager
             if (athlete.Length == 0)
                 athlete = SwimLang.T("Χωρίς όνομα");
             string name;
-            if (race.IsTraining)
+            if (race.IsSwimTest)
+            {
+                // (2.54.0) The technique analysis of swimming (swims of 25 m).
+                name = athlete + " - " + SwimLang.T("Κολύμβηση 25μ.") + " " + SwimPresets.StyleName(race.Style) + " - " + Clean(race.Date).Replace('/', '.');
+            }
+            else if (race.IsTraining)
             {
                 name = athlete + " - " + SwimLang.T("Τεχνική") + " " + SwimPresets.StyleName(race.Style) + " - " + Clean(race.Date).Replace('/', '.');
             }
@@ -385,6 +390,8 @@ namespace Kinovea.ScreenManager
         public static string SubjectFor(SwimRace race)
         {
             string athlete = string.IsNullOrWhiteSpace(race.Athlete) ? SwimLang.T("Χωρίς όνομα") : race.Athlete.Trim();
+            if (race.IsSwimTest)
+                return string.Format(SwimLang.T("Τεχνική ανάλυση κολύμβησης: {0} – 25μ. {1} – {2}"), athlete, SwimPresets.StyleName(race.Style), race.Date);
             if (race.IsTraining)
                 return string.Format(SwimLang.T("Τεχνική ανάλυση: {0} – {1} – {2}"), athlete, SwimPresets.StyleName(race.Style), race.Date);
 
@@ -416,7 +423,14 @@ namespace Kinovea.ScreenManager
             b.AppendLine();
             string where = string.Join(", ", new[] { race.Round, race.Competition, race.Location, race.Date }.Where(x => !string.IsNullOrWhiteSpace(x))
                 .Select(x => x.Trim()).ToArray());
-            if (race.IsTraining)
+            if (race.IsSwimTest)
+            {
+                // (2.54.0) The technique analysis of swimming.
+                b.AppendLine(string.Format(SwimLang.T("σας στέλνουμε την τεχνική ανάλυση κολύμβησης (25 μ. {0}) {1} {2} στο {3}{4}."),
+                    race.SwimTestFromWater ? SwimLang.T("από μέσα") : SwimLang.T("με εκκίνηση"), whose, athlete, SwimPresets.StyleName(race.Style).ToLowerInvariant(),
+                    where.Length > 0 ? " (" + where + ")" : ""));
+            }
+            else if (race.IsTraining)
             {
                 b.AppendLine(string.Format(SwimLang.T("σας στέλνουμε την τεχνική ανάλυση (εκκινήσεις και στροφές) {0} {1} στο {2}{3}."), whose, athlete,
                     SwimPresets.StyleName(race.Style).ToLowerInvariant(), where.Length > 0 ? " (" + where + ")" : ""));

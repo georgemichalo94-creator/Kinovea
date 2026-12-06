@@ -1188,6 +1188,9 @@ namespace Kinovea.ScreenManager
             get
             {
                 string name = string.IsNullOrWhiteSpace(Athlete) ? SwimLang.T("(χωρίς όνομα)") : Athlete.Trim();
+                // (2.54.0) A video of swims of 25 m.
+                if (IsSwimTest)
+                    return string.Format(SwimLang.T("{0} – κολύμβηση 25μ. {1} ({2})"), name, SwimPresets.StyleShort(Style), SwimTestFromWater ? SwimLang.T("από μέσα") : SwimLang.T("με εκκίνηση"));
                 if (IsTraining)
                     return string.Format(SwimLang.T("{0} – τεχνική {1} ({2})"), name, SwimPresets.StyleShort(Style), PoolLabel);
 

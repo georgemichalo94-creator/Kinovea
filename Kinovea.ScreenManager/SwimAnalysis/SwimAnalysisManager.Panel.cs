@@ -1231,9 +1231,14 @@ namespace Kinovea.ScreenManager
             if (TechPhases == null)
                 return null;
 
-            List<SwimTechPhase> list = TechPhases.Where(p => p.Kind == kind && p.Values.Count > 0).ToList();
+            List<SwimTechPhase> list = TechPhases.Where(p => p.Kind == kind && (p.Values.Count > 0 || (p.SwimTest && p.Swim != null && p.Swim.Final.HasValue))).ToList();
             if (list.Count <= 1)
                 return list.FirstOrDefault();
+
+            // (2.54.0) The swims of 25 m: the fastest 25 m.
+            List<SwimTechPhase> timed = list.Where(p => p.SwimTest && p.Swim != null && p.Swim.Final.HasValue).ToList();
+            if (timed.Count > 0)
+                return timed.OrderBy(p => p.Swim.Final.Value).First();
 
             string[] keys = kind == SwimPhaseKind.Turn
                 ? new[] { "inOut15", "out15", "inOut10", "out10", "turnTime" }
