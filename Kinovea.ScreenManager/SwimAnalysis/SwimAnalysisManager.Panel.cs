@@ -596,7 +596,7 @@ namespace Kinovea.ScreenManager
             groups.Add(dist);
             PanelGroup g = new PanelGroup { Title = SwimLang.T("25 Μ.") };
             AddValue(g, SwimLang.T("ΧΡΟΝΟΣ"), t25, "0.00", "s", t25, 0);
-            AddValue(g, "ΔΑΚ", b != null ? b.Dak : null, "0.00", "", t25, 0);
+            AddValue(g, SwimLang.T("ΔΑΚ"), b != null ? b.Dak : null, "0.00", "", t25, 0);
             AddValue(g, SwimLang.T("ΣΥΧΝΟΤΗΤΑ"), b != null && cleanEnd.HasValue ? b.Sr : null, "0.0", "", cleanEnd, 0);
             AddValue(g, SwimLang.T("ΜΗΚΟΣ ΚΥΚΛΟΥ"), b != null && cleanEnd.HasValue ? b.Sl : null, "0.00", u, cleanEnd, 0);
             groups.Add(g);

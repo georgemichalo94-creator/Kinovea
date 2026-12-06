@@ -281,7 +281,7 @@ namespace Kinovea.ScreenManager
                 : swim.StrokeAfterEstimated ? SwimLang.T("η χεριά μετά τα 25 μ. με τον ρυθμό (C για την πραγματική)")
                 : SwimLang.T("χωρίς χεριά μετά τα 25 μ.: C στην επόμενη χεριά");
             lblSwTouch.Text = swim != null && swim.Final.HasValue
-                ? sec(swim.Final) + (swim.Block != null && swim.Block.Dak.HasValue ? " · ΔΑΚ " + swim.Block.Dak.Value.ToString("0.00", CultureInfo.InvariantCulture) : "")
+                ? sec(swim.Final) + (swim.Block != null && swim.Block.Dak.HasValue ? " · " + SwimLang.T("ΔΑΚ") + " " + swim.Block.Dak.Value.ToString("0.00", CultureInfo.InvariantCulture) : "")
                 : "–";
 
             SwimTestSnapshot cmp = null;
@@ -346,7 +346,7 @@ namespace Kinovea.ScreenManager
 
             SwimBlock b = swim != null ? swim.Block : null;
             gridSwim25.Rows.Add("0–25", f(b != null ? b.Time : null, "0.00"), f(b != null ? b.Time : null, "0.00"), f(b != null ? b.Vel : null, "0.00"),
-                b != null && b.Strokes.HasValue ? NumberOf(b.Strokes.Value) : "", b != null && b.Dak.HasValue ? "ΔΑΚ " + b.Dak.Value.ToString("0.00", CultureInfo.InvariantCulture) : "", "", "");
+                b != null && b.Strokes.HasValue ? NumberOf(b.Strokes.Value) : "", b != null && b.Dak.HasValue ? SwimLang.T("ΔΑΚ") + " " + b.Dak.Value.ToString("0.00", CultureInfo.InvariantCulture) : "", "", "");
             DataGridViewRow last = gridSwim25.Rows[gridSwim25.Rows.Count - 1];
             last.DefaultCellStyle.Font = valueFont;
         }
