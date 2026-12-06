@@ -605,7 +605,7 @@ namespace Kinovea.ScreenManager
 
             AddMark(d.Events, t20, "20 " + u);
             AddMark(d.Events, t25, swim.HeadAt25 ? "25 " + u : SwimLang.T("άγγιγμα"));
-            AddMark(d.Lines, t25, SwimLang.T("25 Μ."));
+            // (The 25 on the chart is its end: its line and its label as the 15 of a start, no line of its own beside them.)
             AddMark(d.Measured, t20, "20 " + u);
             AddMark(d.Measured, t25, "25 " + u);
             if (t25.HasValue)
