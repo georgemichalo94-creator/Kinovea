@@ -4,7 +4,9 @@
 # posts), the logo where it goes, the frame in the cover, in time; the slide fitted to a video of 16:9 and of 4:3 (the dark around
 # it), its fades, its frames; and a fictional video with the slides at its end (SwimSlides.Write with the encoder and the ffmpeg of
 # the build): 3 s each. (2.50.0) The seconds a slide asks for (data-seconds: the race at a glance of the Apps Script 2.37.0, 8 s) read
-# with its picture and kept in the video. The pictures for a look. Windows PowerShell 5.1 (.NET Framework, as Kinovea).
+# with its picture and kept in the video. (2.53.0) The slides of FICTIONAL technique analyses (tech-*, the Apps Script 2.39.0): the
+# frames of their snapshots put in (FillSnapshots) and seen on their slide, the seconds of their slides from their json. The pictures for
+# a look. Windows PowerShell 5.1 (.NET Framework, as Kinovea).
 #   powershell -File sl_ci.ps1 -sm <Kinovea.ScreenManager.dll> -bin <folder of the other dlls and ffmpeg.exe> -dir <folder of sl_build.js> -out <folder>
 param([string]$sm, [string]$bin, [string]$dir, [string]$out)
 $ErrorActionPreference = 'Stop'
@@ -50,6 +52,12 @@ $logo = PngOf $lb; $lb.Dispose()
 $cb = New-Object System.Drawing.Bitmap 1280, 720, ([System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
 $g = [System.Drawing.Graphics]::FromImage($cb); $g.Clear([System.Drawing.Color]::FromArgb(230, 120, 30)); $g.Dispose()
 $cover = JpegOf $cb; $cb.Dispose()
+# (2.53.0) The frame of a snapshot of a technique analysis (green, as nothing of the slides is), put in as Kinovea does (FillSnapshots).
+$gb = New-Object System.Drawing.Bitmap 1280, 720, ([System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+$g = [System.Drawing.Graphics]::FromImage($gb); $g.Clear([System.Drawing.Color]::FromArgb(40, 200, 60)); $g.Dispose()
+$script:greenUri = 'data:image/jpeg;base64,' + [Convert]::ToBase64String((JpegOf $gb)); $gb.Dispose()
+$fillSnaps = (T 'SwimAnalysisManager').GetMethod('FillSnapshots', [System.Reflection.BindingFlags]'NonPublic,Static')
+Check ($null -ne $fillSnaps) 'the frames of the snapshots (FillSnapshots)'
 
 $with = $tSlides.GetMethod('WithImages')
 $shoot = $tPrinter.GetMethod('Shoot')
@@ -66,6 +74,11 @@ foreach ($f in $files) {
   $expect = (Get-Content ([System.IO.Path]::ChangeExtension($f.FullName, '.json')) -Raw) | ConvertFrom-Json
   $page = [string]$with.Invoke($null, [object[]]@([string]$html, [byte[]]$logo, [byte[]]$cover))
   Check ((-not $page.Contains('{{LOGO}}')) -and (-not $page.Contains('{{FRAME}}')) -and $page.Contains('data:image/png;base64,') -and $page.Contains('data:image/jpeg;base64,')) ($f.BaseName + ': the logo and the frame put in')
+  # (2.53.0) A technique analysis: the frames of its snapshots ({{SNAP:id}}) as Kinovea puts them in.
+  if ($null -ne $expect.snaps) {
+    $page = [string]$fillSnaps.Invoke($null, [object[]]@([string]$page, [Func[string, string]]{ param($id) return $script:greenUri }))
+    Check ((-not $page.Contains('{{SNAP:')) -and @($expect.snaps).Count -gt 0) ($f.BaseName + ': the frames of ' + @($expect.snaps).Count + ' snapshots put in')
+  }
   $r = $shoot.Invoke($null, [object[]]@([string]$page, [int]120))
   $v = @($r.Shots | Where-Object { $_.Kind -eq 'v' }); $s = @($r.Shots | Where-Object { $_.Kind -eq 's' })
   $vSize = @($v | Where-Object { $_.Width -eq 1920 -and $_.Height -eq 1080 }).Count
@@ -78,7 +91,16 @@ foreach ($f in $files) {
     $asked = @($v | ForEach-Object { [double]$_.Seconds })
     $glance = $html.Contains('data-seconds="8"')
     $want = @(for ($k = 0; $k -lt $v.Count; $k++) { if ($glance -and $k -eq 1) { 8.0 } else { 0.0 } })
+    # (2.53.0) A technique analysis: the seconds of its slides as its json says (at a glance and the evaluation 8, the others 6).
+    if ($null -ne $expect.seconds) { $want = @($expect.seconds | ForEach-Object { [double]$_ }) }
     Check ((($asked -join ',') -eq ($want -join ',')) -and ($glance -eq (-not $f.BaseName.Contains('x')))) ('{0}: the seconds the slides ask for {1}' -f $f.BaseName, ($asked -join ','))
+  }
+  # (2.53.0) The frames of the snapshots on their slide of the video (green).
+  if ($r.Ok -and $null -ne $expect.snaps -and [int]$expect.snapsSlide -ge 0 -and [int]$expect.snapsSlide -lt $v.Count) {
+    $b = BitmapOf $v[[int]$expect.snapsSlide].Png; $green = 0; $all = 0
+    for ($y = 300; $y -lt 980; $y += 8) { for ($x = 96; $x -lt 1824; $x += 8) { $c = $b.GetPixel($x, $y); $all++; if ($c.G -gt 150 -and $c.R -lt 110 -and $c.B -lt 130) { $green++ } } }
+    $b.Dispose()
+    Check ($green / [Math]::Max(1, $all) -gt 0.2) ('{0}: the frames of the snapshots on their slide ({1:0}% green)' -f $f.BaseName, (100.0 * $green / [Math]::Max(1, $all)))
   }
   $i = 0
   foreach ($shot in $r.Shots) { $i++; [System.IO.File]::WriteAllBytes([System.IO.Path]::Combine($out, ('{0}-{1:00}-{2}.png' -f $f.BaseName, $i, $shot.Kind)), $shot.Png) }

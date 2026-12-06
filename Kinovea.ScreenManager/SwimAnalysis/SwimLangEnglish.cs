@@ -3394,6 +3394,12 @@ namespace Kinovea.ScreenManager
                 "≈ from the live image, until the files of the cameras are read (a few seconds after the stop)." },
             { "Βατήρας και πτήση: η μύτη του σκελετού στην εξωτερική κάμερα.", "Block and flight: the nose of the skeleton in the camera out of the water." },
             { "Δεξί κλικ στην κάμερα → Θέση στην πισίνα → Κλίμακα με κοντάρι.", "Right click on the camera → Place in the pool → Scale with a pole." },
+            // (2.53.0) The slides of a technique analysis in its package.
+            { "Φτιάχνονται οι διαφάνειες της ανάλυσης… {0}", "The slides of the analysis are being made… {0}" },
+            { "Οι διαφάνειες της ανάλυσης ετοιμάζονται… {0} δλ.", "The slides of the analysis are being made… {0} s" },
+            { "🎞️ Οι διαφάνειες της ανάλυσης γίνονται με το PDF…", "🎞️ The slides of the analysis are made with the PDF…" },
+            { "Χωρίς διαφάνειες της τεχνικής: θέλουν το Apps Script 2.39.0 στο KOE App (δες τον οδηγό, «Ενημέρωση του script»).",
+                "No slides of the technique: they need the Apps Script 2.39.0 in the KOE App (see the guide, \"Updating the script\")." },
         };
     }
 }

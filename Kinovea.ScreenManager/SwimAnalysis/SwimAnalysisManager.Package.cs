@@ -15,6 +15,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Kinovea.Services;
 using Kinovea.Video;
@@ -161,8 +162,11 @@ namespace Kinovea.ScreenManager
                 package.PdfWaiting = true;
 
                 // (2.39.0) The slides of the race with its pages (the 2nd version, printed here): at the end of the video and for the
-                // social media; the picture of their cover from the video (the entry of the start).
-                package.SlidesWanted = Settings.PackageSlides && WantsV2(race);
+                // social media; the picture of their cover from the video (the entry of the start). (2.53.0) And the slides of a technique
+                // analysis (the starts and the turns of a training video), with the PDF of its sheet (the Apps Script 2.39.0); their cover
+                // the entry of its best start, else the push-off of its best turn.
+                package.Technique = race.IsTraining;
+                package.SlidesWanted = Settings.PackageSlides && (WantsV2(race) || WantsTechSlides(race));
                 package.SlidesWaiting = package.SlidesWanted;
                 package.CoverTimestamp = package.SlidesWanted ? CoverMoment(race) : long.MinValue;
                 packagePdfPending[race.Id] = new KeyValuePair<SwimPackage, DateTime>(package, DateTime.Now);
@@ -515,11 +519,19 @@ namespace Kinovea.ScreenManager
             p.PdfError = null;
             p.PdfUrl = result.PdfUrl;
 
-            // (2.39.0) The PDF of the sheet (the pages were not printed here, an older Apps Script): no slides come.
+            // (2.39.0) The PDF of the sheet (the pages were not printed here, an older Apps Script): no slides come. (2.53.0) A technique
+            // analysis: its slides come with the PDF of its sheet (the Apps Script 2.39.0), made pictures here.
             if (p.SlidesWaiting && !p.SlidesShooting)
             {
-                p.SlidesWaiting = false;
-                p.SlidesNote = SwimLang.T("Χωρίς διαφάνειες: το PDF έγινε από το φύλλο (οι διαφάνειες έρχονται με τη νέα αναφορά).");
+                if (race.IsTraining)
+                {
+                    TechSlidesOf(race, p, result.Raw);
+                }
+                else
+                {
+                    p.SlidesWaiting = false;
+                    p.SlidesNote = SwimLang.T("Χωρίς διαφάνειες: το PDF έγινε από το φύλλο (οι διαφάνειες έρχονται με τη νέα αναφορά).");
+                }
             }
             JObject pdf = result.Raw != null ? result.Raw["pdf"] as JObject : null;
             string data = pdf != null ? pdf.Value<string>("data") : null;
@@ -1033,11 +1045,75 @@ namespace Kinovea.ScreenManager
         /// </summary>
         private long CoverMoment(SwimRace race)
         {
-            if (race == null || race.IsTraining || !race.StartTimestamp.HasValue)
+            // (2.53.0) A technique analysis: the entry of its best start, else the push-off of its best turn.
+            if (race != null && race.IsTraining)
+                return TechCoverMoment();
+            if (race == null || !race.StartTimestamp.HasValue)
                 return long.MinValue;
             SwimTechPhase start = TechPhases != null ? TechPhases.FirstOrDefault(p => p.Kind == SwimPhaseKind.Start) : null;
             double entry = start != null && start.Entry.HasValue && start.Entry.Value > 0.2 && start.Entry.Value < 3 ? start.Entry.Value : 1.0;
             return race.StartTimestamp.Value + RealSpan(entry);
+        }
+
+        /// <summary>
+        /// (2.53.0) The moment of the picture of the cover of a technique analysis: the entry of its best start (the start of the panel of
+        /// the PDF, BestPhase; 1 s after the signal without it), else the push-off of its best turn (0.3 s after the touch without it); none
+        /// without a start or a turn.
+        /// </summary>
+        private long TechCoverMoment()
+        {
+            SwimTechPhase start = BestPhase(SwimPhaseKind.Start);
+            if (start != null)
+            {
+                double entry = start.Entry.HasValue && start.Entry.Value > 0.2 && start.Entry.Value < 3 ? start.Entry.Value : 1.0;
+                return start.Origin + RealSpan(entry);
+            }
+
+            SwimTechPhase turn = BestPhase(SwimPhaseKind.Turn);
+            if (turn != null)
+            {
+                double push = turn.Pushoff.HasValue && turn.Pushoff.Value > 0 && turn.Pushoff.Value < 2 ? turn.Pushoff.Value : 0.3;
+                return turn.Origin + RealSpan(push);
+            }
+
+            return long.MinValue;
+        }
+
+        /// <summary>(2.53.0) The slides of a technique analysis for its package: a training video, with a browser to make them pictures.</summary>
+        private static bool WantsTechSlides(SwimRace race)
+        {
+            return race != null && race.IsTraining && SwimPdfPrinter.BrowserPath != null;
+        }
+
+        /// <summary>
+        /// (2.53.0) The slides of a technique analysis that came with the PDF of its sheet (the Apps Script 2.39.0: techSlides, the frames
+        /// of its snapshots asked as {{SNAP:id}}): made pictures on a background thread (ShootSlides: the slides for the end of the video,
+        /// the posts in the folder «Instagram»); why there are none when they did not come (an error of the Apps Script, an older one).
+        /// </summary>
+        private void TechSlidesOf(SwimRace race, SwimPackage p, JObject raw)
+        {
+            JObject slides = raw != null ? raw["techSlides"] as JObject : null;
+            string html = slides != null ? slides.Value<string>("html") : null;
+            if (!string.IsNullOrEmpty(html))
+            {
+                html = WithSnapshots(race, html);
+                p.SlidesShooting = true;
+                SynchronizationContext ui = SynchronizationContext.Current ?? new SynchronizationContext();
+                Task.Factory.StartNew(() => ShootSlides(p, html, ui));
+                return;
+            }
+
+            string error = raw != null ? raw.Value<string>("techSlidesError") : null;
+            p.SlidesWaiting = false;
+            if (!string.IsNullOrEmpty(error))
+            {
+                log.Warn("The web app did not make the slides of the technique analysis: " + error);
+                p.SlidesNote = string.Format(SwimLang.T("Οι διαφάνειες δεν έγιναν στο Apps Script ({0}): το βίντεο χωρίς αυτές."), error);
+            }
+            else
+            {
+                p.SlidesNote = SwimLang.T("Χωρίς διαφάνειες της τεχνικής: θέλουν το Apps Script 2.39.0 στο KOE App (δες τον οδηγό, «Ενημέρωση του script»).");
+            }
         }
 
         /// <summary>(2.39.0) The picture of the cover of the posts, from the first image of the video at its moment (24-bit BGR rows).</summary>
@@ -1080,11 +1156,12 @@ namespace Kinovea.ScreenManager
 
                 // (2.39.1) The step they are at, so that a long wait does not look stuck.
                 string waited = SlidesWaited(wait.Elapsed);
+                // (2.53.0) The slides of a technique analysis: «της ανάλυσης».
                 worker.ReportProgress(99, package.SlidesShooting
-                    ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("Φτιάχνονται οι διαφάνειες του αγώνα… {0}"), waited)
+                    ? string.Format(CultureInfo.InvariantCulture, package.Technique ? SwimLang.T("Φτιάχνονται οι διαφάνειες της ανάλυσης… {0}") : SwimLang.T("Φτιάχνονται οι διαφάνειες του αγώνα… {0}"), waited)
                     : package.PdfWaiting
                         ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("Οι διαφάνειες έρχονται με το PDF του φύλλου… {0}"), waited)
-                        : string.Format(CultureInfo.InvariantCulture, SwimLang.T("Οι διαφάνειες του αγώνα ετοιμάζονται… {0} δλ."), (int)wait.Elapsed.TotalSeconds));
+                        : string.Format(CultureInfo.InvariantCulture, package.Technique ? SwimLang.T("Οι διαφάνειες της ανάλυσης ετοιμάζονται… {0} δλ.") : SwimLang.T("Οι διαφάνειες του αγώνα ετοιμάζονται… {0} δλ."), (int)wait.Elapsed.TotalSeconds));
                 Thread.Sleep(500);
             }
 

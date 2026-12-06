@@ -997,7 +997,7 @@ namespace Kinovea.ScreenManager
             if (package.SlidesWaiting)
             {
                 slidesStatus.ForeColor = SwimTheme.Dim;
-                slidesStatus.Text = SwimLang.T("🎞️ Οι διαφάνειες του αγώνα γίνονται με το PDF…");
+                slidesStatus.Text = package.Technique ? SwimLang.T("🎞️ Οι διαφάνειες της ανάλυσης γίνονται με το PDF…") : SwimLang.T("🎞️ Οι διαφάνειες του αγώνα γίνονται με το PDF…");
             }
             else if (package.VideoSlides > 0)
             {

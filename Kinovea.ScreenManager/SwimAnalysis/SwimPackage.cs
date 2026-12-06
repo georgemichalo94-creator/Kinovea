@@ -87,6 +87,12 @@ namespace Kinovea.ScreenManager
         public int VideoSlides;
         public double VideoSlidesSeconds;
 
+        /// <summary>
+        /// (2.53.0) A technique analysis (the starts and the turns of a training video): its slides come with the PDF of its sheet (the Apps
+        /// Script 2.39.0), the window and the video say «της ανάλυσης».
+        /// </summary>
+        public bool Technique;
+
         /// <summary>(2.39.0) The moment of the picture of the cover of the posts (the entry of the start; long.MinValue: none) and the picture.</summary>
         public long CoverTimestamp = long.MinValue;
         public volatile byte[] CoverJpeg;

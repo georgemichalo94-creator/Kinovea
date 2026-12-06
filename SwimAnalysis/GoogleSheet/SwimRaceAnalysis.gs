@@ -160,9 +160,17 @@
  *      αλλαγές της σκυτάλης, στα posts)· στο PDF ψηλά στην 1η σελίδα, στο υπόμνημα των δεικτών (στη θέση της μικρής γραμμής κάτω από τον
  *      πίνακα), και κάτω σε κάθε άλλη σελίδα, σκούρα και έντονα, στο μεγαλύτερο μέγεθος που χωράει. Ένα πολύ μεγάλο όνομα κόβεται (…) στο
  *      τέλος της διοργάνωσης· ο αθλητής και η ημερομηνία ποτέ. Χωρίς ΑΡ και αναφορά όπως πριν. Τα νούμερα ίδια.
+ * 2.39.0 (με το Kinovea 2.53.0): οι διαφάνειες της τεχνικής ανάλυσης (εκκινήσεις και στροφές μιας προπόνησης), όπως τις ζήτησε ο
+ *      αναλυτής («να βγαίνουν και να παίζουν και στο τέλος του βίντεο»): με το «slides» στο αίτημα του PDF μιας προπόνησης (το πακέτο
+ *      αποστολής) η απάντηση φέρνει και τις διαφάνειες (techSlides, SwimV2.techSlides, οι μακέτες της 5.12.2026): στο βίντεο «Με μια
+ *      ματιά» (τα πλακίδια του PDF με την προηγούμενη ανάλυση και το elite, η αξιολόγηση), η καλύτερη εκκίνηση και η καλύτερη στροφή
+ *      (όπως ο πίνακας του Kinovea στο PDF) με τη λωρίδα τους και την ταχύτητα ανά 5, οι προσπάθειες, τα στιγμιότυπα με τη γωνία τους
+ *      και η αξιολόγηση (σωστά, προς βελτίωση)· στο Instagram εξώφυλλο, εκκίνηση, στροφή, προσπάθειες και στιγμιότυπα, μόνο με τα
+ *      νούμερα της ίδιας της ανάλυσης. Τα ίδια νούμερα με το PDF (swimTechSlideData_: οι ίδιοι μέσοι όροι, τα ίδια δεκαδικά, τα ίδια Δ)·
+ *      τα καρέ των στιγμιότυπων τα βάζει το Kinovea ({{SNAP:id}}). Το PDF και το φύλλο ίδια.
  */
 
-var SWIM_VERSION = '2.38.0';
+var SWIM_VERSION = '2.39.0';
 var SWIM_APP_ID = 'kinovea-swim';
 var SWIM_INDEX_SHEET = 'Αγώνες';
 var SWIM_SUMMARY_SHEET = 'Αναλύσεις Αγώνων';
@@ -492,6 +500,13 @@ function swimHandleRequest_(req) {
         if (req.coaches) result.coaches = swimRaceCoaches_(req.race, athleteRec);
         if (req.pdfData && result.pdf.blob) result.pdf.data = Utilities.base64Encode(result.pdf.blob.getBytes());
         if (req.pdfData && result.pdfShort && result.pdfShort.blob) result.pdfShort.data = Utilities.base64Encode(result.pdfShort.blob.getBytes());
+        // 2.39.0: οι διαφάνειες της τεχνικής ανάλυσης για το πακέτο αποστολής (Kinovea 2.53.0: «slides» στο αίτημα μιας προπόνησης), με
+        // τα νούμερα του PDF του φύλλου· ένα σφάλμα τους δεν χαλά το PDF (το Kinovea λέει γιατί δεν ήρθαν).
+        if (req.slides === true && result.v2src && result.v2src.race.kind === 'training') {
+          var techSlides = swimTechSlides_(result.v2src);
+          if (techSlides.error) result.techSlidesError = techSlides.error;
+          else result.techSlides = techSlides;
+        }
         result.timings = timings({ pdf: exported - reported, archive: Date.now() - exported });
       } else {
         result.timings = timings();
@@ -8756,6 +8771,204 @@ function swimV2Pages_(src, parts, slides) {
     }
   }
   return out;
+}
+
+/**
+ * 2.39.0: οι διαφάνειες της τεχνικής ανάλυσης (εκκινήσεις, στροφές) για το πακέτο αποστολής (Kinovea 2.53.0, «slides» στο αίτημα του
+ * PDF μιας προπόνησης): { html, video, social } από το SwimV2.techSlides, ή { error } (ένα σφάλμα τους δεν χαλά το PDF). src: ό,τι
+ * έφτιαξε το swimUpsertRace_ (v2src: ο αγώνας και οι συγκρίσεις της τεχνικής).
+ */
+function swimTechSlides_(src) {
+  try {
+    if (typeof SwimV2 === 'undefined' || typeof SwimV2.techSlides !== 'function') {
+      return { error: swimT_('το SwimReportV2 του Apps Script δεν έχει τις διαφάνειες της τεχνικής (θέλει την 2.39.0)') };
+    }
+    var sl = SwimV2.techSlides(swimTechSlideData_(src.race, src.extras || {}), {});
+    return { html: sl.html, video: sl.video, social: sl.social };
+  } catch (err) {
+    var msg = String(err && err.message ? err.message : err);
+    try { console.log('swim tech slides ' + (err && err.stack ? err.stack : msg)); } catch (e) { /* χωρίς καταγραφή */ }
+    return { error: msg };
+  }
+}
+
+/**
+ * 2.39.0: τα νούμερα των διαφανειών της τεχνικής ανάλυσης, τα ίδια με του PDF της (swimBuildTechLayout2_): οι μέσοι όροι των
+ * προσπαθειών (με τις ταχύτητες των γιαρδών σε m/s), τα πλακίδια της πρώτης σελίδας με την προηγούμενη ανάλυση και το elite (τα ίδια Δ
+ * και τα ίδια χρώματα), η καλύτερη εκκίνηση και η καλύτερη στροφή όπως ο πίνακας του Kinovea στο PDF (BestPhase: η στροφή με το
+ * −5 → +15, αλλιώς τοίχος → +15, −5 → +10, τοίχος → +10, ο χρόνος στροφής· η εκκίνηση με τα 15, αλλιώς τα 10, τα 5, την αποδέσμευση),
+ * οι τιμές κάθε προσπάθειας, η αξιολόγηση (το σύνολο όπως το πλακίδιο του PDF, τα σημεία της σωστά και προς βελτίωση) και τα
+ * στιγμιότυπα με τα id του Kinovea (τα καρέ τα βάζει εκείνο στη θέση του {{SNAP:id}}) και τη γωνία που μετρήθηκε στο ίδιο καρέ. Τα
+ * πλακίδια όπως του PDF (swimTcDigits_: 2 οι χρόνοι και οι ταχύτητες, 1 οι αποστάσεις, οι δελφινισμοί ενός μέσου όρου με ένα
+ * δεκαδικό όταν δεν είναι ακέραιοι)· οι τιμές των προσπαθειών και ο μέσος όρος τους όπως ο πίνακας «τιμές ανά προσπάθεια» του PDF
+ * (swimTechTable_: η τιμή του κελιού με 3 δεκαδικά, που φαίνεται με τη μορφή της, 0.00 οι χρόνοι, οι αποστάσεις και οι ταχύτητες, 0 οι
+ * δελφινισμοί· ο μέσος όρος των κελιών). Τα κείμενα των διαφανειών τα γράφει το SwimV2.
+ */
+function swimTechSlideData_(race, extras) {
+  extras = extras || {};
+  var yd = race.poolUnit === 'yd', mk = swimPos_(race, 15);
+  var phases = swimTechPhases_(race);
+  var kinds = ['start', 'turn'];
+  // Όπως οι μέσοι όροι του PDF: στις γιάρδες οι ταχύτητες που βγαίνουν από αποστάσεις σε m/s.
+  var yards = function (v, kind) {
+    if (!yd) return v;
+    ['vApproach', 'segOut', 'seg15', 'segAll'].forEach(function (x) { delete v[x]; });
+    swimTechDerive_(v, kind, 0.9144, mk);
+    return v;
+  };
+  // Τα δεκαδικά μιας τιμής στον πίνακα των προσπαθειών του PDF (η μορφή του κελιού, swimTechFormat_): 0 το πλήθος, 2 τα άλλα.
+  var digitsOf = function (kind, key) {
+    var m = swimTcMetric_(key, kind);
+    return m && m.unit === 'n' ? 0 : 2;
+  };
+  var means = {}, attempts = {}, best = {}, bestKey = {};
+  kinds.forEach(function (kind) {
+    var m = swimTechMeans_(phases, kind);
+    var list = phases.filter(function (p) { return p.kind === kind; });
+    attempts[kind] = list.map(function (p, i) {
+      var raw = {};
+      Object.keys(p.values || {}).forEach(function (k) { var x = swimNum_(p.values[k]); if (x !== null) raw[k] = x; });
+      swimTechDerive_(raw, kind, 1);
+      yards(raw, kind);
+      var v = {}, d = {};
+      Object.keys(raw).forEach(function (k) { v[k] = swimV_(raw[k]); d[k] = digitsOf(kind, k); });
+      return { n: p.attempt > 0 ? p.attempt : i + 1, title: swimPhaseTitle_(p, race), v: v, d: d };
+    });
+    // Ο μέσος όρος των κελιών, όπως η στήλη «Μέσος όρος» του πίνακα (AVERAGE των τιμών που υπάρχουν).
+    var mv = {}, md = {};
+    attempts[kind].forEach(function (a) { Object.keys(a.v).forEach(function (k) { mv[k] = true; }); });
+    Object.keys(mv).forEach(function (k) {
+      var vals = attempts[kind].map(function (a) { return a.v[k]; }).filter(function (x) { return x !== undefined && x !== '' && isFinite(x); });
+      if (vals.length) { mv[k] = vals.reduce(function (a, b) { return a + b; }, 0) / vals.length; md[k] = digitsOf(kind, k); } else delete mv[k];
+    });
+    means[kind] = { n: m.n, v: mv, d: md, entryHead: !!m.entryHead };
+    // Η καλύτερη: όπως ο πίνακας του Kinovea στο PDF (SwimAnalysisManager.BestPhase), από τις τιμές όπως ήρθαν.
+    var keys = kind === 'turn' ? ['inOut15', 'out15', 'inOut10', 'out10', 'turnTime'] : ['t15', 't10', 't5', 'blockTime'];
+    best[kind] = attempts[kind].length ? 0 : -1;
+    bestKey[kind] = '';
+    if (attempts[kind].length > 1) {
+      for (var k = 0; k < keys.length; k++) {
+        var at = -1;
+        attempts[kind].forEach(function (a, i) {
+          var x = swimNum_((list[i].values || {})[keys[k]]);
+          if (x !== null && (at < 0 || x < swimNum_(list[at].values[keys[k]]))) at = i;
+        });
+        if (at >= 0) { best[kind] = at; bestKey[kind] = keys[k]; break; }
+      }
+    }
+    if (!bestKey[kind] && best[kind] >= 0) bestKey[kind] = keys.filter(function (x) { return attempts[kind][best[kind]].v[x] !== undefined; })[0] || '';
+  });
+
+  // Οι συγκρίσεις: η προηγούμενη ανάλυση του αθλητή και το elite, με την ετικέτα του PDF (η ημερομηνία «12/11», «(πριν)» όταν είναι
+  // η ίδια με τη σημερινή).
+  var cmp = extras.techCompare && typeof extras.techCompare === 'object' ? extras.techCompare : { prev: null, elite: null };
+  var nowLabel = swimTcShortDate_(race.date) || swimT_('Σήμερα');
+  var prev = cmp.prev || null, elite = cmp.elite || null;
+  var prevLabel = prev ? (!prev.label || prev.label === nowLabel ? (prev.label || swimT_('Προηγούμενη')) + swimT_(' (πριν)') : prev.label) : '';
+  var sideOf = function (s, kind, key) {
+    var v = s && s.values && s.values[kind] ? s.values[kind][key] : undefined;
+    return v === undefined || v === null || !isFinite(v) ? null : Number(v);
+  };
+
+  // Τα πλακίδια της πρώτης σελίδας του PDF (swimTcTiles_): οι ίδιες τιμές, τα ίδια δεκαδικά, τα ίδια Δ και χρώματα.
+  var evalList = swimTechEvalList_(race);
+  var tiles = [];
+  var meansRaw = { start: swimTechMeans_(phases, 'start'), turn: swimTechMeans_(phases, 'turn') };
+  kinds.forEach(function (kind) { yards(meansRaw[kind].values, kind); });
+  var addTile = function (kind, key, digits, better) {
+    var m = meansRaw[kind];
+    if (!m.n || m.values[key] === undefined) return;
+    var v = m.values[key];
+    if (digits === null) digits = swimTcCountDigits_([v, sideOf(prev, kind, key), sideOf(elite, kind, key)]);
+    var line = function (s, label) {
+      if (!s) return null;
+      var w = sideOf(s, kind, key);
+      if (w === null) return { label: label, v: null, d: null, st: 'x' };
+      var d = swimTcDelta_(v, w, digits);
+      return { label: label, v: swimFixed_(w, digits), d: d, st: swimTcDeltaStyle_(better, d) };
+    };
+    tiles.push({ kind: kind, key: key, v: swimFixed_(v, digits), n: digits, count: m.n,
+      best: m.best[key] !== undefined ? swimFixed_(m.best[key], digits) : null, prev: line(prev, prevLabel), elite: line(elite, 'elite') });
+  };
+  var both = meansRaw.turn.n && meansRaw.start.n;
+  if (meansRaw.start.n) { addTile('start', 'blockTime', 2, 'min'); addTile('start', 't15', 2, 'min'); addTile('start', 'entryDist', 1, 'max'); }
+  if (meansRaw.turn.n) { addTile('turn', 'turnTime', 2, 'min'); addTile('turn', 'out15', 2, 'min'); addTile('turn', 'inOut15', 2, 'min'); }
+  if (!both && (meansRaw.turn.n || meansRaw.start.n)) {
+    var one = meansRaw.turn.n ? 'turn' : 'start';
+    addTile(one, 'kicks', null, '');
+    addTile(one, 'breakoutDist', 1, '');
+  }
+
+  // Η αξιολόγηση: το σύνολο των φύλλων με βαθμολογία (όπως το πλακίδιο του PDF), ανά είδος, με την προηγούμενη· τα σημεία της
+  // σωστά (σε κάθε προσπάθεια που βαθμολογήθηκαν) και προς βελτίωση (τα λάθη, με πόσες φορές), ένα για κάθε σημείο κάθε φύλλου.
+  var ev = null;
+  if (evalList.length) {
+    var good = 0, scored = 0, byKind = { start: { good: 0, scored: 0 }, turn: { good: 0, scored: 0 } };
+    var items = {}, order = [];
+    evalList.forEach(function (e) {
+      if (e.scored) {
+        good += e.good; scored += e.scoredCount;
+        var bk = byKind[e.phaseKind === 'turn' ? 'turn' : 'start'];
+        bk.good += e.good; bk.scored += e.scoredCount;
+      }
+      e.groups.forEach(function (gr) {
+        gr.items.forEach(function (it) {
+          if (it.value === null || it.value === undefined || it.value < 0) return;
+          var key = (e.phaseKind === 'turn' ? 'turn' : 'start') + '|' + e.sheet + '|' + it.key;
+          var a = items[key];
+          if (!a) {
+            a = items[key] = { kind: e.phaseKind === 'turn' ? 'turn' : 'start', text: String(it.text || ''), cue: String(it.cue || ''),
+              scored: !!e.scored, good: 0, bad: 0, n: 0 };
+            order.push(key);
+          }
+          a.n++;
+          if (it.error) a.bad++;
+          else if (e.scored && it.value === 1) a.good++;
+        });
+      });
+    });
+    var all = order.map(function (k) { return items[k]; }).filter(function (a) { return a.text; });
+    var fix = all.filter(function (a) { return a.bad > 0; });
+    fix.sort(function (a, b) { return b.bad - a.bad || all.indexOf(a) - all.indexOf(b); });
+    var prevScore = prev && scored ? swimTcEvalScore_(prev.evals, evalList) : null;
+    ev = {
+      good: good, scored: scored, byKind: byKind,
+      prev: prevScore ? { label: prevLabel, good: prevScore.good, scored: prevScore.scored, d: good - prevScore.good,
+        st: good > prevScore.good ? 'g' : good < prevScore.good ? 'r' : 'n' } : null,
+      well: all.filter(function (a) { return a.scored && a.bad === 0 && a.good > 0; }).map(function (a) { return { kind: a.kind, text: a.text, n: a.n }; }),
+      fix: fix.map(function (a) { return { kind: a.kind, text: a.text, cue: a.cue, bad: a.bad, n: a.n }; })
+    };
+  }
+
+  // Τα στιγμιότυπα (όχι τα καρέ των λαθών μιας αξιολόγησης): το id του Kinovea, η φάση, το γεγονός, η γωνία του ίδιου καρέ.
+  var byId = {};
+  phases.forEach(function (p) { byId[p.id] = p; });
+  var tech = race.tech || { snapshots: [], angles: [] };
+  var snaps = (tech.snapshots || []).filter(function (s) {
+    return /^[0-9A-Za-z_\-]{1,64}$/.test(String(s.id || '')) && String(s.event || '').indexOf('eval:') !== 0;
+  }).map(function (s) {
+    var p = byId[s.phase];
+    var a = (tech.angles || []).filter(function (x) {
+      return x.phase === s.phase && x.t !== null && s.t !== null && isFinite(x.t) && isFinite(s.t) && Math.abs(x.t - s.t) <= 0.021;
+    })[0] || null;
+    return { id: String(s.id), kind: p ? p.kind : '', phase: p ? swimPhaseTitle_(p, race) : '', event: swimL_(String(s.event || '')),
+      stage: swimL_(String(s.stage || '')), t: s.t === null || s.t === undefined ? null : swimFixed_(s.t, 2), comment: String(s.comment || ''),
+      angle: a ? { name: swimL_(a.name), deg: swimFixed_(a.deg, 0) } : null, w: s.w || 0, h: s.h || 0 };
+  });
+
+  var gender = String(race.gender || race.category || '').trim();
+  return {
+    ev: { unit: yd ? 'yd' : 'm', pool: race.pool, mark: yd && swimYdMark_(race) ? mk : null },
+    athlete: String(race.athlete || '').trim(), club: String(race.club || '').trim(), style: race.style,
+    styleName: swimStyleName_(race.style) || String(race.style || ''), gender: swimL_(gender), female: swimGenderCode_(race.gender) === 'F',
+    where: [race.competition, race.location].map(function (s) { return String(s || '').trim(); }).filter(function (s) { return s; })[0] || '',
+    date: String(race.date || '').trim(), pool: swimPoolLabel_(race, true), now: nowLabel,
+    starts: attempts.start, turns: attempts.turn, best: best, bestKey: bestKey, means: means,
+    tiles: tiles, eval: ev,
+    prev: prev ? { label: prevLabel, date: String(prev.date || prev.label || '') } : null,
+    elite: elite ? { label: String(elite.label || 'Elite') } : null,
+    snaps: snaps
+  };
 }
 
 /**

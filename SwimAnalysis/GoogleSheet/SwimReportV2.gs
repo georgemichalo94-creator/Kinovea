@@ -3720,6 +3720,465 @@ var SwimV2 = (function () {
     return { html: wrap(video, social), video: video.length, social: social.length, kinds };
   }
 
+  // ---------------------------------------------------------------------------------------------------------------------------
+  // (2.39.0) The slides of a technique analysis (the starts and the turns of a training video), as the analyst asked («να βγαίνουν
+  // και να παίζουν και στο τέλος του βίντεο»), in the style of the slides of a race (the mockups of 05.12.2026): at the end of the video
+  // (16:9) the analysis at a glance (the tiles of the PDF with the previous analysis and elite, the evaluation), the best start and the
+  // best turn with their strips and their speed by 5, the attempts, the snapshots with their angles and the evaluation; for the social
+  // media of the federation (4:5) a cover, the best start, the best turn, the attempts and the snapshots, with the analysis's own numbers
+  // only. The numbers come ready from the Apps Script (SwimRaceAnalysis.gs swimTechSlideData_: the same as the PDF of the technique,
+  // the tiles as its tiles, the attempts as its table of the attempts); the frames of the snapshots are put in by Kinovea
+  // ({{SNAP:id}}), the frame of the cover too ({{FRAME}}: the entry of the best start, else the touch of the best turn).
+  // ---------------------------------------------------------------------------------------------------------------------------
+
+  /** The seconds of each slide of a technique analysis in the video (Kinovea 2.50.0 reads data-seconds; at most 20). */
+  const TECH_SECONDS = { glance: 8, start: 6, turn: 6, attempts: 6, snaps: 6, eval: 8 };
+  /** The colours of the stretches of the strips (as the strip of the start of a race). */
+  const TECH_ZONE = { flight: '#5A8EDC', uw: '#2BB3A0', swim: '#F08A3E', approach: '#8DB7F2', mixed: '#4AA2C8', late: '#9AA27A' };
+
+  /** The names of a technique analysis on its slides: the athlete, the style and the category, the foot, the unit of the pool. */
+  function techInfo(t) {
+    const ev = t.ev || { unit: 'm', pool: 25, mark: null };
+    const yd = ev.unit === 'yd';
+    return { ev, u: U(ev), uu: yd ? 'yd' : _t('μ.'), who: t.athlete || '', title: _t('Τεχνική ανάλυση'),
+      kind: [t.styleName, t.gender].filter(s0 => s0).join(' '), foot: [_t('Kinovea Swim · Τεχνική ανάλυση'), t.where, t.date].filter(s0 => s0).join(' · ') };
+  }
+
+  /** The frame of a slide of a technique analysis (as slFrame: the strip, the event and the athlete, the logo, the title, the counter). */
+  function tFrame(kind, I, title, sub, body, n, N, cls, seconds) {
+    return `<section class="sl ${kind}${cls ? ' ' + cls : ''}"${seconds ? ` data-seconds="${seconds}"` : ''}>
+      <div class="sl-strip"></div>
+      <div class="sl-top"><div class="sl-ev"><b>${esc(I.title)}</b>${I.kind ? ` <span class="sl-cat">${esc(I.kind)}</span>` : ''}${I.who ? `<i>·</i>${esc(I.who)}` : ''}</div><img class="sl-logo" src="{{LOGO}}" alt=""></div>
+      ${title ? `<div class="sl-hd"><h1><span class="tmark"></span>${esc(title)}</h1>${sub ? `<p>${sub}</p>` : ''}</div>` : ''}
+      <div class="sl-bd">${body}</div>
+      <div class="sl-ft"><span>${esc(I.foot)}</span><span class="sl-n">${n} / ${N}</span></div>
+    </section>`;
+  }
+
+  /** A Δ of the PDF of the technique as a chip, its colour as there: g better (blue), r worse (orange), n the same or no «better». */
+  const tChip = (d, st, n) => d === null || d === undefined || !isFinite(d) ? '' : `<span class="chip ${st === 'g' ? 'g' : st === 'r' ? 'l' : 'n'}">${S(d, n)}</span>`;
+
+  /** The lines of a tile with the previous analysis and elite, as the tiles of the PDF: «12/11 0.72 −0.02». */
+  function tVs(tl) {
+    const line = o => o ? `<span>${esc(o.label)} ${o.v === null ? '–' : F(o.v, tl.n)} ${tChip(o.d, o.st, tl.n)}</span>` : '';
+    const out = [line(tl.prev), line(tl.elite)].filter(s0 => s0);
+    return out.length ? `<div class="sl-vs">${out.join('')}</div>` : '';
+  }
+
+  /** A time of a moment of a strip: «−2.62 s» (a minus, not a hyphen). */
+  const tSec = v => (v < 0 && Math.round(Math.abs(v) * 100) > 0 ? '−' : '') + F(Math.abs(v)) + ' s';
+
+  /** The name, the unit and the line under a value of the tiles at a glance (the tiles of the PDF). head: the entry of the head. */
+  function tMeta(I, kind, key, head) {
+    const M15 = dLab(I.ev, 15);
+    const T = {
+      blockTime: [_t('Αποδέσμευση'), 's', _t('από το σήμα')],
+      t15: [_l`Στα ${M15}${I.u}`, 's', _t('από το σήμα')],
+      entryDist: [head ? _t('Είσοδος κεφαλιού') : _t('Είσοδος'), I.uu, _l`${I.uu} από τον τοίχο`],
+      kicks: [_t('Δελφινισμοί'), '', _t('υποβρύχιοι')],
+      breakoutDist: [_t('Έξοδος'), I.uu, _l`${I.uu} από τον τοίχο`],
+      turnTime: [_t('Χρόνος στροφής'), 's', _t('τελ. χεριά → αποκόλληση')],
+      out15: [_l`Τοίχος → +${M15}${I.u}`, 's', _t('από την επαφή')],
+      inOut15: [_l`−5 → +${M15}${I.u}`, 's', _t('όλη η στροφή')]
+    };
+    return T[key] || [key, '', ''];
+  }
+
+  /** The value that made an attempt the best (as the panel of Kinovea): its short name. */
+  function tBestName(I, kind, key) {
+    const M15 = dLab(I.ev, 15);
+    const T = { t15: M15 + I.u, t10: '10' + I.u, t5: '5' + I.u, blockTime: _t('αποδέσμευση'), inOut15: `−5 → +${M15}${I.u}`, out15: _l`τοίχος → +${M15}${I.u}`,
+      inOut10: `−5 → +10${I.u}`, out10: _l`τοίχος → +10${I.u}`, turnTime: _t('χρόνος στροφής') };
+    return T[key] || '';
+  }
+
+  /** «3 εκκινήσεις και 2 στροφές». */
+  function tCount(t) {
+    const s0 = t.starts.length, s1 = t.turns.length;
+    return [s0 ? (s0 === 1 ? _t('1 εκκίνηση') : _l`${s0} εκκινήσεις`) : '', s1 ? (s1 === 1 ? _t('1 στροφή') : _l`${s1} στροφές`) : ''].filter(q => q).join(_t(' και '));
+  }
+
+  /**
+   * A strip of a technique slide, as the strip of the start of a race (slStartTrack): from 'from' to 'to' (the start 0 → 15, a turn
+   * −5 → +15), the moments over it (their names, their times, the distance from the wall in cyan), the stretches on it with their
+   * colours and names (a name only where it fits), the speed of each under it; the labels apart from each other (spreadLabels). o: { w,
+   * fs, from, to, moments: [{ d, t, name, dist, wall }], stretch(A, B) → { name, short, color, v } }.
+   */
+  function tTrack(I, o) {
+    const fs = o.fs, w = o.w, h = fs * 7.4, x0 = fs * 1.2, x1 = w - fs * 1.6, yT = fs * 3.3, th = fs * 1.5;
+    const Xd = d => x0 + (x1 - x0) * (d - o.from) / (o.to - o.from);
+    const ms = o.moments.filter(e => ok(e.d) && ok(e.t) && e.d >= o.from - 1e-9 && e.d <= o.to + 1e-9);
+    let g = `<rect x="${x0}" y="${yT}" width="${(x1 - x0).toFixed(1)}" height="${th}" rx="${th / 2}" fill="rgba(255,255,255,0.08)"/>`;
+    const vs = [];
+    for (let i = 0; i < ms.length - 1; i++) {
+      const A = ms[i], B = ms[i + 1], sg = o.stretch(A, B), xa = Xd(A.d), xb = Xd(B.d);
+      if (!sg || xb - xa < 2) continue;
+      g += `<rect x="${(xa + 3).toFixed(1)}" y="${yT}" width="${Math.max(2, xb - xa - 6).toFixed(1)}" height="${th}" rx="${th / 2}" fill="${sg.color}"/>`;
+      const room = xb - xa - fs * 0.8, name = textW(sg.name, fs * 0.8, 1.08) <= room ? sg.name : sg.short && textW(sg.short, fs * 0.8, 1.08) <= room ? sg.short : '';
+      if (name) g += `<text x="${((xa + xb) / 2).toFixed(1)}" y="${(yT + th * 0.5 + fs * 0.33).toFixed(1)}" text-anchor="middle" font-size="${fs * 0.8}" font-weight="800" fill="#0B111A">${esc(name)}</text>`;
+      if (ok(sg.v)) vs.push({ x: (xa + xb) / 2, v: sg.v });
+    }
+    const vAt = spreadLabels(vs.map(q => ({ x: q.x, anchor: 'middle', w: textW(F(q.v), fs * 0.95, 1.08) + textW(' m/s', fs * 0.7) })), 0, w, fs * 0.6);
+    vs.forEach((q, i) => { g += `<text x="${vAt[i].x.toFixed(1)}" y="${(yT + th + fs * 1.75).toFixed(1)}" text-anchor="${vAt[i].anchor}" font-size="${fs * 0.95}" font-weight="800" fill="#FFFFFF">${F(q.v)} <tspan font-size="${fs * 0.7}" font-weight="600" fill="${K.dim}">m/s</tspan></text>`; });
+    const valText = e => tSec(e.t) + (e.dist ? ' · ' + F(e.d) + I.u : '');
+    const at = spreadLabels(ms.map((e, i) => ({ x: Xd(e.d), anchor: i === 0 ? 'start' : i === ms.length - 1 ? 'end' : 'middle',
+      w: Math.max(textW(upper(e.name), fs * 0.8, 1.04), textW(valText(e), fs * 1.05, 1.08)) })), 0, w, fs * 0.6);
+    ms.forEach((e, i) => {
+      const xx = Xd(e.d), tx = at[i].x, anchor = at[i].anchor;
+      g += `<line x1="${xx.toFixed(1)}" x2="${xx.toFixed(1)}" y1="${yT - fs * 0.5}" y2="${yT + th + fs * 0.5}" stroke="${e.wall ? K.cyan : '#FFFFFF'}" stroke-width="${e.wall ? 5 : 3}"/>`;
+      g += `<text x="${tx.toFixed(1)}" y="${(yT - fs * 1.75).toFixed(1)}" text-anchor="${anchor}" font-size="${fs * 0.8}" fill="${K.dim}" font-weight="700">${esc(upper(e.name))}</text>`;
+      g += `<text x="${tx.toFixed(1)}" y="${(yT - fs * 0.6).toFixed(1)}" text-anchor="${anchor}" font-size="${fs * 1.05}" fill="#FFFFFF" font-weight="800">${tSec(e.t)}${e.dist ? ` <tspan fill="${K.cyan}">· ${F(e.d)}${I.u}</tspan>` : ''}</text>`;
+    });
+    return `<svg class="slc" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">${g}</svg>`;
+  }
+
+  /** The strip of a start: the block (the push-off in backstroke), the entry, the breakout, the 15, with the flight, the under water and the swimming. */
+  function tStartTrack(t, I, a, w, fs, head) {
+    const v = a.v, M = MK(I.ev);
+    const first = t.style === 'bk' ? _t('Ώθηση') : _t('Βατήρας'), entry = head ? _t('Είσοδος κεφαλιού') : _t('Είσοδος');
+    const moments = [{ d: 0, t: v.blockTime, name: first }, { d: v.entryDist, t: v.entryTime, name: entry, dist: true, k: 'entry' },
+      { d: v.breakoutDist, t: v.breakoutTime, name: _t('Έξοδος'), dist: true, k: 'out' }, { d: M, t: v.t15, name: dLab(I.ev, 15) + I.u, k: 'end' }];
+    const kicks = ok(v.kicks) ? _l`Υποβρύχια φάση · ${F(v.kicks, 0)} δελφ.` : _t('Υποβρύχια φάση');
+    return tTrack(I, { w, fs, from: 0, to: M, moments, stretch: (A, B) => {
+      if (A.d === 0 && B.k === 'entry') return { name: _t('Πτήση'), color: TECH_ZONE.flight, v: v.sigEntryVel };
+      if (A.d === 0 && B.k === 'out') return { name: _t('Πτήση + υποβρύχια'), short: _t('Πτ. + υποβρ.'), color: TECH_ZONE.mixed };
+      if (A.d === 0) return { name: _l`Ως τα ${dLab(I.ev, 15)}${I.u}`, color: TECH_ZONE.flight };
+      if (A.k === 'entry' && B.k === 'out') return { name: kicks, short: _t('Υποβρύχια'), color: TECH_ZONE.uw, v: v.uwVel };
+      if (A.k === 'entry') return { name: _t('Υποβρύχια + κολύμβηση'), short: _t('Υποβρ. + κολ.'), color: TECH_ZONE.late };
+      return { name: _t('Κολύμβηση'), color: TECH_ZONE.swim, v: v.bo15Vel };
+    } });
+  }
+
+  /** The strip of a turn: −5, the wall, the breakout, +15, with the approach, the under water and the swimming. */
+  function tTurnTrack(t, I, a, w, fs) {
+    const v = a.v, M = MK(I.ev);
+    const moments = [{ d: -5, t: ok(v.in5) ? -v.in5 : NaN, name: '−5' + I.u, k: 'in' }, { d: 0, t: 0, name: _t('Τοίχος'), wall: true, k: 'wall' },
+      { d: v.breakoutDist, t: v.breakoutTime, name: _t('Έξοδος'), dist: true, k: 'out' }, { d: M, t: v.out15, name: '+' + dLab(I.ev, 15) + I.u, k: 'end' }];
+    const kicks = ok(v.kicks) ? _l`Υποβρύχια φάση · ${F(v.kicks, 0)} δελφ.` : _t('Υποβρύχια φάση');
+    return tTrack(I, { w, fs, from: -5, to: M, moments, stretch: (A, B) => {
+      if (A.k === 'in') return B.k === 'wall' ? { name: _t('Προσέγγιση'), color: TECH_ZONE.approach, v: v.vApproach } : null;
+      if (A.k === 'wall' && B.k === 'out') return { name: kicks, short: _t('Υποβρύχια'), color: TECH_ZONE.uw, v: v.uwVel };
+      if (A.k === 'wall') return { name: _t('Υποβρύχια + κολύμβηση'), short: _t('Υποβρ. + κολ.'), color: TECH_ZONE.late };
+      return { name: _t('Κολύμβηση'), color: TECH_ZONE.swim, v: v.bo15Vel };
+    } });
+  }
+
+  /** A tile of an attempt: its name, its value with its unit and a line under it; nothing without the value. */
+  const tTile = (lab, v, n, unit, sub) => ok(v) ? `<div class="tl"><div class="lab">${esc(lab)}</div><div class="val">${F(v, n)}${unit ? `<small> ${esc(unit)}</small>` : ''}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>` : '';
+
+  /** The speed by 5 of an attempt (as the PDF: 0 → 5, 5 → 10, 10 → 15; a turn from the wall). */
+  function tPer5(I, a, kind) {
+    const M15 = dLab(I.ev, 15);
+    const items = kind === 'turn' ? [['v0_5', _l`Τοίχος → +5${I.u}`], ['v5_10', `+5 → +10${I.u}`], ['v10_15', `+10 → +${M15}${I.u}`]]
+      : [['v0_5', `0 → 5${I.u}`], ['v5_10', `5 → 10${I.u}`], ['v10_15', `10 → ${M15}${I.u}`]];
+    const have = items.filter(q => ok(a.v[q[0]]));
+    if (!have.length) return '';
+    return `<div class="sl-sub2">${esc(_l`Ταχύτητα ανά 5${I.u}`)}</div><div class="strip">${have.map(q => `<div class="st"><div class="st-l">${esc(q[1])}</div><div class="st-v">${F(a.v[q[0]])}<small> m/s</small></div></div>`).join('')}</div>`;
+  }
+
+  // ---- 16:9: the slides of the video
+  function vTGlance(t, I, n, N) {
+    const e = t.eval, head = t.means.start.entryHead;
+    const tiles = t.tiles.map(tl => {
+      const m = tMeta(I, tl.kind, tl.key, head);
+      const sub = tl.count > 1 ? (tl.best !== null ? _l`μ.ό. ${tl.count} · καλύτερη ${F(tl.best, tl.n)}` : _l`μ.ό. ${tl.count} προσπαθειών`) : m[2];
+      return `<div class="tl"><div class="lab">${esc(m[0])}</div><div class="val">${F(tl.v, tl.n)}${m[1] ? `<small> ${esc(m[1])}</small>` : ''}</div><div class="sub">${esc(sub)}</div>${tVs(tl)}</div>`;
+    });
+    const two = !!(e && e.scored && e.byKind.start.scored && e.byKind.turn.scored);
+    let ev = '';
+    if (e && e.scored) {
+      const pct = Math.round(100 * e.good / e.scored);
+      const pv = e.prev ? `<div class="sl-vs"><span>${esc(e.prev.label)} ${e.prev.good}/${e.prev.scored} ${tChip(e.prev.d, e.prev.st, 0)}</span></div>` : '';
+      const split = two ? `<div class="evt-b"><span><em>${esc(_t('Εκκίνηση'))}</em><b>${e.byKind.start.good}<small>/${e.byKind.start.scored}</small></b></span>` +
+        `<span><em>${esc(_t('Στροφή'))}</em><b>${e.byKind.turn.good}<small>/${e.byKind.turn.scored}</small></b></span></div>` : '';
+      ev = `<div class="tl evt${two ? ' two' : ''}"><div class="evt-a"><div class="lab">${esc(_t('Αξιολόγηση τεχνικής'))}</div><div class="val">${e.good}<small>/${e.scored}</small></div>` +
+        `<div class="sub">${esc(_l`σωστά · ${pct}%`)}</div>${pv}</div>${split}</div>`;
+    }
+    const cells = tiles.length + (ev ? (two ? 2 : 1) : 0), cols = cells <= 4 ? Math.max(1, cells) : Math.ceil(cells / 2);
+    const key = [];
+    if (t.prev) key.push(`<span><b class="kk">${esc(t.prev.label)}</b>${esc(t.female ? _t('η προηγούμενη ανάλυση της ίδιας αθλήτριας') : _t('η προηγούμενη ανάλυση του ίδιου αθλητή'))}${t.prev.date && t.prev.date !== t.prev.label ? ` (${esc(t.prev.date)})` : ''}</span>`);
+    if (t.elite) key.push(`<span><b class="kk">elite</b>${esc(t.elite.label)}</span>`);
+    if (key.length) key.push(`<span>${tChip(-0.1, 'g', 2)} ${esc(_t('καλύτερα'))}</span>`, `<span>${tChip(0.1, 'r', 2)} ${esc(_t('χειρότερα'))}</span>`);
+    const many = t.starts.length > 1 || t.turns.length > 1;
+    const sub = esc(tCount(t) + ' · ' + (many ? _t('οι μέσοι όροι, με την καλύτερη προσπάθεια') : _t('οι τιμές της προσπάθειας')) + (t.prev || t.elite ? _t(' και τις συγκρίσεις') : ''));
+    const body = `<div class="gl3${cells > 4 ? '' : ' one'}" style="grid-template-columns: repeat(${cols}, minmax(0, 1fr))">${tiles.join('')}${ev}</div>${key.length ? `<div class="sl-lg tk">${key.join('')}</div>` : ''}`;
+    return tFrame('v', I, _t('Με μια ματιά'), sub, body, n, N, 'tgl', TECH_SECONDS.glance);
+  }
+
+  function vTStart(t, I, n, N) {
+    const a = t.starts[t.best.start], m = t.means.start, many = t.starts.length > 1, head = m.entryHead;
+    const sub = (key, alone) => many && ok(m.v[key]) ? _l`μ.ό. ${t.starts.length}: ${F(m.v[key], m.d[key])}` : alone;
+    const tiles = [tTile(_t('Αποδέσμευση'), a.v.blockTime, 2, 's', sub('blockTime', _t('από το σήμα'))),
+      tTile(head ? _t('Είσοδος κεφαλιού') : _t('Είσοδος'), a.v.entryDist, a.d.entryDist, I.uu, sub('entryDist', ok(a.v.entryTime) ? _l`στα ${F(a.v.entryTime)} s` : '')),
+      tTile(_t('Δελφινισμοί'), a.v.kicks, 0, '', sub('kicks', _t('υποβρύχιοι'))),
+      tTile(_t('Έξοδος'), a.v.breakoutDist, a.d.breakoutDist, I.uu, sub('breakoutDist', ok(a.v.breakoutTime) ? _l`στα ${F(a.v.breakoutTime)} s` : '')),
+      tTile(dLab(I.ev, 15) + I.u, a.v.t15, 2, 's', sub('t15', _t('από το σήμα')))].filter(q => q);
+    const body = `<div class="trk">${tStartTrack(t, I, a, 1728, 28, head)}</div><div class="tlr" style="grid-template-columns: repeat(${Math.max(1, tiles.length)}, minmax(0, 1fr))">${tiles.join('')}</div>${tPer5(I, a, 'start')}`;
+    const title = many ? _l`Η καλύτερη από ${t.starts.length} (${a.n}η): οι χρόνοι από το σήμα, οι αποστάσεις από τον τοίχο` : _t('Οι χρόνοι από το σήμα, οι αποστάσεις από τον τοίχο');
+    return tFrame('v', I, _t('Εκκίνηση'), esc(title), body, n, N, 'stp tst', TECH_SECONDS.start);
+  }
+
+  function vTTurn(t, I, n, N) {
+    const a = t.turns[t.best.turn], m = t.means.turn, many = t.turns.length > 1, M15 = dLab(I.ev, 15);
+    const sub = (key, alone) => many && ok(m.v[key]) ? _l`μ.ό. ${t.turns.length}: ${F(m.v[key], m.d[key])}` : alone;
+    const tiles = [tTile(`−5${I.u} → ` + _t('τοίχος'), a.v.in5, 2, 's', sub('in5', _t('η προσέγγιση'))),
+      tTile(_t('Χρόνος στροφής'), a.v.turnTime, 2, 's', sub('turnTime', _t('τελ. χεριά → αποκόλληση'))),
+      tTile(_t('Δελφινισμοί'), a.v.kicks, 0, '', sub('kicks', _t('υποβρύχιοι'))),
+      tTile(_t('Έξοδος'), a.v.breakoutDist, a.d.breakoutDist, I.uu, sub('breakoutDist', ok(a.v.breakoutTime) ? _l`στα ${F(a.v.breakoutTime)} s` : '')),
+      tTile(_l`Τοίχος → +${M15}${I.u}`, a.v.out15, 2, 's', sub('out15', _t('από την επαφή'))),
+      tTile(`−5 → +${M15}${I.u}`, a.v.inOut15, 2, 's', sub('inOut15', _t('όλη η στροφή')))].filter(q => q);
+    const body = `<div class="trk">${tTurnTrack(t, I, a, 1728, 28)}</div><div class="tlr${tiles.length > 5 ? ' n6' : ''}" style="grid-template-columns: repeat(${Math.max(1, tiles.length)}, minmax(0, 1fr))">${tiles.join('')}</div>${tPer5(I, a, 'turn')}`;
+    const title = many ? _l`Η καλύτερη από ${t.turns.length} (${a.n}η): οι χρόνοι από την επαφή στον τοίχο` : _t('Οι χρόνοι από την επαφή στον τοίχο');
+    return tFrame('v', I, _t('Στροφή'), esc(title), body, n, N, 'stp tst', TECH_SECONDS.turn);
+  }
+
+  /** The columns of the table of the attempts of a kind (only those that some attempt has): its name, its key, the main one. */
+  function tCols(t, I, kind, narrow) {
+    const list = kind === 'turn' ? t.turns : t.starts, M15 = dLab(I.ev, 15);
+    const cols = kind === 'turn'
+      ? [[_l`−5 → τοίχ.`, 'in5'], [_t('Στροφή'), 'turnTime'], narrow ? null : [_t('Δελφ.'), 'kicks'], [_l`Τοίχ. → +${M15}`, 'out15'], [`−5 → +${M15}`, 'inOut15', true]]
+      : [[_t('Αποδ.'), 'blockTime'], [_t('Είσοδος'), 'entryDist'], narrow ? null : [_t('Δελφ.'), 'kicks'], [_t('Έξοδος'), 'breakoutDist'], [M15 + I.u, 't15', true]];
+    return cols.filter(c => c && list.some(a => ok(a.v[c[1]])));
+  }
+
+  /**
+   * The table of the attempts of a kind: a row each (the best marked), the mean of the PDF under them. At most 'max' rows; narrow: without
+   * the kicks (the posts, the two tables of the video side by side); big: the rows of a few attempts bigger.
+   */
+  function tAttempts(t, I, kind, narrow, max, big) {
+    const list = kind === 'turn' ? t.turns : t.starts, m = t.means[kind], cols = tCols(t, I, kind, narrow), best = t.best[kind];
+    if (!list.length || !cols.length) return '';
+    const shown = list.slice(0, max);
+    const cell = (a, c) => ok(a.v[c[1]]) ? F(a.v[c[1]], a.d[c[1]]) : '–';
+    const rows = shown.map((a, i) => `<tr class="${i === best && list.length > 1 ? 'best' : ''}"><td class="l">${esc(_l`${a.n}η`)}${i === best && list.length > 1 ? ` <span class="bst">${esc(_t('καλύτερη'))}</span>` : ''}</td>` +
+      cols.map(c => `<td class="${c[2] ? 'b' : 'c'}">${cell(a, c)}</td>`).join('') + '</tr>').join('');
+    const mean = list.length > 1 ? `<tr class="mean"><td class="l">${esc(_t('μ.ό.'))}</td>${cols.map(c => `<td>${ok(m.v[c[1]]) ? F(m.v[c[1]], m.d[c[1]]) : ''}</td>`).join('')}</tr>` : '';
+    const more = list.length > shown.length ? `<div class="tmore">${esc(_l`+${list.length - shown.length} ακόμη στο PDF`)}</div>` : '';
+    return `<table class="spl tch${shown.length > 7 ? ' sm' : big && shown.length <= 4 ? ' tbig' : ''}"><thead><tr><th></th>${cols.map(c => `<th>${esc(c[0])}</th>`).join('')}</tr></thead><tbody>${rows}${mean}</tbody></table>${more}`;
+  }
+
+  function vTAttempts(t, I, n, N) {
+    const parts = [], two = t.starts.length > 0 && t.turns.length > 0;
+    if (t.starts.length) parts.push(`<div class="tat"><div class="sl-sub2">${esc(_t('Εκκινήσεις'))} <em>${esc(_l`χρόνοι από το σήμα (s) · αποστάσεις από τον τοίχο (${I.uu})`)}</em></div>${tAttempts(t, I, 'start', two, 10, true)}</div>`);
+    if (t.turns.length) parts.push(`<div class="tat"><div class="sl-sub2">${esc(_t('Στροφές'))} <em>${esc(_t('χρόνοι από την επαφή στον τοίχο (s)'))}</em></div>${tAttempts(t, I, 'turn', two, 10, true)}</div>`);
+    return tFrame('v', I, _t('Οι προσπάθειες'), esc(tCount(t) + ' · ' + _t('η καλύτερη σημειωμένη, ο μέσος όρος από κάτω')), `<div class="tats${parts.length > 1 ? ' two' : ''}">${parts.join('')}</div>`, n, N, 'tatt', TECH_SECONDS.attempts);
+  }
+
+  /**
+   * The cards of the snapshots (at most 6 on a slide of the video, 4 on a post): the whole frame of the video (Kinovea puts it in, never
+   * cut: the angles drawn on it may be at its edges) in a box of 16:9 as big as the slide lets it be, the moment, the attempt, the angle
+   * measured on it (else the comment).
+   */
+  function tSnapCards(t, post) {
+    const n = Math.min(post ? 4 : 6, t.snaps.length), cap = 125, gap = 22;
+    const W = post ? 936 : 1728, H = post ? 940 : 664;
+    // The columns and the rows of each number of snapshots; the width of a frame: the column or the height that is left, the smaller.
+    const grid = post ? [[1, 1], [1, 1], [1, 2], [2, 2], [2, 2]][n] : [[1, 1], [1, 1], [2, 1], [3, 1], [2, 2], [3, 2], [3, 2]][n];
+    const cols = grid[0], rows = grid[1];
+    // Four on a slide of the video: two by two, the words beside the frame (the frames bigger than four in a row).
+    const side = !post && n === 4;
+    let w = Math.floor(Math.min((W - gap * (cols - 1)) / cols, ((H - gap * (rows - 1)) / rows - cap) * 16 / 9)), card = w;
+    if (side) {
+      card = Math.floor((W - gap) / 2);
+      w = Math.min(Math.floor(((H - gap) / 2) * 16 / 9), card - 250);
+    }
+    const h = Math.round(w * 9 / 16);
+    return `<div class="snps${side ? ' side' : ''}" style="grid-template-columns: repeat(${cols}, ${card}px)">${t.snaps.slice(0, n).map(sn => {
+      const name = sn.event || sn.stage || _t('Στιγμιότυπο');
+      const meta = [sn.phase, sn.stage && sn.stage !== sn.event ? sn.stage : ''].filter(q => q).join(' · ');
+      const ang = sn.angle ? `<span class="ang"><i>${esc(sn.angle.name)}</i><em>${F(sn.angle.deg, 0)}°</em></span>` : sn.comment ? `<span class="cm">${esc(sn.comment)}</span>` : '';
+      return `<div class="snp"><div class="snp-img" style="height: ${h}px${side ? `; width: ${w}px` : ''}"><img src="{{SNAP:${sn.id}}}" alt=""></div><div class="snp-t"><b>${esc(name)}</b>${meta ? `<span>${esc(meta)}</span>` : ''}${ang}</div></div>`;
+    }).join('')}</div>`;
+  }
+
+  function vTSnaps(t, I, n, N) {
+    const k = Math.min(6, t.snaps.length);
+    const sub = t.snaps.length > k ? _l`${k} από τα ${t.snaps.length} στιγμιότυπα της ανάλυσης, με τις γωνίες τους` : _t('Οι στιγμές της τεχνικής από την ανάλυση, με τις γωνίες τους');
+    return tFrame('v', I, _t('Στιγμιότυπα'), esc(sub), tSnapCards(t, false), n, N, 'tsnp', TECH_SECONDS.snaps);
+  }
+
+  function vTEval(t, I, n, N) {
+    const e = t.eval;
+    const parts0 = (e.scored ? 1 : 0) + (e.well.length ? 1 : 0) + (e.fix.length ? 1 : 0);
+    // The width of the text of a point in its column, and the height of the list (its title out): as many points as fit, the others in
+    // the PDF (a line «+N ακόμη»).
+    const colW = (e.scored ? 1728 - 380 - 40 * (parts0 - 1) : 1728 - 40 * (parts0 - 2)) / Math.max(1, parts0 - (e.scored ? 1 : 0)) - 52, budget = 600;
+    const tag = k => k === 'turn' ? _t('Στροφή') : _t('Εκκίνηση');
+    const ph = k => `<span class="ph ${k === 'turn' ? 'ptu' : 'pst'}">${esc(tag(k))}</span>`;
+    const tall = (a, bad) => 28 + 34 * Math.min(2, Math.ceil((textW(upper(tag(a.kind)), 18, 1.2) + 14 + textW(a.text, 27, 1.02) + (bad && a.n > 1 ? 60 : 0)) / colW)) + (bad && a.cue ? 30 : 0) + 14;
+    const li = (a, bad) => `<li><span class="tx">${ph(a.kind)}${esc(a.text)}${bad && a.n > 1 ? ` <em class="xn">${a.bad}/${a.n}</em>` : ''}</span>${bad && a.cue ? `<small>${esc(a.cue)}</small>` : ''}</li>`;
+    const list = (arr, bad) => {
+      let used = 0, k = 0;
+      while (k < arr.length && used + tall(arr[k], bad) <= budget - (k + 1 < arr.length ? 44 : 0)) used += tall(arr[k++], bad);
+      k = Math.max(1, k);
+      return arr.slice(0, k).map(a => li(a, bad)).join('') + (arr.length > k ? `<li class="more">${esc(_l`+${arr.length - k} ακόμη στο PDF`)}</li>` : '');
+    };
+    let score = '';
+    if (e.scored) {
+      const pct = Math.round(100 * e.good / e.scored), r = 108, len = 2 * Math.PI * r;
+      const ring = `<svg viewBox="0 0 260 260" width="260" height="260"><circle cx="130" cy="130" r="${r}" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="26"/>` +
+        `<circle cx="130" cy="130" r="${r}" fill="none" stroke="${K.cyan}" stroke-width="26" stroke-linecap="round" stroke-dasharray="${(len * pct / 100).toFixed(1)} 999" transform="rotate(-90 130 130)"/>` +
+        `<text x="130" y="142" text-anchor="middle" font-size="64" font-weight="800" fill="#fff">${pct}%</text><text x="130" y="184" text-anchor="middle" font-size="24" fill="${K.dim}">${esc(_t('σωστά'))}</text></svg>`;
+      score = `<div class="ev-sc">${ring}<div class="ev-n">${e.good}<small> / ${e.scored}</small></div>${e.prev ? `<div class="ev-p">${esc(e.prev.label)}: ${e.prev.good}/${e.prev.scored} ${tChip(e.prev.d, e.prev.st, 0)}</div>` : ''}</div>`;
+    }
+    const cols = (e.well.length ? `<div class="ev-col ok"><h3>${esc(_t('✓ Σωστά'))}</h3><ul>${list(e.well, false)}</ul></div>` : '') +
+      (e.fix.length ? `<div class="ev-col fx"><h3>${esc(_t('↗ Να βελτιωθούν'))}</h3><ul>${list(e.fix, true)}</ul></div>` : '');
+    return tFrame('v', I, _t('Αξιολόγηση τεχνικής'), esc(_t('Τα κριτήρια της εκκίνησης και της στροφής, όπως τα βαθμολόγησε ο αναλυτής')),
+      `<div class="ev2 p${parts0}${score ? '' : ' nosc'}">${score}${cols}</div>`, n, N, 'tev', TECH_SECONDS.eval);
+  }
+
+  // ---- 4:5: the posts (the analysis's own numbers only)
+  function sTCover(t, I, n, N) {
+    const hasS = t.starts.length > 0, hasT = t.turns.length > 0;
+    const pill = hasS && hasT ? _t('ΕΚΚΙΝΗΣΕΙΣ & ΣΤΡΟΦΕΣ') : hasS ? _t('ΕΚΚΙΝΗΣΕΙΣ') : hasT ? _t('ΣΤΡΟΦΕΣ') : _t('ΑΞΙΟΛΟΓΗΣΗ ΤΕΧΝΙΚΗΣ');
+    const big = kind => {
+      const list = kind === 'turn' ? t.turns : t.starts, a = list[t.best[kind]], key = t.bestKey[kind];
+      if (!a || !key || !ok(a.v[key])) return '';
+      const lab = (kind === 'turn' ? _t('Στροφή') : _t('Εκκίνηση')) + ' · ' + tBestName(I, kind, key);
+      return `<div class="cv-time"><div class="lab">${esc(lab)}</div><div class="big">${F(a.v[key], a.d[key])}</div><div class="cv-sub">${esc(list.length > 1 ? _l`η καλύτερη από ${list.length}` : _t('μία προσπάθεια'))}</div></div>`;
+    };
+    const times = [big('start'), big('turn')].filter(q => q);
+    return `<section class="sl s cover tcv">
+      <div class="sl-strip"></div>
+      <div class="cv-top"><img class="cv-logo" src="{{LOGO}}" alt=""><div class="cv-kick">${inEnglish() ? '<span>TECHNIQUE ANALYSIS</span>' : 'ΤΕΧΝΙΚΗ ΑΝΑΛΥΣΗ<br><span>TECHNIQUE ANALYSIS</span>'}</div></div>
+      <div class="cv-frame"><div class="cv-img"></div><span class="pill">${esc(pill)}</span></div>
+      <div class="cv-ev">${esc(t.styleName)}${t.gender ? ` <span>${esc(t.gender)}</span>` : ''}</div>
+      <div class="cv-name">${esc(t.athlete)}</div>
+      ${t.club ? `<div class="cv-club">${esc(t.club)}</div>` : ''}
+      ${times.length ? `<div class="cv-duo${times.length > 1 ? '' : ' one'}">${times.join('')}</div>` : ''}
+      <div class="cv-where">${esc([t.where, t.date].filter(q => q).join(' · '))}</div>
+      <div class="sl-ft"><span>${esc(I.foot)}</span><span class="sl-n">${n} / ${N}</span></div>
+    </section>`;
+  }
+
+  function sTStart(t, I, n, N) {
+    const a = t.starts[t.best.start], head = t.means.start.entryHead, many = t.starts.length > 1;
+    const tiles = [tTile(_t('Αποδέσμευση'), a.v.blockTime, 2, 's', _t('από το σήμα ως τα πόδια')),
+      tTile(head ? _t('Είσοδος κεφαλιού') : _t('Είσοδος'), a.v.entryDist, a.d.entryDist, I.uu, ok(a.v.entryTime) ? _l`στα ${F(a.v.entryTime)} s` : ''),
+      tTile(_t('Δελφινισμοί'), a.v.kicks, 0, '', _t('υποβρύχιοι')),
+      tTile(_t('Έξοδος'), a.v.breakoutDist, a.d.breakoutDist, I.uu, ok(a.v.breakoutTime) ? _l`στα ${F(a.v.breakoutTime)} s` : ''),
+      tTile(dLab(I.ev, 15) + I.u, a.v.t15, 2, 's', _t('από το σήμα')),
+      tTile(_l`Έξοδος → ${dLab(I.ev, 15)}${I.u}`, a.v.bo15Vel, 2, 'm/s', _t('ταχύτητα'))].filter(q => q);
+    const sub = many ? _l`Η καλύτερη από ${t.starts.length} (${a.n}η) · από το σήμα ως τα ${dLab(I.ev, 15)}${I.u}` : _l`Από το σήμα ως τα ${dLab(I.ev, 15)}${I.u}`;
+    return tFrame('s', I, _t('Εκκίνηση'), esc(sub), `<div class="trk">${tStartTrack(t, I, a, 936, 24, head)}</div><div class="tl6">${tiles.join('')}</div>`, n, N, 'sst');
+  }
+
+  function sTTurn(t, I, n, N) {
+    const a = t.turns[t.best.turn], many = t.turns.length > 1, M15 = dLab(I.ev, 15);
+    const tiles = [tTile(`−5${I.u} → ` + _t('τοίχος'), a.v.in5, 2, 's', _t('η προσέγγιση')),
+      tTile(_t('Χρόνος στροφής'), a.v.turnTime, 2, 's', _t('τελ. χεριά → αποκόλληση')),
+      tTile(_t('Δελφινισμοί'), a.v.kicks, 0, '', _t('υποβρύχιοι')),
+      tTile(_t('Έξοδος'), a.v.breakoutDist, a.d.breakoutDist, I.uu, ok(a.v.breakoutTime) ? _l`στα ${F(a.v.breakoutTime)} s` : ''),
+      tTile(_l`Τοίχος → +${M15}${I.u}`, a.v.out15, 2, 's', _t('από την επαφή')),
+      tTile(`−5 → +${M15}${I.u}`, a.v.inOut15, 2, 's', _t('όλη η στροφή'))].filter(q => q);
+    const sub = many ? _l`Η καλύτερη από ${t.turns.length} (${a.n}η) · από τα 5${I.u} πριν ως τα ${M15}${I.u} μετά τον τοίχο` : _l`Από τα 5${I.u} πριν ως τα ${M15}${I.u} μετά τον τοίχο`;
+    return tFrame('s', I, _t('Στροφή'), esc(sub), `<div class="trk">${tTurnTrack(t, I, a, 936, 24)}</div><div class="tl6">${tiles.join('')}</div>`, n, N, 'sst');
+  }
+
+  function sTAttempts(t, I, n, N) {
+    const body = (t.starts.length > 1 ? `<div class="sl-sub2">${esc(_t('Εκκινήσεις'))} <em>${esc(_l`χρόνοι από το σήμα (s) · αποστάσεις από τον τοίχο (${I.uu})`)}</em></div>${tAttempts(t, I, 'start', true, t.turns.length > 1 ? 5 : 10)}` : '') +
+      (t.turns.length > 1 ? `<div class="sl-sub2">${esc(_t('Στροφές'))} <em>${esc(_t('χρόνοι από την επαφή στον τοίχο (s)'))}</em></div>${tAttempts(t, I, 'turn', true, t.starts.length > 1 ? 5 : 10)}` : '');
+    return tFrame('s', I, _t('Οι προσπάθειες'), esc(tCount(t) + _t(' της ανάλυσης')), body, n, N, 'satt');
+  }
+
+  function sTSnaps(t, I, n, N) {
+    const k = Math.min(4, t.snaps.length);
+    const sub = t.snaps.length > k ? _l`${k} από τα ${t.snaps.length} στιγμιότυπα της ανάλυσης, με τις γωνίες τους` : _t('Οι στιγμές της τεχνικής από την ανάλυση, με τις γωνίες τους');
+    return tFrame('s', I, _t('Στιγμιότυπα'), esc(sub), tSnapCards(t, true), n, N, 'ssnp');
+  }
+
+  /**
+   * (2.39.0) The slides of a technique analysis: { html, video, social, kinds }, one HTML page with a section per slide (as slides():
+   * class "v" for the video, "s" for the posts; Kinovea makes each a picture with its Edge). t: swimTechSlideData_ of the Apps Script.
+   * A slide only with what it shows: no start without a start, no attempts with one attempt of each kind, no snapshots or evaluation
+   * without them.
+   */
+  function techSlides(t, opts) {
+    opts = opts || {};
+    const I = techInfo(t);
+    const has = { start: t.starts.length > 0 && t.best.start >= 0, turn: t.turns.length > 0 && t.best.turn >= 0 };
+    const many = t.starts.length > 1 || t.turns.length > 1;
+    const V = [];
+    if (t.tiles.length || (t.eval && t.eval.scored)) V.push(['glance', vTGlance]);
+    if (has.start) V.push(['start', vTStart]);
+    if (has.turn) V.push(['turn', vTTurn]);
+    if (many) V.push(['attempts', vTAttempts]);
+    if (t.snaps.length) V.push(['snaps', vTSnaps]);
+    if (t.eval && (t.eval.scored || t.eval.fix.length)) V.push(['eval', vTEval]);
+    const video = V.map((v, i) => v[1](t, I, i + 1, V.length));
+    const S0 = [];
+    if (has.start || has.turn || t.snaps.length) S0.push(sTCover);
+    if (has.start) S0.push(sTStart);
+    if (has.turn) S0.push(sTTurn);
+    if (many) S0.push(sTAttempts);
+    if (t.snaps.length) S0.push(sTSnaps);
+    const social = S0.map((f, i) => f(t, I, i + 1, S0.length));
+    const title = [I.title, I.who, t.where, t.date].filter(q => q).join(' · ');
+    const html = `<!doctype html><html lang="${inEnglish() ? 'en' : 'el'}"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${SLIDE_CSS}${TECH_CSS}</style></head><body>${video.join('\n')}\n${social.join('\n')}</body></html>`;
+    return { html, video: video.length, social: social.length, kinds: V.map(v => v[0]), posts: S0.length };
+  }
+
+  /** (2.39.0) The styles of the slides of a technique analysis, after those of the race. */
+  const TECH_CSS = `
+  .sl-ev { max-width: 1500px; } .sl.s .sl-ev { max-width: 820px; }
+  .gl3 { display: grid; gap: 22px; flex: 1 1 auto; grid-auto-rows: 1fr; }
+  .gl3 .tl { display: flex; flex-direction: column; justify-content: center; } .gl3 .tl .val { font-size: 72px; } .gl3 .tl .sub { font-size: 21px; }
+  .gl3.one .tl .val { font-size: 96px; } .gl3.one .tl .sub { font-size: 25px; } .gl3.one .sl-vs { font-size: 26px; }
+  .gl3 .sl-vs { font-size: 22px; margin-top: 14px; flex-direction: column; gap: 6px; }
+  .gl3 .evt { border-color: rgba(0,200,255,0.45); background: linear-gradient(160deg, rgba(0,200,255,0.18), rgba(0,200,255,0.04)); } .gl3 .evt .val { color: #5CC8FF; }
+  .gl3 .evt.two { grid-column: span 2; flex-direction: row; align-items: center; justify-content: space-between; }
+  .evt-b { display: flex; flex-direction: column; gap: 18px; padding-right: 30px; } .evt-b span { font-size: 30px; color: #A9BACB; font-weight: 700; display: flex; align-items: baseline; gap: 14px; justify-content: flex-end; }
+  .evt-b em { font-style: normal; font-size: 22px; letter-spacing: 0.08em; text-transform: uppercase; color: #8CA0B6; font-weight: 800; } .evt-b b { font-family: 'Inter Display', 'Inter', sans-serif; font-size: 56px; color: #fff; } .evt-b b small { font-size: 30px; color: #A9BACB; font-weight: 700; }
+  .sl-lg.tk { margin-top: 22px; gap: 34px; flex-wrap: wrap; } .kk { font-weight: 800; color: #fff; background: rgba(255,255,255,0.12); padding: 2px 10px; border-radius: 6px; margin-right: 10px; }
+  .tlr { display: grid; gap: 22px; }
+  .tst .tlr .tl { padding: 26px 26px 22px; } .tst .tlr .tl .val { font-size: 66px; } .tst .sl-sub2 { margin: 30px 0 12px; }
+  .tlr.n6 .tl { padding: 24px 22px 20px; } .tlr.n6 .tl .lab { font-size: 19px; letter-spacing: 0.04em; } .tlr.n6 .tl .val { font-size: 60px; }
+  .tst .strip { margin-top: 4px; } .tst .st { border-bottom-color: #2BB3A0; padding: 20px 26px 18px; } .tst .st-v { font-size: 58px; } .tst .st-v small { font-family: 'Inter', sans-serif; font-size: 22px; color: #A9BACB; font-weight: 600; }
+  .tats { display: grid; gap: 50px; flex: 1 1 auto; align-content: start; } .tats.two { grid-template-columns: 1fr 1fr; } .tat { min-width: 0; }
+  .tat .sl-sub2 { margin: 0 0 14px; } .sl-sub2 em { font-style: normal; text-transform: none; letter-spacing: 0; font-weight: 600; color: #6F8299; font-size: 21px; margin-left: 12px; }
+  .tch { margin-bottom: 8px; } .tch th { font-size: 20px; padding: 0 14px 12px; } .tch td { font-size: 33px; padding: 18px 14px; } .tch td.b { font-size: 44px; }
+  .tats.two .tch td { font-size: 30px; padding: 16px 12px; } .tats.two .tch td.b { font-size: 40px; } .tats.two .tch th { padding: 0 12px 12px; }
+  .tch.sm td { font-size: 26px; padding: 9px 12px; } .tch.sm td.b { font-size: 32px; }
+  .tch.tbig td { font-size: 38px; padding: 24px 14px; } .tch.tbig td.b { font-size: 52px; } .tch.tbig tr.mean td { font-size: 28px; padding-top: 14px; }
+  .tats.two .tch.tbig td { font-size: 36px; padding: 22px 12px; } .tats.two .tch.tbig td.b { font-size: 48px; } .tats.two .tch.tbig tr.mean td { font-size: 27px; }
+  .tats.two .tch th, .satt .tch th { white-space: nowrap; }
+  .tch tr.best td { background: rgba(0,200,255,0.10); } .tch tr.best td.l { color: #fff; }
+  .tch .bst { font-size: 17px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #0B111A; background: #00C8FF; padding: 3px 9px; border-radius: 6px; margin-left: 8px; vertical-align: 4px; }
+  .tch tr.mean td { color: #8CA0B6; font-size: 24px; border-bottom: 0; padding-top: 10px; } .tch tr.mean td.l { font-weight: 800; }
+  .tmore { font-size: 21px; color: #8CA0B6; margin-top: 4px; }
+  .satt .sl-sub2 { margin: 14px 0 12px; }
+  .snps { display: grid; gap: 22px; flex: 1 1 auto; justify-content: center; align-content: center; }
+  .snp { display: flex; flex-direction: column; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.10); border-radius: 22px; overflow: hidden; min-width: 0; }
+  .snp-img { position: relative; flex: 0 0 auto; background: #07101C; }
+  .snp-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .snps.side .snp { flex-direction: row; } .snps.side .snp-t { justify-content: center; padding: 16px 22px; } .snps.side .snp-t b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+  .snps.side .snp-t span { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; } .snps.side .snp-t .ang { display: block; } .snps.side .snp-t .ang i { white-space: normal; display: block; }
+  .snps.side .snp-t .ang em { display: block; margin-top: 2px; font-size: 34px; }
+  .snp-t { padding: 14px 20px 16px; display: flex; flex-direction: column; gap: 4px; min-width: 0; } .snp-t b { font-size: 27px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .snp-t span { font-size: 22px; color: #A9BACB; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .snp-t .ang { color: #C9D6E3; display: flex; align-items: baseline; gap: 10px; } .snp-t .ang i { font-style: normal; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .snp-t em { font-style: normal; font-weight: 800; color: #FFD24D; font-size: 26px; flex: 0 0 auto; }
+  .ev2 { display: grid; gap: 40px; flex: 1 1 auto; align-items: start; margin-top: 10px; }
+  .ev2.p3 { grid-template-columns: 380px 1fr 1fr; } .ev2.p2 { grid-template-columns: 380px 1fr; } .ev2.p2.nosc { grid-template-columns: 1fr 1fr; } .ev2.p1 { grid-template-columns: 1fr; }
+  .ev-sc { display: flex; flex-direction: column; align-items: center; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.10); border-radius: 22px; padding: 34px 20px; }
+  .ev-sc text { font-family: 'Inter', 'DejaVu Sans', sans-serif; }
+  .ev-n { font-family: 'Inter Display', 'Inter', sans-serif; font-size: 70px; font-weight: 800; margin-top: 16px; } .ev-n small { font-size: 34px; color: #A9BACB; }
+  .ev-p { font-size: 24px; color: #C9D6E3; margin-top: 8px; }
+  .ev-col { min-width: 0; } .ev-col h3 { margin: 0 0 18px; font-size: 34px; font-weight: 800; } .ev-col.ok h3 { color: #5FE3C9; } .ev-col.fx h3 { color: #FFB27A; }
+  .ev-col ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+  .ev-col li { font-size: 27px; line-height: 1.26; background: rgba(255,255,255,0.05); border-radius: 16px; padding: 14px 20px; border-left: 6px solid rgba(255,255,255,0.25); }
+  .ev-col li .tx { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .ev-col li .ph { display: inline-block; margin: 0 12px 0 0; vertical-align: 3px; padding: 1px 8px; border-radius: 6px; background: rgba(255,255,255,0.07); }
+  .ev-col li small { display: block; font-size: 21px; color: #A9BACB; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ev-col li.more { background: none; border-left-color: transparent; color: #8CA0B6; font-size: 22px; padding: 4px 20px; }
+  .ev-col.ok li { border-left-color: #5FE3C9; } .ev-col.fx li { border-left-color: #FF9A4D; } .ev-col li.more { border-left: 0; padding-left: 26px; }
+  .ev-col .xn { font-style: normal; font-size: 20px; font-weight: 800; color: #FFB27A; background: rgba(255,154,77,0.16); padding: 1px 8px; border-radius: 6px; margin-left: 6px; }
+  .ph { display: block; font-size: 18px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 4px; } .ph.pst { color: #7FB0FF; } .ph.ptu { color: #4FD8C5; }
+  .cv-sub { font-size: 24px; color: #8CA0B6; font-weight: 600; margin-top: 2px; } .cv-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-top: auto; }
+  .cv-duo .cv-time { margin-top: 0; } .cv-duo .big { font-size: 138px; } .cv-duo.one { grid-template-columns: 1fr; } .cv-duo.one .big { font-size: 176px; }
+  .tcv .cv-where { margin-top: 12px; }
+  `;
+
   const SLIDE_CSS = `
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: #05090F; }
@@ -5064,9 +5523,81 @@ var SwimV2 = (function () {
     "Οι κορυφές: η εκκίνηση και η ώθηση από κάθε τοίχο": "The peaks: the start and the push-off from each wall",
     "Η μέση ταχύτητα κάθε 50άρι, με την εκκίνηση και τις στροφές του": "The mean speed of each 50, with its start and turns",
     "αγώνας": "race",
-    "μπλε: καλύτερα, πορτοκαλί: χειρότερα.": "blue: better, orange: worse."
+    "μπλε: καλύτερα, πορτοκαλί: χειρότερα.": "blue: better, orange: worse.",
+    // (2.39.0) the slides of a technique analysis
+    "Τεχνική ανάλυση": "Technique analysis",
+    "Kinovea Swim · Τεχνική ανάλυση": "Kinovea Swim · Technique analysis",
+    "Αποδέσμευση": "Release",
+    "υποβρύχιοι": "underwater",
+    "Χρόνος στροφής": "Turn time",
+    "τελ. χεριά → αποκόλληση": "last stroke → push-off",
+    "όλη η στροφή": "the whole turn",
+    "αποδέσμευση": "release",
+    "χρόνος στροφής": "turn time",
+    "1 εκκίνηση": "1 start",
+    "Αξιολόγηση τεχνικής": "Technique evaluation",
+    "η προηγούμενη ανάλυση της ίδιας αθλήτριας": "the previous analysis of the same athlete",
+    "η προηγούμενη ανάλυση του ίδιου αθλητή": "the previous analysis of the same athlete",
+    "καλύτερα": "better",
+    "χειρότερα": "worse",
+    "οι μέσοι όροι, με την καλύτερη προσπάθεια": "the means, with the best attempt",
+    "οι τιμές της προσπάθειας": "the values of the attempt",
+    " και τις συγκρίσεις": " and the comparisons",
+    "Με μια ματιά": "At a glance",
+    "Οι χρόνοι από το σήμα, οι αποστάσεις από τον τοίχο": "The times from the signal, the distances from the wall",
+    "η προσέγγιση": "the approach",
+    "Οι χρόνοι από την επαφή στον τοίχο": "The times from the wall contact",
+    "Δελφ.": "Kicks",
+    "Αποδ.": "Release",
+    "καλύτερη": "best",
+    "μ.ό.": "mean",
+    "Εκκινήσεις": "Starts",
+    "χρόνοι από την επαφή στον τοίχο (s)": "times from the wall contact (s)",
+    "Οι προσπάθειες": "The attempts",
+    "η καλύτερη σημειωμένη, ο μέσος όρος από κάτω": "the best marked, the mean below",
+    "Στιγμιότυπο": "Snapshot",
+    "Οι στιγμές της τεχνικής από την ανάλυση, με τις γωνίες τους": "The moments of the technique from the analysis, with their angles",
+    "Στιγμιότυπα": "Snapshots",
+    "σωστά": "done well",
+    "✓ Σωστά": "✓ Done well",
+    "↗ Να βελτιωθούν": "↗ To improve",
+    "Τα κριτήρια της εκκίνησης και της στροφής, όπως τα βαθμολόγησε ο αναλυτής": "The criteria of the start and the turn, as the analyst scored them",
+    "ΕΚΚΙΝΗΣΕΙΣ & ΣΤΡΟΦΕΣ": "STARTS & TURNS",
+    "ΕΚΚΙΝΗΣΕΙΣ": "STARTS",
+    "ΣΤΡΟΦΕΣ": "TURNS",
+    "ΑΞΙΟΛΟΓΗΣΗ ΤΕΧΝΙΚΗΣ": "TECHNIQUE EVALUATION",
+    "μία προσπάθεια": "one attempt",
+    " της ανάλυσης": " of the analysis",
+    "Στα {0}{1}": "At {0}{1}",
+    "{0} από τον τοίχο": "{0} from the wall",
+    "Τοίχος → +{0}{1}": "Wall → +{0}{1}",
+    "τοίχος → +{0}{1}": "wall → +{0}{1}",
+    "τοίχος → +10{0}": "wall → +10{0}",
+    "{0} εκκινήσεις": "{0} starts",
+    "Υποβρύχια φάση · {0} δελφ.": "Underwater phase · {0} kicks",
+    "Ως τα {0}{1}": "To {0}{1}",
+    "Τοίχος → +5{0}": "Wall → +5{0}",
+    "Ταχύτητα ανά 5{0}": "Speed by 5{0}",
+    "μ.ό. {0} · καλύτερη {1}": "mean of {0} · best {1}",
+    "μ.ό. {0} προσπαθειών": "mean of {0} attempts",
+    "σωστά · {0}%": "done well · {0}%",
+    "μ.ό. {0}: {1}": "mean of {0}: {1}",
+    "Η καλύτερη από {0} ({1}η): οι χρόνοι από το σήμα, οι αποστάσεις από τον τοίχο": "The best of {0} (no. {1}): the times from the signal, the distances from the wall",
+    "Η καλύτερη από {0} ({1}η): οι χρόνοι από την επαφή στον τοίχο": "The best of {0} (no. {1}): the times from the wall contact",
+    "−5 → τοίχ.": "−5 → wall",
+    "Τοίχ. → +{0}": "Wall → +{0}",
+    "{0}η": "{0}",
+    "+{0} ακόμη στο PDF": "+{0} more in the PDF",
+    "χρόνοι από το σήμα (s) · αποστάσεις από τον τοίχο ({0})": "times from the signal (s) · distances from the wall ({0})",
+    "{0} από τα {1} στιγμιότυπα της ανάλυσης, με τις γωνίες τους": "{0} of the {1} snapshots of the analysis, with their angles",
+    "η καλύτερη από {0}": "the best of {0}",
+    "Έξοδος → {0}{1}": "Breakout → {0}{1}",
+    "Η καλύτερη από {0} ({1}η) · από το σήμα ως τα {2}{3}": "The best of {0} (no. {1}) · from the signal to {2}{3}",
+    "Από το σήμα ως τα {0}{1}": "From the signal to {0}{1}",
+    "Η καλύτερη από {0} ({1}η) · από τα 5{2} πριν ως τα {3}{4} μετά τον τοίχο": "The best of {0} (no. {1}) · from 5{2} before to {3}{4} after the wall",
+    "Από τα 5{0} πριν ως τα {1}{2} μετά τον τοίχο": "From 5{0} before to {1}{2} after the wall"
   }/*EN*/;
 
-  return { document, slides, fromScript, analyse, recommendations, blank, aligned, num, ok, fmt: { F, S, T },
+  return { document, slides, techSlides, fromScript, analyse, recommendations, blank, aligned, num, ok, fmt: { F, S, T },
     missing: () => Array.from(MISSING), english: () => SWIM_V2_EN, strips: { startStrip, turnStrip, spreadLabels, textW } };
 })();
