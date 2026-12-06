@@ -34,8 +34,9 @@ function swim25(times, strokes, push) {
 }
 
 /** A comparison as Kinovea keeps it (SwimTestSnapshot). */
-function snapshot(times, strokes, values, label, same, push) {
+function snapshot(times, strokes, values, label, same, push, ppc) {
   const s = swim25(times, strokes, push);
+  if (ppc === 1) s.rows.forEach(r => { if (r.clean) { r.sr = r.n * 60 / r.seg; r.sl = r.v * 60 / r.sr; s.sr = r.sr; s.sl = r.sl; } });
   const T = {}, N = {}, V = {};
   s.rows.forEach(r => { T[r.d] = r.t; N[r.d] = r.n; V[r.d] = r.v; });
   return { Key: 'old|1', Athlete: same ? 'Αθλητής Δείγμα' : 'Αθλήτρια Δείγμα Β', AthleteId: '', Gender: 'Ανδρών', Style: 'fs', Date: '15.11.2026',
@@ -108,10 +109,11 @@ assert.strictEqual((r.v2.slides.html.match(/src="\{\{LOGO\}\}"/g) || []).length,
 // ---- 2) A swim from the water against another swimmer: no start, the push-off at t = 0.
 const pushValues = { pushReaction: 0.62, underwater: 3.30, kicks: 6, kickRate: 1.82, kickDist: 1.17, breakoutTime: 3.30, breakoutDist: 8.2, uwVel: 2.12, bo15Vel: 1.68,
   firstStroke: 3.36, out5: 1.80, out10: 4.37, out15: 7.35 };
-const other = snapshot([1.75, 4.45, 7.50, 10.55, 13.70], [0, 2.5, 3, 3, 2.5], { underwater: 2.7, kicks: 5, breakoutDist: 7.0, out15: 7.50 }, 'Αθλήτρια Δείγμα Β · Κολ. 3', false, true);
+const other = snapshot([1.75, 4.45, 7.50, 10.55, 13.70], [0, 2.5, 3, 3, 2.5], { underwater: 2.7, kicks: 5, breakoutDist: 7.0, out15: 7.50 }, 'Αθλήτρια Δείγμα Β · Κολ. 3', false, true, 1);
 const pushRace = race('swt2', 'push', [{ id: 'swP', kind: 'turn', wall: 0, attempt: 1, label: 'Κολύμβηση 1', values: pushValues, swimTest: true,
   swim: swim25([1.80, 4.37, 7.35, 10.37, 13.46], [0, 2, 2.5, 2.5, 2], true), swimCompare: other }]);
 pushRace.style = 'fly';
+pushRace.dakZones = { n: 20, elite: 10.2, high: 10.9, avg: 12.0 };
 pushRace.tech.phases[0].swim.rows.forEach(x => { if (x.clean) { x.sr = x.n * 60 / x.seg; x.sl = x.v * 60 / x.sr; } });
 r = call({ action: 'pdf', v2: true, race: pushRace });
 assert.ok(r.ok && r.v2, JSON.stringify(r).slice(0, 300));

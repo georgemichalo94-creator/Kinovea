@@ -4211,7 +4211,7 @@ var SwimV2 = (function () {
       if (ok(dd)) g += Tx(X(d), y0 + h + 49 * fs, S(dd), { fs: 10, c: dd < 0 ? '#1C55B8' : dd > 0 ? '#A24A07' : '#5B6B7B', w: 800 });
     });
     g += Tx(X(0), y0 + h + 34 * fs, _t('χρόνος'), { fs: 9.5, c: '#5B6B7B', a: 'start', w: 700 });
-    if (c) g += Tx(X(0), y0 + h + 49 * fs, 'vs ' + c.label, { fs: 9, c: '#8A97A6', a: 'start' });
+    if (c) g += Tx(X(0), y0 + h + 49 * fs, _t('vs σύγκριση'), { fs: 9, c: '#8A97A6', a: 'start' });
     return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="Inter, sans-serif">${g}</svg>`;
   }
 
@@ -4368,11 +4368,12 @@ var SwimV2 = (function () {
     const lo = ok(Z.min) && Z.min < Z.elite ? Z.min : Math.max(0, Math.floor((Z.elite - 0.6 * span) * 2 + 1e-9) / 2);
     const hi = ok(Z.max) && Z.max > Z.avg ? Z.max : Math.ceil((Z.avg + 0.6 * span) * 2 - 1e-9) / 2;
     const X = v => 8 + (W - 16) * (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo), y = 24, h = 12, cuts = [lo, Z.elite, Z.high, Z.avg, hi];
-    const Tx = (x, y0, s, o) => `<text x="${(+x).toFixed(1)}" y="${(+y0).toFixed(1)}" font-size="${o.fs || 10}" fill="${o.c || '#5B6B7B'}" text-anchor="middle" font-weight="${o.w || 500}"${o.ls ? ` letter-spacing="${o.ls}"` : ''}>${esc(s)}</text>`;
+    const Tx = (x, y0, s, o) => `<text x="${(+x).toFixed(1)}" y="${(+y0).toFixed(1)}" font-size="${o.fs || 10}" fill="${o.c || '#5B6B7B'}" text-anchor="${o.a || 'middle'}" font-weight="${o.w || 500}"${o.ls ? ` letter-spacing="${o.ls}"` : ''}>${esc(s)}</text>`;
+    const edge = x0 => x0 < 26 ? 'start' : x0 > W - 26 ? 'end' : 'middle';
     let g = '';
     for (let k = 0; k < 4; k++) g += `<rect x="${X(cuts[k])}" y="${y}" width="${Math.max(0, X(cuts[k + 1]) - X(cuts[k]))}" height="${h}" fill="${DAK_COLOR[k]}"/>` + Tx((X(cuts[k]) + X(cuts[k + 1])) / 2, y + h + 14, DAK_ZONE[k], { fs: 8.5, c: DAK_INK_SW[k], w: 800, ls: '0.06em' });
     [Z.elite, Z.high, Z.avg].forEach(v => { g += Tx(X(v), y + h + 26, F(v), { fs: 8, c: '#8A97A6' }); });
-    if (ok(m.dak)) g += `<path d="M${X(m.dak)},${y - 2} l-6,-9 h12 Z" fill="${C.ink}"/>` + Tx(X(m.dak), y - 14, F(m.dak), { fs: 10, c: C.ink, w: 800 });
+    if (ok(m.dak)) g += `<path d="M${X(m.dak)},${y - 2} l-6,-9 h12 Z" fill="${C.ink}"/>` + Tx(edge(X(m.dak)) === 'start' ? X(m.dak) - 6 : edge(X(m.dak)) === 'end' ? X(m.dak) + 6 : X(m.dak), y - 14, F(m.dak), { fs: 10, c: C.ink, w: 800, a: edge(X(m.dak)) });
     if (m.cmp && ok(m.cmp.dak)) g += `<path d="M${X(m.cmp.dak)},${y + h + 1} l-5,8 h10 Z" fill="#8A97A6"/>`;
     return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="Inter, sans-serif">${g}</svg>`;
   }
@@ -4391,7 +4392,7 @@ var SwimV2 = (function () {
     const total = `<tr class="sum"><td class="l">0–25 μ.</td><td>${ok(m.t25) ? F(m.t25) : '–'}</td><td>${ok(m.t25) ? F(m.t25) : '–'}</td><td>${ok(avgV) ? F(avgV) : '–'}</td>` +
       (c ? `<td>${ok(avgV) && ok(cAvg) ? chip(swD(avgV, cAvg), 'higher') : ''}</td>` : '') + `<td>${ok(m.strokeMarks) && m.strokeMarks > 0 ? swN(m.strokeMarks) : '–'}</td><td class="dim">–</td><td class="dim">–</td></tr>`;
     const table = _l`<table class="tbl sm swt-t"><thead><tr><th>Τμήμα</th><th>Χρόνος<br>τμήματος</th><th>Ενδιάμεσος</th><th>Ταχύτητα<br>m/s</th>` +
-      (c ? `<th>vs<br>${esc(c.label)}</th>` : '') + _l`<th>Χεριές</th><th>Συχνότητα<br>κύκλ./λ.</th><th>Μήκος<br>κύκλου μ.</th></tr></thead><tbody>` + rows + total + '</tbody></table>';
+      (c ? `<th>${_t('vs<br>σύγκριση')}</th>` : '') + _l`<th>Χεριές</th><th>Συχνότητα<br>κύκλ./λ.</th><th>Μήκος<br>κύκλου μ.</th></tr></thead><tbody>` + rows + total + '</tbody></table>';
     const z = swZone(I, m.dak);
     const dakText = ok(m.dak)
       ? `<b>${esc(_l`ΔΑΚ ${F(m.dak)}`)}${z >= 0 ? ' · ' + esc(_l`ζώνη ${DAK_ZONE[z]}`) : ''}</b><br>` + esc(_l`ΔΑΚ = (χεριές + χρόνος από τα 15 ως τα 25 μ.) ÷ 1.0 = (${swN(m.dakStrokes)} + ${F(m.dakTime)}) ÷ 1.0, όπως στην ανάλυση αγώνα σε πισίνα 25μ.`) +
@@ -4482,7 +4483,7 @@ var SwimV2 = (function () {
     const table = _l`<table class="spl tch tbig"><thead><tr><th></th><th>Ενδιάμεσος</th><th>m/s</th><th>Χεριές</th><th>Συχνότητα</th><th>Μήκος κύκλου</th></tr></thead><tbody>` + rows + '</tbody></table>' +
       (ok(m.dak) ? `<div class="swt-dak">${esc(_l`ΔΑΚ ${F(m.dak)} = (${swN(m.dakStrokes)} χεριές + ${F(m.dakTime)} s) από τα 15 ως τα 25 μ.`)}</div>` : '');
     const titleV = _l`Κολύμβηση ${m.n}` + (c ? ' · ' + _l`σύγκριση: ${c.label}` : '');
-    const video = [tFrame('v', TI, _t('Με μια ματιά'), esc(titleV), glanceBody(1728, 520), 1, 2, 'swt-v', 8),
+    const video = [tFrame('v', TI, _t('Με μια ματιά'), esc(titleV), glanceBody(1728, 430), 1, 2, 'swt-v', 8),
       tFrame('v', TI, _t('Τα 25 μ. ανά 5 μ.'), esc(_t('Όπως στην ανάλυση αγώνα: συχνότητα και μήκος κύκλου στην καθαρή κολύμβηση (15–20 μ.).')), table, 2, 2, 'swt-v', 6)];
     const cover = `<section class="sl s cover tcv">
       <div class="sl-strip"></div>
@@ -5983,6 +5984,8 @@ var SwimV2 = (function () {
     "Η καλύτερη από {0} ({1}η) · από τα 5{2} πριν ως τα {3}{4} μετά τον τοίχο": "The best of {0} (no. {1}) · from 5{2} before to {3}{4} after the wall",
     "Από τα 5{0} πριν ως τα {1}{2} μετά τον τοίχο": "From 5{0} before to {1}{2} after the wall",
     // (2.40.0) The technique analysis of swimming (the swims of 25 m).
+    "vs<br>σύγκριση": "vs<br>comparison",
+    "vs σύγκριση": "vs comparison",
     "25μ. {0}": "25m {0}",
     "50μ. {0}{1} (πισίνα 25μ.)": "50m {0}{1} (25m pool)",
     "Kinovea Swim · Τεχνική ανάλυση κολύμβησης": "Kinovea Swim · Swim technique analysis",
