@@ -256,6 +256,10 @@ namespace Kinovea.ScreenManager
                 .Select(m => rel(m.Timestamp)).OrderBy(t => t).ToList();
             double after = phase.Breakout.HasValue ? phase.Breakout.Value - 0.35 : (phase.Kind == SwimPhaseKind.Turn ? phase.Pushoff ?? 0 : phase.Entry ?? 0);
             run.Strokes = strokes.Where(t => t >= after && t <= after + DepartureSeconds).ToList();
+            // (2.54.0) A swim of 25 m: its strokes up to its end (in a pool of 50 m the stroke marked after the 25 m is only for the count at
+            // the mark, SwimTest25.StrokeAfterMarked).
+            if (phase.SwimTest && phase.Touch.HasValue)
+                run.Strokes = run.Strokes.Where(t => t <= phase.Touch.Value + 1e-6).ToList();
             if (phase.Kind == SwimPhaseKind.Turn)
                 run.ApproachStrokes = strokes.Where(t => t < 0 && t >= -ApproachSeconds && (!phase.RotationStart.HasValue || t < phase.RotationStart.Value)).ToList();
 

@@ -66,6 +66,18 @@ namespace Kinovea.ScreenManager
         /// <summary>The strokes marked in the attempt up to the touch (C), the kicks marked before the breakout.</summary>
         public int StrokeMarks;
 
+        /// <summary>
+        /// A pool of 50 m: the stroke after the 25 m that the strokes of the 20–25 count to, as at the 25 of a race of 50 m (SwimCalculator
+        /// counts the strokes at a mark between the strokes on each side of it; at a touch the count stops at the last stroke). The first one
+        /// marked after the end (C after W or T, within StrokeAfterSeconds), else one at the pace of the last cycle when it comes after the end
+        /// (estimated), else none (the count stops at the last stroke). The rate, the length and the ΔΑΚ of the 15–25 have it.
+        /// </summary>
+        public bool StrokeAfterMarked;
+        public bool StrokeAfterEstimated;
+
+        /// <summary>The longest time after the end for a stroke to be the one after the 25 m (a later one is not the next stroke).</summary>
+        public const double StrokeAfterSeconds = 3.0;
+
         public SwimRow Row(int d)
         {
             return Computed == null ? null : Computed.Rows.FirstOrDefault(r => r.D == d);
@@ -171,15 +183,52 @@ namespace Kinovea.ScreenManager
                 }
             }
 
-            if (touch != null)
-                r.Marks.Add(new SwimMark { Type = SwimMarkType.Split, Timestamp = touch.Timestamp, Distance = Length });
             m.StrokeMarks = r.Marks.Count(x => x.Type == SwimMarkType.Stroke);
+            if (touch != null)
+            {
+                r.Marks.Add(new SwimMark { Type = SwimMarkType.Split, Timestamp = touch.Timestamp, Distance = Length });
+                if (m.HeadAt25)
+                    AddStrokeAfter(m, r, window, end, timing);
+            }
 
             m.Race = r;
             m.Computed = SwimCalculator.Compute(r, timing, rounding);
             BackstrokePull(m);
             m.Block = BlockOf(m);
             return m;
+        }
+
+        /// <summary>
+        /// A pool of 50 m: the stroke after the 25 m in the race of the swim (StrokeAfterMarked, StrokeAfterEstimated). The marked one when it
+        /// is there, else one at the pace of the last cycle (in freestyle and backstroke from a hand to the same hand) when it comes after the
+        /// end; never one that the swimmer would have taken before the 25 m without a mark (the count then stops at the last stroke).
+        /// </summary>
+        private static void AddStrokeAfter(SwimTest25 m, SwimRace r, List<SwimMark> window, long end, SwimTiming timing)
+        {
+            SwimMark after = window.FirstOrDefault(x => x.Type == SwimMarkType.Stroke && x.Timestamp > end);
+            if (after != null && timing.Seconds(after.Timestamp, end) <= StrokeAfterSeconds)
+            {
+                r.Marks.Add(new SwimMark { Type = SwimMarkType.Stroke, Timestamp = after.Timestamp });
+                m.StrokeAfterMarked = true;
+                return;
+            }
+
+            int ppc = SwimPresets.PressesPerCycle(r.Style);
+            List<long> strokes = r.Marks.Where(x => x.Type == SwimMarkType.Stroke && x.Timestamp <= end).Select(x => x.Timestamp).OrderBy(t => t).ToList();
+            if (strokes.Count < ppc + 1)
+                return;
+
+            long last = strokes[strokes.Count - 1];
+            double step = timing.Seconds(last, strokes[strokes.Count - 1 - ppc]) / ppc;
+            if (step <= 0)
+                return;
+
+            long next = timing.Timestamp(step, last);
+            if (next <= end)
+                return;
+
+            r.Marks.Add(new SwimMark { Type = SwimMarkType.Stroke, Timestamp = next });
+            m.StrokeAfterEstimated = true;
         }
 
         /// <summary>
@@ -310,6 +359,8 @@ namespace Kinovea.ScreenManager
             if (vClean.HasValue) o["vClean"] = Math.Round(vClean.Value, 4);
             o["strokeMarks"] = StrokeMarks;
             o["pool"] = Pool;
+            if (StrokeAfterMarked || StrokeAfterEstimated)
+                o["strokeAfter"] = StrokeAfterMarked ? "marked" : "estimated";
             return o;
         }
     }

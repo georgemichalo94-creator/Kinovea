@@ -4145,6 +4145,9 @@ var SwimV2 = (function () {
     const pick = (x, y) => ok(num(x)) ? num(x) : y;
     return { id: String(p.id || ''), n: num(p.attempt) > 0 ? num(p.attempt) : i + 1, push: s.push === true, pool: num(s.pool) === 50 ? 50 : 25, rows, at, t25: at(25), t15: at(15),
       strokes: num(s.strokes), vel: num(s.vel), dak: num(s.dak), dakStrokes: num(s.dakStrokes), dakTime: num(s.dakTime), strokeMarks: num(s.strokeMarks),
+      // (2.41.0) The strokes of the 25 m as the rows of the table add up (the race: in a pool of 50 m to the stroke after the 25, in
+      // backstroke without the pull of the breakout); the marks only when Kinovea did not send them.
+      nStrokes: pick(s.strokes, num(s.strokeMarks)),
       sr: pick(s.sr, clean ? clean.sr : NaN), sl: pick(s.sl, clean ? clean.sl : NaN), vClean: pick(s.vClean, clean ? clean.v : NaN), v, cmp: swimCmpOf(p.swimCompare) };
   }
 
@@ -4209,7 +4212,7 @@ var SwimV2 = (function () {
     if (!m.push && ok(entry)) g += Tx((X(0) + X(entry)) / 2, y0 + h * 0.62, _t('πτήση'), { fs: 10, c: '#3D4B5C', w: 700, halo: col.fl });
     if (ok(uw0) && ok(out) && out > uw0) g += Tx((X(uw0) + X(out)) / 2, y0 + h * 0.62, (m.push ? _t('απώθηση και υποβρύχια') : _t('υποβρύχια')) + (ok(kicks) ? _l` · ${kicks} δελφινισμοί` : ''), { fs: 10, c: '#0E6B62', w: 700, halo: col.uw });
     const swimFrom = ok(out) ? out : 15, swimTo = I.p50 ? 25 : 20;
-    g += Tx((X(swimFrom) + X(swimTo)) / 2, y0 + h * 0.62, _t('κολύμβηση') + (ok(m.strokeMarks) && m.strokeMarks > 0 ? _l` · ${m.strokeMarks} χεριές` : ''), { fs: 10, c: '#1C55B8', w: 700, halo: col.sw });
+    g += Tx((X(swimFrom) + X(swimTo)) / 2, y0 + h * 0.62, _t('κολύμβηση') + (ok(m.nStrokes) && m.nStrokes > 0 ? _l` · ${swN(m.nStrokes)} χεριές` : ''), { fs: 10, c: '#1C55B8', w: 700, halo: col.sw });
     if (!I.p50) g += Tx((X(20) + X(25)) / 2, y0 + h * 0.62, _t('τερματισμός'), { fs: 10, c: '#1C55B8', w: 700, halo: col.fin });
     if (!m.push && ok(entry)) g += `<path d="M${X(entry)},${y0 - 2} l-5,-8 h10 Z" fill="#0E6B62"/>` + Tx(X(entry), y0 - 14 * fs, _l`είσοδος ${F(entry, 1)}${I.u}`, { fs: 9.5, c: '#0E6B62', w: 800 });
     if (m.push) g += Tx(X(0), y0 - 14 * fs, _t('αποκόλληση από τον τοίχο · t = 0'), { fs: 9.5, c: '#0E6B62', w: 800, a: 'start' });
@@ -4404,7 +4407,7 @@ var SwimV2 = (function () {
     }).join('');
     const avgV = ok(m.t25) ? 25 / Number(F(m.t25)) : NaN, cAvg = c && ok(c.t25) ? 25 / Number(F(c.t25)) : NaN;
     const total = `<tr class="sum"><td class="l">0–25 μ.</td><td>${ok(m.t25) ? F(m.t25) : '–'}</td><td>${ok(m.t25) ? F(m.t25) : '–'}</td><td>${ok(avgV) ? F(avgV) : '–'}</td>` +
-      (c ? `<td>${ok(avgV) && ok(cAvg) ? chip(swD(avgV, cAvg), 'higher') : ''}</td>` : '') + `<td>${ok(m.strokeMarks) && m.strokeMarks > 0 ? swN(m.strokeMarks) : '–'}</td><td class="dim">–</td><td class="dim">–</td></tr>`;
+      (c ? `<td>${ok(avgV) && ok(cAvg) ? chip(swD(avgV, cAvg), 'higher') : ''}</td>` : '') + `<td>${ok(m.nStrokes) && m.nStrokes > 0 ? swN(m.nStrokes) : '–'}</td><td class="dim">–</td><td class="dim">–</td></tr>`;
     const table = _l`<table class="tbl sm swt-t"><thead><tr><th>Τμήμα</th><th>Χρόνος<br>τμήματος</th><th>Ενδιάμεσος</th><th>Ταχύτητα<br>m/s</th>` +
       (c ? `<th>${_t('vs<br>σύγκριση')}</th>` : '') + _l`<th>Χεριές</th><th>Συχνότητα<br>κύκλ./λ.</th><th>Μήκος<br>κύκλου μ.</th></tr></thead><tbody>` + rows + total + '</tbody></table>';
     const z = swZone(I, m.dak);

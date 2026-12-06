@@ -66,7 +66,7 @@ const phases = [
 ];
 let r = call({ action: 'pdf', v2: true, slides: true, race: race('swt1', 'dive', phases) });
 assert.ok(r.ok, JSON.stringify(r).slice(0, 400));
-assert.strictEqual(r.version, '2.40.0');
+assert.strictEqual(r.version, '2.41.0');
 assert.ok(r.v2 && typeof r.v2.html === 'string', 'the pages of the swims: ' + JSON.stringify(r).slice(0, 300));
 assert.ok(!r.pdf, 'no PDF of the sheet');
 assert.strictEqual(r.v2.pages, 4, 'two pages for every swim');
@@ -143,6 +143,8 @@ const p50Race = race('swt5', 'dive', [{ id: 'sw50', kind: 'start', wall: 0, atte
   swim: swim25p50([1.62, 4.05, 6.95, 9.75, 12.50], [0, 2, 5, 5, 5]) }]);
 p50Race.pool = 50;
 p50Race.tech.snapshots = [];
+// (2.41.0) The marks to the 25 (16) and the strokes of the rows (17: to the stroke after the 25, as the race counts them).
+p50Race.tech.phases[0].swim.strokeMarks = 16;
 r = call({ action: 'pdf', v2: true, slides: true, race: p50Race });
 assert.ok(r.ok && r.v2, JSON.stringify(r).slice(0, 300));
 const w = strip(r.v2.html), w1 = strip(r.v2.html.split('<div class="page')[1]);
@@ -152,6 +154,9 @@ assert.ok(w1.indexOf('>' + F(10 / (2.80 + 2.75)) + '<') > 0, 'its speed: its 10 
 const sw50 = p50Race.tech.phases[0].swim;
 assert.ok(w1.indexOf(F(sw50.sr, 1)) > 0 && w1.indexOf(F(sw50.sl)) > 0, 'its rate and its length as they came');
 assert.ok(w1.indexOf('τερματισμός') < 0, 'no finish at 25 m in a pool of 50 m');
+assert.ok(w1.indexOf('· 17 χεριές') > 0 && w.indexOf('· 16 χεριές') < 0, 'the strokes of the strip as the rows add up (17), not the marks (16)');
+const sum50 = (r.v2.html.match(/<tr class="sum">[\s\S]*?<\/tr>/) || [''])[0];
+assert.ok(sum50.indexOf('<td>17</td>') > 0, 'the total of the table the sum of its rows: ' + sum50.slice(0, 300));
 assert.ok(w.indexOf('με τον τύπο της ανάλυσης αγώνα (ανά 10 μ.)') > 0 && w.indexOf('σε πισίνα 25μ.') < 0, 'the ΔΑΚ with the formula of the race');
 assert.ok(w.indexOf('Όπως στην ανάλυση αγώνα σε πισίνα 50μ.') > 0, 'the table every 5 m as in a pool of 50 m');
 assert.ok(!BAD.test(w) && r.v2.slides && !BAD.test(strip(r.v2.slides.html)), 'nothing missing written, its slides');

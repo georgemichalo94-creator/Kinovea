@@ -26,6 +26,7 @@ namespace Kinovea.ScreenManager
         private Label lblSwimPhaseInfo;
         private Label lblSwSignalTitle, lblSwFeetTitle, lblSwEntryTitle, lblSwSplitsTitle, lblSwTouchTitle, lblSwimHint;
         private Label lblSwSignal, lblSwReaction, lblSwFeet, lblSwEntry, lblSwKicks, lblSwBreakout, lblSwSplits, lblSwStrokes, lblSwTouch;
+        private Label lblSwStrokesNote;
         private Button btnSwim25;
         private ComboBox cmbSwimCompare;
         private Label lblSwimCompare;
@@ -97,8 +98,10 @@ namespace Kinovea.ScreenManager
                 SwimLang.T("Το κεφάλι περνά τα 5, 10, 15 και 20 μ. (με τη σειρά, ή με τα κουμπιά για συγκεκριμένη απόσταση). Σε πισίνα 50 μ. και τα 25 μ."), lblSwSplits,
                 SwimOffsetButton("5", 5), SwimOffsetButton("10", 10), SwimOffsetButton("15", 15), SwimOffsetButton("20", 20), btnSwim25);
             lblSwStrokes = ValueLabel();
+            // (2.54.0) A pool of 50 m: the stroke after the 25 m (marked, at the pace of the last cycle, or none), on its own line when narrow.
+            lblSwStrokesNote = new Label { AutoSize = true, ForeColor = SwimTheme.Dim, Margin = new Padding(3, 8, 8, 3), Text = "" };
             AddEventRow(t, SwimLang.T("Χεριές"), PlayerScreenCommands.SwimStroke, SwimLang.T("Χεριά"),
-                SwimLang.T("Ελεύθερο/ύπτιο: κάθε είσοδος χεριού. Πεταλούδα/πρόσθιο: κάθε κύκλος. Όπως στην ανάλυση αγώνα."), lblSwStrokes);
+                SwimLang.T("Ελεύθερο/ύπτιο: κάθε είσοδος χεριού. Πεταλούδα/πρόσθιο: κάθε κύκλος. Όπως στην ανάλυση αγώνα."), lblSwStrokes, lblSwStrokesNote);
             lblSwTouch = ValueLabel();
             lblSwTouchTitle = AddEventRow(t, SwimLang.T("Άγγιγμα στα 25 μ."), PlayerScreenCommands.SwimWallContact, SwimLang.T("Άγγιγμα"),
                 SwimLang.T("Το χέρι αγγίζει τον τοίχο στα 25 μ.: ο χρόνος της κολύμβησης. Σε πισίνα 50 μ.: το κεφάλι στα 25 μ. (W ή T). Ένα σε κάθε κολύμβηση: ξανά το W το μετακινεί."), lblSwTouch);
@@ -131,6 +134,7 @@ namespace Kinovea.ScreenManager
             gridSwim25.Height = 168;
             gridSwim25.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             lblSwimHint = new Label { Dock = DockStyle.Top, Height = 34, ForeColor = SwimTheme.Dim };
+            lblSwimHint.SizeChanged += (s, e) => FitHint(lblSwimHint);
             gridSwimStart = CreateTechGrid();
             // On a short window (a laptop) the page scrolls: the whole 25 m every 5 m and the values of the swims below the marks, each in its
             // height (not squeezed out of the page under the marks).
@@ -209,9 +213,11 @@ namespace Kinovea.ScreenManager
             lblSwTouchTitle.Text = head ? SwimLang.T("Τα 25 μ. (κεφάλι, W ή T)") : SwimLang.T("Άγγιγμα στα 25 μ.");
             btnSwim25.Visible = head;
             lblSwimHint.Text = (head
-                    ? SwimLang.T("Όπως στην ανάλυση αγώνα σε πισίνα 50 μ.: χεριές στα σημάδια, συχνότητα και μήκος κύκλου στην καθαρή κολύμβηση (15–25 μ.), ΔΑΚ = (χεριές + χρόνος 15→25) ÷ 1.0. ")
+                    ? SwimLang.T("Όπως στην ανάλυση αγώνα σε πισίνα 50 μ.: χεριές στα σημάδια, συχνότητα και μήκος κύκλου στην καθαρή κολύμβηση (15–25 μ.), ΔΑΚ = (χεριές + χρόνος 15→25) ÷ 1.0. ") +
+                      SwimLang.T("Μετά τα 25 μ. πάτα C και στην επόμενη χεριά (οι χεριές 20–25 ως εκεί, όπως στα 25 ενός αγώνα 50 μ.). ")
                     : SwimLang.T("Όπως στην ανάλυση αγώνα: χεριές στα σημάδια, συχνότητα και μήκος κύκλου στην καθαρή κολύμβηση (15–20 μ.), ΔΑΚ = (χεριές + χρόνος 15→25) ÷ 1.0. ")) +
                 SwimLang.T("Χρόνοι από το σήμα (από μέσα: από την αποκόλληση). Κάτω: οι τιμές της εκκίνησης ή της αποκόλλησης κάθε κολύμβησης.");
+            FitHint(lblSwimHint);
 
             if (!race.IsTraining || string.IsNullOrEmpty(race.SwimTest))
                 lblSwimPhaseInfo.Text = SwimLang.T("Το βίντεο δεν είναι κολύμβηση 25 μ.: διάλεξε «Κολύμβηση 25 μ.» στο «Είδος βίντεο» (καρτέλα Αγώνας).");
@@ -265,9 +271,15 @@ namespace Kinovea.ScreenManager
             lblSwSplits.Text = parts.Count > 0 ? string.Join(" · ", parts.ToArray()) + " s" : "–";
             // The rate and the length of the clean swimming as the panel and the report have them (weighted by the time of its segments).
             SwimBlock block = swim != null ? swim.Block : null;
-            lblSwStrokes.Text = swim == null || swim.StrokeMarks == 0 ? "–" : swim.StrokeMarks.ToString(CultureInfo.InvariantCulture) +
+            // The strokes of the 25 m as the rows add up (the race: in a pool of 50 m to the stroke after the 25, in backstroke without the
+            // pull of the breakout), as the 0–25 below and the report; the marks while the rows have none.
+            lblSwStrokes.Text = swim == null || swim.StrokeMarks == 0 ? "–"
+                : (block != null && block.Strokes.HasValue ? NumberOf(block.Strokes.Value) : swim.StrokeMarks.ToString(CultureInfo.InvariantCulture)) +
                 (block != null && block.Sr.HasValue ? SwimLang.T(" · συχνότητα ") + block.Sr.Value.ToString("0.0", CultureInfo.InvariantCulture) : "") +
                 (block != null && block.Sl.HasValue ? SwimLang.T(" · μήκος κύκλου ") + block.Sl.Value.ToString("0.00", CultureInfo.InvariantCulture) + SwimLang.T(" μ.") : "");
+            lblSwStrokesNote.Text = !head || swim == null || !swim.Final.HasValue || swim.StrokeAfterMarked ? ""
+                : swim.StrokeAfterEstimated ? SwimLang.T("η χεριά μετά τα 25 μ. με τον ρυθμό (C για την πραγματική)")
+                : SwimLang.T("χωρίς χεριά μετά τα 25 μ.: C στην επόμενη χεριά");
             lblSwTouch.Text = swim != null && swim.Final.HasValue
                 ? sec(swim.Final) + (swim.Block != null && swim.Block.Dak.HasValue ? " · ΔΑΚ " + swim.Block.Dak.Value.ToString("0.00", CultureInfo.InvariantCulture) : "")
                 : "–";
@@ -281,6 +293,18 @@ namespace Kinovea.ScreenManager
                 : "";
             RefreshSwimGrid25(swim, cmp);
             RefreshTechGrid(gridSwimStart, push ? SwimPhaseKind.Turn : SwimPhaseKind.Start, swims, phase);
+        }
+
+        /// <summary>The hint of the page in all its lines: its height follows its text and the width of the page.</summary>
+        private static void FitHint(Label label)
+        {
+            if (label == null || label.IsDisposed)
+                return;
+            int width = Math.Max(100, label.ClientSize.Width);
+            Size size = TextRenderer.MeasureText(label.Text ?? "", label.Font, new Size(width, 0), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
+            int height = Math.Max(20, size.Height + 4);
+            if (label.Height != height)
+                label.Height = height;
         }
 
         private static string Signed(double x)

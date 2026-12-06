@@ -35,7 +35,7 @@ assert.strictEqual(ts.video, 6, 'six slides for the video');
 assert.strictEqual(ts.social, 5, 'five posts');
 assert.strictEqual(sections(html, 'v').length, 6);
 assert.strictEqual(sections(html, 's').length, 5);
-assert.strictEqual(r.version, '2.40.0');
+assert.strictEqual(r.version, '2.41.0');
 const titleOf = s0 => (s0.match(/<h1><span class="tmark"><\/span>([^<]*)<\/h1>/) || [])[1];
 assert.deepStrictEqual(sections(html, 'v').map(titleOf), ['Με μια ματιά', 'Εκκίνηση', 'Στροφή', 'Οι προσπάθειες', 'Στιγμιότυπα', 'Αξιολόγηση τεχνικής'], 'the slides of the video');
 assert.deepStrictEqual(sections(html, 's').map(titleOf), [undefined, 'Εκκίνηση', 'Στροφή', 'Οι προσπάθειες', 'Στιγμιότυπα'], 'the posts (the cover first)');

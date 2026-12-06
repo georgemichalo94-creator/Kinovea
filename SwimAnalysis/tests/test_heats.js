@@ -111,7 +111,7 @@ const noAbout = kept => { const o = Object.assign({}, kept); delete o[Object.key
   const { call, asked } = setup();
   const out = call({ action: 'heats', date: '2026-12-18' });
   assert.strictEqual(out.ok, true, JSON.stringify(out));
-  assert.strictEqual(out.version, '2.40.0');
+  assert.strictEqual(out.version, '2.41.0');
   assert.strictEqual(out.date, '2026-12-18');
   assert.strictEqual(out.count, 5, 'the heats of the day (not the warm up, not the heat of the next day): ' + out.count);
   assert.deepStrictEqual(out.competitions, ['Δοκιμαστικός αγώνας'], 'the swimming meet of the day only');
@@ -178,7 +178,7 @@ const noAbout = kept => { const o = Object.assign({}, kept); delete o[Object.key
   G._cache.store['swimHeats4|2026-12-18|'] = JSON.stringify({ ok: true, version: '2.29.3', date: '2026-12-18', count: 0, competitions: [],
     heats: { '↻ Ενημέρωση λίστας': 'UPDATE', list: ['↻ Ενημέρωση λίστας'] }, meets: { 'Αγώνας · 0 σειρές': '{"list":[]}' } });
   const out = call({ action: 'heats', date: '2026-12-18' });
-  assert.strictEqual(out.version, '2.40.0');
+  assert.strictEqual(out.version, '2.41.0');
   assert.ok(out.meets, 'meets');
   assert.strictEqual(out.heats.list.length, 6, 'the heats of the live results: ' + out.heats.list.length);
   assert.ok(asked.length >= 3, 'the live results asked: ' + asked.length);

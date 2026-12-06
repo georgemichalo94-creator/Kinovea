@@ -320,8 +320,10 @@ namespace Kinovea.ScreenManager
             bool again = Race.Marks.Any(m => m.Type == SwimMarkType.WallContact && m.Timestamp > low && m.Timestamp < high);
             AddReplacing(mark, m => m.Type == SwimMarkType.WallContact && m.Timestamp > low && m.Timestamp < high);
             ResolveProposalsByMark(SwimMarkType.WallContact, timestamp);
-            Status(string.Format(CultureInfo.InvariantCulture, "{0}: {1:0.00} s ({2}){3}", what, Timing.Seconds(timestamp, owner.Origin), owner.Title,
-                again ? SwimLang.T(" · στη θέση του προηγούμενου") : ""), false);
+            // A pool of 50 m: the strokes of the 20–25 count to the stroke after the 25 m (SwimTest25.StrokeAfterMarked).
+            bool strokeAfter = head && !Race.Marks.Any(m => m.Type == SwimMarkType.Stroke && m.Timestamp > timestamp && m.Timestamp < high);
+            Status(string.Format(CultureInfo.InvariantCulture, "{0}: {1:0.00} s ({2}){3}{4}", what, Timing.Seconds(timestamp, owner.Origin), owner.Title,
+                again ? SwimLang.T(" · στη θέση του προηγούμενου") : "", strokeAfter ? SwimLang.T(" · C και στην επόμενη χεριά μετά τα 25 μ.") : ""), false);
             return true;
         }
 

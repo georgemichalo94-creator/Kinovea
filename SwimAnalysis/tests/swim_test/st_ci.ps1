@@ -96,7 +96,8 @@ function Compute($race) {
   return @{ Computed = $computed; Phases = $phases }
 }
 # A race of 25 m in the pool of the video from the marks of a swim, made here (not by the program): its origin the start, its T the
-# splits, its first contact the 25, its strokes, kicks, breakout and start events to the 25.
+# splits, its first contact the 25, its strokes, kicks, breakout and start events to the 25; in a pool of 50 m all its strokes, after
+# the 25 too (the 25 of a race of 50 m is in the middle of the pool: its strokes go on).
 function EqRace($race, $p) {
   $eq = [Activator]::CreateInstance($tRace)
   $eq.Kind = 'race'; $eq.Style = $race.Style; $eq.Distance = 25; $eq.Pool = $(if ($race.Pool -eq 50) { 50 } else { 25 }); $eq.PoolUnit = 'm'
@@ -110,7 +111,7 @@ function EqRace($race, $p) {
   foreach ($x in $window) {
     $tn = $x.Type.ToString()
     if ($tn -eq 'TechSplit' -and $x.Distance -gt 0 -and $x.Distance -lt 25 -and $x.Timestamp -gt $p.Origin -and $x.Timestamp -lt $end) { [void](Mark $eq 'Split' $x.Timestamp $x.Distance) }
-    elseif (@('Stroke', 'Kick', 'Breakout', 'FeetOff', 'Entry', 'Reaction', 'HandsOff', 'BackFoot') -contains $tn -and $x.Timestamp -le $end) { [void](Mark $eq $tn $x.Timestamp $null) }
+    elseif (@('Stroke', 'Kick', 'Breakout', 'FeetOff', 'Entry', 'Reaction', 'HandsOff', 'BackFoot') -contains $tn -and ($x.Timestamp -le $end -or ($eq.Pool -eq 50 -and $tn -eq 'Stroke'))) { [void](Mark $eq $tn $x.Timestamp $null) }
   }
   if ($touch) { [void](Mark $eq 'Split' $touch.Timestamp 25) }
   return $eq
@@ -231,9 +232,12 @@ try {
   # ---- 2) The same swim in a pool of 50 m: the 25 m is the head there, the 20–25 clean swimming, T marks the 25.
   $race50 = NewSwimRace 'dive' 50 'fs'
   [void](DiveSwim $race50 10000 0)
+  # The swimmer goes on after the 25 m: the strokes after it marked (C after W), as in a race of 50 m.
+  [void](Mark $race50 'Stroke' (10000 + 12700) $null); [void](Mark $race50 'Stroke' (10000 + 13260) $null)
   $c50 = Compute $race50
   $p50 = @($c50.Phases)[0]; $s50 = $p50.Swim
   Check ($s50.Pool -eq 50 -and $s50.HeadAt25 -and (Near $s50.Final 12.62 1e-9)) ('a pool of 50 m: pool ' + $s50.Pool + ', the head at 25 ' + $s50.HeadAt25)
+  Check ($s50.StrokeAfterMarked -and -not $s50.StrokeAfterEstimated -and $s50.StrokeMarks -eq 16) ('the stroke after the 25 m marked, the strokes of the swim ' + $s50.StrokeMarks + ' (to the 25)')
   $eq50 = EqRace $race50 $p50; $eqc50 = $tCalc.GetMethod('Compute').Invoke($null, [object[]]@((B $eq50), (B $timing), $rounding))
   SameAsRace 'dive50' $s50 $eqc50
   $clean50 = @($s50.Computed.Rows | Where-Object { $null -ne $_.Sr } | ForEach-Object { $_.D })
@@ -250,6 +254,24 @@ try {
   Check ($panel50.events -contains '25 m' -and (PanelValue $panel50 '25 Μ.' 'ΣΥΧΝΟΤΗΤΑ') -eq $s50.Block.Sr.ToString('0.0', $inv)) ('the panel of a pool of 50 m: the 25 m on its line, the rate ' + (PanelValue $panel50 '25 Μ.' 'ΣΥΧΝΟΤΗΤΑ'))
   Pictures 'dive50' $p50 @(12000)
   Save 'dive50' $race50 $c50 $p50 $eq50 $eqc50 $panel50
+  # Without a stroke marked after the 25 m: one at the pace of the last cycle when it comes after the 25 (the 25 at 12.30, the last
+  # stroke 11.98, a cycle 1.12 s: the next one 12.54), the same as a race with that stroke marked; none when the next one would be
+  # before the 25 (the 25 at 12.62: no stroke marked there, the count stops at the last stroke, as in the race from the same marks).
+  $raceE = NewSwimRace 'dive' 50 'fs'
+  [void](DiveSwim $raceE 10000 0)
+  $wcE = @($raceE.Marks | Where-Object { $_.Type.ToString() -eq 'WallContact' })[0]; $wcE.Timestamp = [long](10000 + 12300)
+  $cE = Compute $raceE; $pE = @($cE.Phases)[0]; $sE = $pE.Swim
+  $eqE = EqRace $raceE $pE; [void](Mark $eqE 'Stroke' (10000 + 12540) $null)
+  $eqcE = $tCalc.GetMethod('Compute').Invoke($null, [object[]]@((B $eqE), (B $timing), $rounding))
+  Check ($sE.StrokeAfterEstimated -and -not $sE.StrokeAfterMarked -and (Near $sE.Final 12.30 1e-9)) ('without the stroke after the 25 m: at the pace of the last cycle (' + $sE.StrokeAfterEstimated + ')')
+  SameAsRace 'dive50 estimated' $sE $eqcE
+  $raceN = NewSwimRace 'dive' 50 'fs'
+  [void](DiveSwim $raceN 10000 0)
+  $cN = Compute $raceN; $pN = @($cN.Phases)[0]; $sN = $pN.Swim
+  $eqN = EqRace $raceN $pN; $eqcN = $tCalc.GetMethod('Compute').Invoke($null, [object[]]@((B $eqN), (B $timing), $rounding))
+  Check (-not $sN.StrokeAfterEstimated -and -not $sN.StrokeAfterMarked) 'no stroke after the 25 m when the next one would be before it'
+  SameAsRace 'dive50 without' $sN $eqcN
+  Check ($s50.Row(25).Strokes -gt $sN.Row(25).Strokes) ('the 20–25 counts to the stroke after the 25 m: ' + $s50.Row(25).Strokes + ' strokes (to the last stroke ' + $sN.Row(25).Strokes + ')')
 
   # ---- 3) A swim from the water (butterfly): t = 0 at the push-off, the signal before it its reaction, no start.
   $raceP = NewSwimRace 'push' 25 'fly'
