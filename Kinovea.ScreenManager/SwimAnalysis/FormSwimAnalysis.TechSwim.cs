@@ -132,6 +132,11 @@ namespace Kinovea.ScreenManager
             gridSwim25.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             lblSwimHint = new Label { Dock = DockStyle.Top, Height = 34, ForeColor = SwimTheme.Dim };
             gridSwimStart = CreateTechGrid();
+            // On a short window (a laptop) the page scrolls: the whole 25 m every 5 m and the values of the swims below the marks, each in its
+            // height (not squeezed out of the page under the marks).
+            page.AutoScroll = true;
+            gridSwimStart.Dock = DockStyle.Top;
+            gridSwimStart.Height = 300;
 
             page.Controls.Add(gridSwimStart);
             page.Controls.Add(lblSwimHint);
