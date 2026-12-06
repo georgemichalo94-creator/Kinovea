@@ -292,7 +292,7 @@ namespace Kinovea.ScreenManager
 
         private SwimPage[] AllPages
         {
-            get { return new SwimPage[] { tabRace, tabStart, tabSwim, tabTurns, tabFinish, tabFinals, tabTechStart, tabTechTurns, tabTechMedia, tabConnection, tabTechEval }; }
+            get { return new SwimPage[] { tabRace, tabStart, tabSwim, tabTurns, tabFinish, tabFinals, tabTechStart, tabTechTurns, tabTechMedia, tabConnection, tabTechEval, tabTechSwim }; }
         }
 
         /// <summary>The switch of the language as the analysis is (a change refused during a reading).</summary>
@@ -543,6 +543,7 @@ namespace Kinovea.ScreenManager
             tabs.AddPage(tabFinals);
             tabs.AddPage(tabTechStart);
             tabs.AddPage(tabTechTurns);
+            tabs.AddPage(tabTechSwim);
             tabs.AddPage(tabTechMedia);
             tabs.AddPage(tabTechEval);
             tabs.AddPage(tabConnection);
@@ -656,6 +657,7 @@ namespace Kinovea.ScreenManager
                 case "connection": return tabConnection;
                 case "tech-start": return tabTechStart;
                 case "tech-turns": return tabTechTurns;
+                case "tech-swim": return tabTechSwim;
                 case "tech-media": return tabTechMedia;
                 case "tech-eval": return tabTechEval;
                 default: return null;
@@ -678,14 +680,16 @@ namespace Kinovea.ScreenManager
 
             modeSwitch.SetSelected(technical ? 1 : 0);
             SwimPage selected = tabs.SelectedTab;
+            // (2.54.0) A video of swims of 25 m: their page in place of the starts, the turns and their evaluation.
+            bool swims = race != null && race.IsTraining && !string.IsNullOrEmpty(race.SwimTest);
             List<SwimPage> pages = technical
-                ? new List<SwimPage> { tabRace, tabTechStart, tabTechTurns, tabTechMedia, tabTechEval, tabConnection }
+                ? (swims ? new List<SwimPage> { tabRace, tabTechSwim, tabTechMedia, tabConnection } : new List<SwimPage> { tabRace, tabTechStart, tabTechTurns, tabTechMedia, tabTechEval, tabConnection })
                 : new List<SwimPage> { tabRace, tabStart, tabSwim, tabTurns, tabFinish, tabFinals, tabConnection };
             tabs.ShowPages(pages);
             if (fromUser || !pages.Contains(selected))
             {
                 if (technical)
-                    tabs.SelectedTab = tabTechStart;
+                    tabs.SelectedTab = swims ? tabTechSwim : tabTechStart;
                 else
                     tabs.SelectedTab = race != null && race.StartTimestamp.HasValue ? tabSwim : tabStart;
             }
@@ -1349,7 +1353,9 @@ namespace Kinovea.ScreenManager
             cmbPool.Items.AddRange(SwimPresets.PoolNames);
             toolTip.SetToolTip(cmbPool, SwimLang.T("Πισίνα 50μ., 25μ. ή 25 γιαρδών. Στις γιάρδες οι αποστάσεις είναι σε yd και οι ταχύτητες / μήκη χεριάς σε m (με τις τιμές σε yd στο report)."));
             cmbKind = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-            cmbKind.Items.AddRange(new object[] { SwimLang.T("Αγώνας (race analysis + τεχνική εκκίνησης/στροφών)"), SwimLang.T("Προπόνηση: προσπάθειες εκκινήσεων / στροφών (τεχνική ανάλυση)") });
+            // (2.54.0) The technique analysis of swimming: swims of 25 m, with a start or from the water.
+            cmbKind.Items.AddRange(new object[] { SwimLang.T("Αγώνας (race analysis + τεχνική εκκίνησης/στροφών)"), SwimLang.T("Προπόνηση: προσπάθειες εκκινήσεων / στροφών (τεχνική ανάλυση)"),
+                SwimLang.T("Προπόνηση: κολύμβηση 25 μ. με εκκίνηση (τεχνική ανάλυση κολύμβησης)"), SwimLang.T("Προπόνηση: κολύμβηση 25 μ. από μέσα (τεχνική ανάλυση κολύμβησης)") });
             toolTip.SetToolTip(cmbKind, SwimLang.T("Βίντεο προπόνησης: κάθε σήμα εκκίνησης (G) ξεκινά μια προσπάθεια εκκίνησης και κάθε επαφή στον τοίχο (W) μια προσπάθεια στροφής."));
             tbCompetition = new TextBox();
             tbLocation = new TextBox();
@@ -1828,7 +1834,7 @@ namespace Kinovea.ScreenManager
             tbAthlete.Text = r.Athlete;
             nudLane.Value = Math.Max(0, Math.Min(10, r.Lane));
             cmbStyle.SelectedIndex = Math.Max(0, Array.IndexOf(SwimPresets.Styles, r.Style));
-            cmbKind.SelectedIndex = r.IsTraining ? 1 : 0;
+            cmbKind.SelectedIndex = !r.IsTraining ? 0 : r.SwimTest == SwimRace.SwimTestDive ? 2 : r.SwimTest == SwimRace.SwimTestPush ? 3 : 1;
             FillDistances(r, r.DistanceLabel);
             cmbPool.SelectedIndex = SwimPresets.PoolIndex(r);
             tbCompetition.Text = r.Competition;
@@ -2615,7 +2621,7 @@ namespace Kinovea.ScreenManager
         private void UpdateCalibrationVisibility()
         {
             SwimPage page = tabs != null ? tabs.SelectedTab : null;
-            bool visible = page == tabStart || page == tabTurns || page == tabFinish || page == tabTechStart || page == tabTechTurns;
+            bool visible = page == tabStart || page == tabTurns || page == tabFinish || page == tabTechStart || page == tabTechTurns || page == tabTechSwim;
             grpCalibration.Visible = visible;
 
             if (visible)
@@ -3008,8 +3014,10 @@ namespace Kinovea.ScreenManager
                 return;
 
             SwimRace r = manager.Race;
-            bool training = cmbKind.SelectedIndex == 1;
-            if (r.IsTraining == training)
+            bool training = cmbKind.SelectedIndex >= 1;
+            // (2.54.0) The swims of 25 m (the technique analysis of swimming): with a start or from the water.
+            string swimTest = cmbKind.SelectedIndex == 2 ? SwimRace.SwimTestDive : cmbKind.SelectedIndex == 3 ? SwimRace.SwimTestPush : null;
+            if (r.IsTraining == training && (r.SwimTest ?? "") == (swimTest ?? ""))
                 return;
 
             if (training && r.Marks.Any(m => m.Type == SwimMarkType.Split))
@@ -3027,13 +3035,18 @@ namespace Kinovea.ScreenManager
             }
 
             r.Kind = training ? SwimRace.KindTraining : SwimRace.KindRace;
+            r.SwimTest = training ? swimTest : null;
             manager.RaceInfoChanged(false);
             RefreshRelayLegs();
             SetTechnicalView(training, true);
             RefreshPb();
             // (2.22.0) A technique analysis gets the lists of its comparisons (previous technique analyses and elite).
             manager.RefreshPbCandidates();
-            ShowStatus(training
+            ShowStatus(swimTest != null
+                ? (swimTest == SwimRace.SwimTestPush
+                    ? SwimLang.T("Κολύμβηση 25 μ. από μέσα: F η αποκόλληση από τον τοίχο (t = 0, νέα κολύμβηση), G το σήμα αν δόθηκε, K δελφινισμοί, B έξοδος, T τα 5/10/15/20, C χεριές, W το άγγιγμα στα 25 μ.")
+                    : SwimLang.T("Κολύμβηση 25 μ. με εκκίνηση: G σήμα (t = 0, νέα κολύμβηση), R αντίδραση, F αποδέσμευση, E είσοδος, K δελφινισμοί, B έξοδος, T τα 5/10/15/20, C χεριές, W το άγγιγμα στα 25 μ."))
+                : training
                 ? SwimLang.T("Βίντεο προπόνησης: G σήμα (νέα εκκίνηση), W επαφή στον τοίχο (νέα στροφή), T για 5/10/15, H/J χέρια/πίσω πόδι, O αρχή περιστροφής, P στιγμιότυπο, A γωνία.")
                 : SwimLang.T("Βίντεο αγώνα: race analysis και τεχνική ανάλυση της εκκίνησης και των στροφών."), false);
         }

@@ -235,7 +235,10 @@ namespace Kinovea.ScreenManager
                     AddMark(SwimMarkType.RotationStart, timestamp, SwimLang.T("Αρχή περιστροφής"));
                     return true;
                 case PlayerScreenCommands.SwimWallContact:
-                    if (Race.IsTraining)
+                    // (2.54.0) A video of swims of 25 m: the touch at 25 m of the swim (not a new turn).
+                    if (Race.IsSwimTest)
+                        AddMark(SwimMarkType.WallContact, timestamp, SwimLang.T("Άγγιγμα στα 25 μ."));
+                    else if (Race.IsTraining)
                         AddMark(SwimMarkType.WallContact, timestamp, SwimLang.T("Επαφή στον τοίχο (νέα στροφή)"));
                     else
                         AddWallSplit(timestamp);
@@ -273,7 +276,13 @@ namespace Kinovea.ScreenManager
             Race.Marks.Add(mark);
             undoStack.Add(mark.Id);
             int n = Race.Marks.Count(m => m.Type == SwimMarkType.Signal && m.Timestamp <= timestamp);
-            Status(string.Format(CultureInfo.InvariantCulture, SwimLang.T("Εκκίνηση {0}: σήμα (t = 0 της προσπάθειας)."), n), false);
+            // (2.54.0) A video of swims of 25 m: the signal begins a swim (from the water: only its reaction, the push-off F is t = 0).
+            if (Race.SwimTestFromWater)
+                Status(SwimLang.T("Σήμα πριν την αποκόλληση: η αντίδραση της κολύμβησης (t = 0 είναι η αποκόλληση, F)."), false);
+            else if (Race.IsSwimTest)
+                Status(string.Format(CultureInfo.InvariantCulture, SwimLang.T("Κολύμβηση {0}: σήμα (t = 0 της προσπάθειας)."), n), false);
+            else
+                Status(string.Format(CultureInfo.InvariantCulture, SwimLang.T("Εκκίνηση {0}: σήμα (t = 0 της προσπάθειας)."), n), false);
         }
 
         /// <summary>
@@ -375,6 +384,14 @@ namespace Kinovea.ScreenManager
                 if (!next.HasValue)
                 {
                     SystemSounds.Beep.Play();
+                    // (2.54.0) A swim of 25 m: T for 5/10/15/20 after its origin, W for the touch at 25.
+                    if (Race.IsSwimTest)
+                    {
+                        Status(SwimLang.T("Δεν μένει απόσταση για το T εδώ: σε μια κολύμβηση 25 μ. το T μαρκάρει τα 5/10/15/20 μετά την ") +
+                            (Race.SwimTestFromWater ? SwimLang.T("αποκόλληση (F)") : SwimLang.T("εκκίνηση (G)")) + SwimLang.T(" και το άγγιγμα στα 25 μ. είναι το W."), true);
+                        return;
+                    }
+
                     Status(SwimLang.T("Δεν μένει τεχνική απόσταση για το T εδώ: τα σημεία ελέγχου (π.χ. 15 και −5 πριν τον τοίχο) μαρκάρονται με το Πέρασμα (S) ") +
                         SwimLang.T("και μετράνε και στην τεχνική ανάλυση. Για άλλη απόσταση: τα κουμπιά 5/10/15 στην καρτέλα της φάσης."), true);
                     return;
@@ -433,10 +450,11 @@ namespace Kinovea.ScreenManager
 
             string where = offset < 0
                 ? (Race.IsTraining ? "−5" + unit + SwimLang.T(" πριν τον τοίχο") : string.Format(CultureInfo.InvariantCulture, SwimLang.T("−5{0} πριν τον τοίχο των {1}{0}"), unit, wall))
-                : (phase != null && phase.Kind == SwimPhaseKind.Turn ? "+" : "") + offset.ToString(CultureInfo.InvariantCulture) + unit;
+                : (phase != null && phase.Kind == SwimPhaseKind.Turn && !phase.SwimTest ? "+" : "") + offset.ToString(CultureInfo.InvariantCulture) + unit;
             double? t = offset > 0 && phase != null ? Timing.Seconds(timestamp, phase.Origin) : (double?)null;
+            string from = phase == null ? "" : phase.Kind == SwimPhaseKind.Start ? SwimLang.T("το σήμα") : phase.SwimTest ? SwimLang.T("την αποκόλληση") : SwimLang.T("την επαφή");
             Status(string.Format(CultureInfo.InvariantCulture, SwimLang.T("Τεχνικό πέρασμα {0}{1}"), where,
-                t.HasValue ? string.Format(CultureInfo.InvariantCulture, SwimLang.T(": {0:0.00} s από {1}"), t.Value, phase.Kind == SwimPhaseKind.Start ? SwimLang.T("το σήμα") : SwimLang.T("την επαφή")) : "."), false);
+                t.HasValue ? string.Format(CultureInfo.InvariantCulture, SwimLang.T(": {0:0.00} s από {1}"), t.Value, from) : "."), false);
         }
 
         /// <summary>
@@ -464,7 +482,17 @@ namespace Kinovea.ScreenManager
                 return;
 
             int removed;
-            if (Race.IsTraining)
+            if (Race.IsTraining && phase.SwimTest)
+            {
+                // (2.54.0) A swim of 25 m: its origin, everything marked after it up to the next swim (its touch W included, not the signal of
+                // the next one) and, from the water, its own signal before the push-off.
+                SwimMark own = phase.Kind == SwimPhaseKind.Turn
+                    ? Race.Marks.Where(m => m.Type == SwimMarkType.Signal && m.Timestamp < phase.Origin && m.Timestamp >= phase.EventStart).OrderBy(m => m.Timestamp).LastOrDefault()
+                    : null;
+                removed = Race.Marks.RemoveAll(m => m.Id == phase.Id || (own != null && m.Id == own.Id) ||
+                    (m.Type != SwimMarkType.Signal && m.Timestamp >= phase.Origin && m.Timestamp < phase.EventEnd));
+            }
+            else if (Race.IsTraining)
             {
                 removed = Race.Marks.RemoveAll(m => m.Id == phase.Id ||
                     (m.Type != SwimMarkType.Signal && m.Type != SwimMarkType.WallContact && phase.Contains(m.Timestamp)));

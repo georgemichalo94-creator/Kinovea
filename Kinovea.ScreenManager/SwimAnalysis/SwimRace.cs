@@ -785,6 +785,38 @@ namespace Kinovea.ScreenManager
         /// <summary>"race" (race analysis and technical analysis of its start and turns) or "training" (start and turn attempts).</summary>
         public string Kind = KindRace;
 
+        /// <summary>
+        /// (2.54.0) A training video of swims of 25 m (the technique analysis of swimming, the analyst: «τεχνική ανάλυση κολύμβησης … προσπάθεια
+        /// 25 μέτρων … είτε με εκκίνηση είτε από μέσα»): SwimTestDive (each attempt from its start signal) or SwimTestPush (from the water: t = 0
+        /// when the feet leave the wall); null: the starts and the turns, as before. Its attempts are measured like the technique analysis
+        /// (their start or push-off) and the race analysis (the 25 m as a race of 25 m in a pool of 25 m: SwimTechCalculator.Swim25).
+        /// </summary>
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public string SwimTest;
+        public const string SwimTestDive = "dive";
+        public const string SwimTestPush = "push";
+
+        /// <summary>(2.54.0) A training video of swims of 25 m (SwimTest), in a pool in metres.</summary>
+        [JsonIgnore]
+        public bool IsSwimTest
+        {
+            get { return IsTraining && !IsYards && (SwimTest == SwimTestDive || SwimTest == SwimTestPush); }
+        }
+
+        /// <summary>(2.54.0) The swims of this video start from the water (t = 0 at the push-off).</summary>
+        [JsonIgnore]
+        public bool SwimTestFromWater
+        {
+            get { return IsSwimTest && SwimTest == SwimTestPush; }
+        }
+
+        /// <summary>
+        /// (2.54.0) The attempt each swim of this video is compared with (key: the id of the swim, SwimTechPhase.Id): another swim of the same
+        /// video or one kept on this computer (the same swimmer or another), with its numbers, so the report is the same from any computer.
+        /// </summary>
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public Dictionary<string, SwimTestSnapshot> SwimTestCompare;
+
         public int Lane;
         public string Style = "fs";
         public bool Relay;
@@ -1585,6 +1617,7 @@ namespace Kinovea.ScreenManager
             SwimRace r = new SwimRace();
             r.EntryHead = true;
             r.Kind = Kind;
+            r.SwimTest = SwimTest;
             r.Style = Style;
             r.Relay = Relay;
             r.Distance = Distance;

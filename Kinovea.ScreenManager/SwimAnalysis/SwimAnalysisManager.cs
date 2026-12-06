@@ -4168,6 +4168,8 @@ namespace Kinovea.ScreenManager
         {
             RefreshTiming();
             Computed = SwimCalculator.Compute(Race, Timing, Settings.StrokeRounding);
+            // (2.54.0) The 25 m of the swims of a swim test with the rounding of the strokes of the analysis, as a race.
+            SwimTechCalculator.SwimRounding = Settings.StrokeRounding;
             TechPhases = SwimTechCalculator.Compute(Race, Computed, Timing);
             computedTiming[0] = Timing.HighSpeedFactor;
             computedTiming[1] = Timing.AverageTimestampsPerFrame;
@@ -4235,6 +4237,8 @@ namespace Kinovea.ScreenManager
                 SwimFiles.BackupDaily(primary, BackupFolder, BackupPrefix(videoPath), BackupExtension, BackupDays, BackupBytes);
                 SwimFiles.WriteText(primary, json, Encoding.UTF8);
                 dirty = false;
+                // (2.54.0) The swims of 25 m of the analysis, for the comparisons of the next ones.
+                KeepSwimTests();
                 return;
             }
             catch (Exception e)
@@ -4249,6 +4253,7 @@ namespace Kinovea.ScreenManager
                 SwimFiles.BackupDaily(fallback, BackupFolder, BackupPrefix(videoPath), BackupExtension, BackupDays, BackupBytes);
                 SwimFiles.WriteText(fallback, json, Encoding.UTF8);
                 dirty = false;
+                KeepSwimTests();
             }
             catch (Exception e)
             {

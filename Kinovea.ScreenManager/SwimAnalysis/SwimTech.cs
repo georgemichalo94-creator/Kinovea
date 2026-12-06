@@ -177,6 +177,21 @@ namespace Kinovea.ScreenManager
         public Dictionary<string, double> Values = new Dictionary<string, double>();
 
         /// <summary>
+        /// (2.54.0) An attempt of a swim test of 25 m (SwimRace.SwimTest): its start is a start (Kind Start, from its signal) or the push-off
+        /// of a turn from the water (Kind Turn, t = 0 when the feet leave the wall), its 25 m are measured as a race (Swim).
+        /// </summary>
+        public bool SwimTest;
+
+        /// <summary>(2.54.0) A swim test: the touch at 25 m (W), seconds from the origin; null when not marked.</summary>
+        public double? Touch;
+
+        /// <summary>(2.54.0) A swim from the water: the signal given before the push-off (G), seconds from it (negative); null when none.</summary>
+        public double? PushSignal;
+
+        /// <summary>(2.54.0) A swim test: its 25 m measured as a race (SwimTest25); null otherwise.</summary>
+        public SwimTest25 Swim;
+
+        /// <summary>
         /// (2.41.0) The hands go into the water about this long before the head (s): the head is 0.27 × the height behind them (≈0.5 m)
         /// and the swimmer goes in at about 4 m/s.
         /// </summary>
@@ -354,6 +369,21 @@ namespace Kinovea.ScreenManager
         /// <summary>A training attempt keeps the marks up to this long after its origin.</summary>
         private const double AttemptSeconds = 25;
 
+        /// <summary>(2.54.0) A swim of 25 m keeps the marks up to this long after its origin (the slow 25 m of a young swimmer).</summary>
+        private const double SwimAttemptSeconds = 90;
+
+        /// <summary>(2.54.0) A swim from the water: its signal (G, if one was given) is searched this long before the push-off.</summary>
+        private const double PushSignalSeconds = 10;
+
+        /// <summary>(2.54.0) The technical distances of a swim of 25 m (the key T); the touch at 25 is W.</summary>
+        public static readonly int[] SwimOffsets = new int[] { 5, 10, 15, 20 };
+
+        /// <summary>
+        /// (2.54.0) The rounding of the strokes of the analysis (SwimSettings.StrokeRounding) for the 25 m of a swim test, as the race has
+        /// them: kept in step by the analysis when it computes (SwimAnalysisManager).
+        /// </summary>
+        public static double SwimRounding = 0.5;
+
         /// <summary>On the panel a turn begins this long before its contact (approach: −5, last stroke, rotation).</summary>
         private const double ApproachSeconds = 5;
 
@@ -392,7 +422,32 @@ namespace Kinovea.ScreenManager
                     ComputeValues(race, phase, first);
             }
 
+            // (2.54.0) The swims of 25 m: their start or push-off as above, their 25 m as a race.
+            foreach (SwimTechPhase phase in phases)
+            {
+                if (!phase.SwimTest)
+                    continue;
+                SwimValues(phase);
+                phase.Swim = SwimTest25.Measure(race, timing, phase, SwimRounding);
+            }
+
             return phases;
+        }
+
+        /// <summary>
+        /// (2.54.0) The values of the start of a swim of 25 m: a start keeps those of a start; a swim from the water those of a turn after
+        /// the wall (out5/10/15, the speeds from the push-off, the kicks, the breakout), without the ones of the contact (there is none: the
+        /// push-off is t = 0), and the time from the signal to the push-off when a signal was given.
+        /// </summary>
+        private static void SwimValues(SwimTechPhase p)
+        {
+            if (p.Kind != SwimPhaseKind.Turn)
+                return;
+
+            foreach (string key in new[] { "in5", "lastStrokeGap", "rotation", "contact", "turnTime", "inOut5", "inOut10", "inOut15" })
+                p.Values.Remove(key);
+            if (p.PushSignal.HasValue && p.PushSignal.Value < 0)
+                p.Values["pushReaction"] = Math.Round(-p.PushSignal.Value, 3);
         }
 
         /// <summary>
@@ -596,29 +651,43 @@ namespace Kinovea.ScreenManager
         {
             SwimHead head = SwimHead.Of(race);
             double k = race.K > 0 ? race.K : 1;
+            // (2.54.0) A video of swims of 25 m: each swim from its start signal (G), or from the water from its push-off (F); the contact
+            // with the wall (W) is the touch at 25 m, not a turn.
+            bool swim = race.IsSwimTest, push = race.SwimTestFromWater;
             List<SwimMark> origins = race.Marks
-                .Where(m => m.Type == SwimMarkType.Signal || m.Type == SwimMarkType.WallContact)
+                .Where(m => swim ? m.Type == (push ? SwimMarkType.FeetOff : SwimMarkType.Signal) : (m.Type == SwimMarkType.Signal || m.Type == SwimMarkType.WallContact))
                 .OrderBy(m => m.Timestamp)
                 .ToList();
 
-            int starts = 0, turns = 0;
+            int starts = 0, turns = 0, swims = 0;
             foreach (SwimMark o in origins)
             {
                 SwimTechPhase phase = new SwimTechPhase();
                 phase.Id = o.Id;
-                phase.Kind = o.Type == SwimMarkType.Signal ? SwimPhaseKind.Start : SwimPhaseKind.Turn;
-                phase.Attempt = phase.Kind == SwimPhaseKind.Start ? ++starts : ++turns;
-                phase.TitleGreek = (phase.Kind == SwimPhaseKind.Start ? "Εκκίνηση " : "Στροφή ") + phase.Attempt.ToString(CultureInfo.InvariantCulture);
+                if (swim)
+                {
+                    phase.Kind = push ? SwimPhaseKind.Turn : SwimPhaseKind.Start;
+                    phase.SwimTest = true;
+                    phase.Attempt = ++swims;
+                    phase.TitleGreek = "Κολύμβηση " + phase.Attempt.ToString(CultureInfo.InvariantCulture);
+                }
+                else
+                {
+                    phase.Kind = o.Type == SwimMarkType.Signal ? SwimPhaseKind.Start : SwimPhaseKind.Turn;
+                    phase.Attempt = phase.Kind == SwimPhaseKind.Start ? ++starts : ++turns;
+                    phase.TitleGreek = (phase.Kind == SwimPhaseKind.Start ? "Εκκίνηση " : "Στροφή ") + phase.Attempt.ToString(CultureInfo.InvariantCulture);
+                    phase.Flip = phase.Kind == SwimPhaseKind.Turn && (race.Style == "fs" || race.Style == "bk");
+                }
+
                 phase.Title = SwimLang.Label(phase.TitleGreek);
-                phase.Flip = phase.Kind == SwimPhaseKind.Turn && (race.Style == "fs" || race.Style == "bk");
                 phase.Origin = o.Timestamp;
                 phases.Add(phase);
             }
 
-            // Events: the approach after the previous attempt, the rest until the next attempt (at most 25 s).
+            // Events: the approach after the previous attempt, the rest until the next attempt (at most 25 s; a swim of 25 m 90 s).
             long lead = Before(timing, LeadSeconds);
-            long search = Before(timing, ApproachSearchSeconds);
-            long attempt = Before(timing, AttemptSeconds);
+            long search = Before(timing, swim ? PushSignalSeconds : ApproachSearchSeconds);
+            long attempt = Before(timing, swim ? SwimAttemptSeconds : AttemptSeconds);
             for (int i = 0; i < phases.Count; i++)
             {
                 SwimTechPhase p = phases[i];
@@ -711,7 +780,7 @@ namespace Kinovea.ScreenManager
         private static double LastAfterEvent(SwimTechPhase p)
         {
             double last = 0;
-            foreach (double? v in new double?[] { p.Block, p.Entry, p.Pushoff, p.Breakout, p.FirstStroke })
+            foreach (double? v in new double?[] { p.Block, p.Entry, p.Pushoff, p.Breakout, p.FirstStroke, p.Touch })
             {
                 if (v.HasValue && v.Value > last)
                     last = v.Value;
@@ -868,6 +937,21 @@ namespace Kinovea.ScreenManager
                 // A stroke much later is not the first one (it was not marked).
                 double b = p.Breakout.Value;
                 p.FirstStroke = first(SwimMarkType.Stroke, t => t > b && t <= b + FirstStrokeSeconds);
+            }
+
+            // (2.54.0) A swim of 25 m: its touch at 25 (W) and, from the water, the signal before its push-off (G, if one was given); no
+            // approach (its push-off is t = 0: the strokes before it are of the swim before).
+            if (p.SwimTest)
+            {
+                p.Touch = first(SwimMarkType.WallContact, t => t > 0);
+                if (p.Kind == SwimPhaseKind.Turn)
+                {
+                    p.LastStroke = null;
+                    p.FirstApproachStroke = null;
+                    p.RotationStart = null;
+                    p.Splits.Remove(-5);
+                    p.PushSignal = last(SwimMarkType.Signal, t => t < 0 && t >= -PushSignalSeconds);
+                }
             }
         }
         #endregion
@@ -1388,9 +1472,11 @@ namespace Kinovea.ScreenManager
             if (current != null && current.Contains(timestamp))
             {
                 double t = timing.Seconds(timestamp, current.Origin);
-                if (t > 0 && t <= PositiveSeconds)
+                // (2.54.0) A swim of 25 m: 5/10/15/20 up to its touch, whatever its pace (a distance not seen is passed over).
+                bool swim = current.SwimTest;
+                if (t > 0 && (swim ? !current.Touch.HasValue || t < current.Touch.Value : t <= PositiveSeconds))
                 {
-                    foreach (int offset in current.Kind == SwimPhaseKind.Start ? StartOffsets : TurnOffsets)
+                    foreach (int offset in swim ? SwimOffsets : current.Kind == SwimPhaseKind.Start ? StartOffsets : TurnOffsets)
                     {
                         if (offset <= 0 || current.Splits.ContainsKey(offset) || IsCheckpoint(race, current.Wall, offset))
                             continue;
@@ -1400,15 +1486,28 @@ namespace Kinovea.ScreenManager
                             continue;
 
                         // Too late for this distance at the pace of the previous ones (e.g. +15 not visible on the video):
-                        // the press is for the next wall.
-                        if (t > Latest(race, current, offset))
+                        // the press is for the next wall (a swim: for its next distance, when the pace is known from the one before).
+                        if (swim)
+                        {
+                            if (current.Splits.ContainsKey(offset - 5) && t > Latest(race, current, offset))
+                                continue;
+                        }
+                        else if (t > Latest(race, current, offset))
+                        {
                             break;
+                        }
 
                         phase = current;
                         return offset;
                     }
                 }
+
+                if (swim)
+                    return null;
             }
+
+            if (race.IsSwimTest)
+                return null;
 
             if (race.IsTraining)
             {

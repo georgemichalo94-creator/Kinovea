@@ -134,6 +134,7 @@ namespace Kinovea.ScreenManager
         {
             tabTechStart = BuildTechStartTab();
             tabTechTurns = BuildTechTurnsTab();
+            tabTechSwim = BuildTechSwimTab();
             tabTechMedia = BuildTechMediaTab();
             tabTechEval = BuildTechEvalTab();
         }
@@ -685,6 +686,8 @@ namespace Kinovea.ScreenManager
                 RefreshTechPhasePage(SwimPhaseKind.Start);
             else if (page == tabTechTurns)
                 RefreshTechPhasePage(SwimPhaseKind.Turn);
+            else if (page == tabTechSwim)
+                RefreshTechSwimPage();
             else if (page == tabTechMedia)
                 RefreshTechMedia();
             else if (page == tabTechEval)
@@ -753,7 +756,8 @@ namespace Kinovea.ScreenManager
         private void RefreshTechPhasePage(SwimPhaseKind kind)
         {
             SwimRace race = manager.Race;
-            List<SwimTechPhase> phases = manager.TechPhases.Where(p => p.Kind == kind).ToList();
+            // (2.54.0) The swims of 25 m have their own page.
+            List<SwimTechPhase> phases = manager.TechPhases.Where(p => p.Kind == kind && !p.SwimTest).ToList();
             ComboBox combo = kind == SwimPhaseKind.Start ? cmbStartPhase : cmbTurnPhase;
             string selectedId = kind == SwimPhaseKind.Start ? selectedStartId : selectedTurnId;
 
@@ -1226,6 +1230,16 @@ namespace Kinovea.ScreenManager
                 return;
 
             SwimPage current = tabs.SelectedTab;
+            // (2.54.0) A swim of 25 m: its page follows it.
+            if (phase.SwimTest)
+            {
+                if (current != tabTechSwim)
+                    return;
+                selectedSwimId = phase.Id;
+                RefreshTech();
+                return;
+            }
+
             if (current != tabTechStart && current != tabTechTurns)
                 return;
 

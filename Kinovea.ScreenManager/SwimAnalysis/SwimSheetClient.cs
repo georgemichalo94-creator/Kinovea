@@ -684,6 +684,9 @@ namespace Kinovea.ScreenManager
             JObject r = new JObject();
             r["id"] = race.Id;
             r["kind"] = race.IsTraining ? SwimRace.KindTraining : SwimRace.KindRace;
+            // (2.54.0) A training video of swims of 25 m (the technique analysis of swimming): "dive" or "push".
+            if (race.IsSwimTest)
+                r["swimTest"] = race.SwimTest;
             r["athlete"] = race.Athlete ?? "";
             r["athleteId"] = race.AthleteId ?? "";
             r["gender"] = race.AthleteGender ?? "";
@@ -1102,7 +1105,8 @@ namespace Kinovea.ScreenManager
             phases = phases ?? new List<SwimTechPhase>();
             foreach (SwimTechPhase p in phases)
             {
-                if (p.Values.Count == 0)
+                // (2.54.0) A swim of 25 m also with only its times.
+                if (p.Values.Count == 0 && !(p.SwimTest && p.Swim != null && p.Swim.Computed != null && p.Swim.Computed.Rows.Any(x => x.T.HasValue)))
                     continue;
 
                 JObject o = new JObject();
@@ -1118,6 +1122,17 @@ namespace Kinovea.ScreenManager
                 foreach (KeyValuePair<string, double> pair in p.Values)
                     values[pair.Key] = pair.Value;
                 o["values"] = values;
+                // (2.54.0) A swim of 25 m: its 25 m as Kinovea measured them (the same numbers as the video) and its comparison.
+                if (p.SwimTest)
+                {
+                    o["swimTest"] = true;
+                    if (p.Swim != null)
+                        o["swim"] = p.Swim.ToJson();
+                    SwimTestSnapshot cmp;
+                    if (race.SwimTestCompare != null && race.SwimTestCompare.TryGetValue(p.Id, out cmp) && cmp != null)
+                        o["swimCompare"] = cmp.ToJson(race);
+                }
+
                 list.Add(o);
             }
 
