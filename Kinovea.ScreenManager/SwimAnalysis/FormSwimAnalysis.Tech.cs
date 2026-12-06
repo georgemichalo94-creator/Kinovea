@@ -1200,8 +1200,10 @@ namespace Kinovea.ScreenManager
                 chips.Add(new SwimChip(SwimLang.T("ΦΑΣΗ"), phase.Title, SwimTheme.Amber));
                 SwimTechPhase owner;
                 int? next = SwimTechCalculator.NextOffset(race, manager.Timing, manager.TechPhases, manager.CurrentVideoTimestamp.Value, out owner);
-                string nextText = !next.HasValue ? "– (S)"
-                    : (next.Value < 0 ? "−5" : (owner != null && owner.Kind == SwimPhaseKind.Turn ? "+" : "") + next.Value.ToString(CultureInfo.InvariantCulture)) + race.Unit;
+                // (2.54.0) A swim of 25 m: its distances without «+» (from the water too), its end with W.
+                bool swim = phase.SwimTest;
+                string nextText = !next.HasValue ? (swim ? "– (W)" : "– (S)")
+                    : (next.Value < 0 ? "−5" : (owner != null && owner.Kind == SwimPhaseKind.Turn && !owner.SwimTest ? "+" : "") + next.Value.ToString(CultureInfo.InvariantCulture)) + race.Unit;
                 chips.Add(new SwimChip(SwimLang.T("T ΕΠΟΜΕΝΟ"), nextText, next.HasValue ? SwimTheme.Accent : SwimTheme.Dim));
                 int kicks = phase.Kicks.Count(k => k <= t + 1e-6);
                 if (kicks > 0)
@@ -1209,16 +1211,21 @@ namespace Kinovea.ScreenManager
                 string key = phase.Kind == SwimPhaseKind.Start ? "t15" : "out15";
                 double? v15 = phase.Value(key);
                 if (v15.HasValue)
-                    chips.Add(new SwimChip(phase.Kind == SwimPhaseKind.Start ? "15" + race.Unit : "→ +15" + race.Unit, v15.Value.ToString("0.00", CultureInfo.InvariantCulture), SwimTheme.Green));
+                    chips.Add(new SwimChip(phase.Kind == SwimPhaseKind.Start || swim ? "15" + race.Unit : "→ +15" + race.Unit, v15.Value.ToString("0.00", CultureInfo.InvariantCulture), SwimTheme.Green));
+                double? t25 = swim && phase.Swim != null ? phase.Swim.Final : null;
+                if (t25.HasValue)
+                    chips.Add(new SwimChip("25" + race.Unit, t25.Value.ToString("0.00", CultureInfo.InvariantCulture), SwimTheme.Green));
             }
             else
             {
-                chips.Add(new SwimChip(SwimLang.T("ΦΑΣΗ"), race.IsTraining ? SwimLang.T("G: νέα εκκίνηση · W: νέα στροφή") : SwimLang.T("εκτός εκκίνησης / στροφής"), SwimTheme.Dim));
+                chips.Add(new SwimChip(SwimLang.T("ΦΑΣΗ"), race.IsSwimTest
+                    ? (race.SwimTestFromWater ? SwimLang.T("F: νέα κολύμβηση (αποκόλληση)") : SwimLang.T("G: νέα κολύμβηση (σήμα)"))
+                    : race.IsTraining ? SwimLang.T("G: νέα εκκίνηση · W: νέα στροφή") : SwimLang.T("εκτός εκκίνησης / στροφής"), SwimTheme.Dim));
             }
 
             chips.Add(new SwimChip(SwimLang.T("ΣΤΙΓΜΙΟΤΥΠΑ"), race.Snapshots.Count.ToString(CultureInfo.InvariantCulture), SwimTheme.Text));
             chips.Add(new SwimChip(SwimLang.T("ΓΩΝΙΕΣ"), race.Angles.Count.ToString(CultureInfo.InvariantCulture), SwimTheme.Text));
-            lblLive.SetValues(phase != null ? (phase.Kind == SwimPhaseKind.Start ? SwimLang.T("ΑΠΟ ΤΟ ΣΗΜΑ") : SwimLang.T("ΑΠΟ ΤΗΝ ΕΠΑΦΗ")) : SwimLang.T("ΤΕΧΝΙΚΗ"), clock, chips);
+            lblLive.SetValues(phase != null ? SwimAnalysisManager.ClockLabelOf(phase) : SwimLang.T("ΤΕΧΝΙΚΗ"), clock, chips);
         }
 
         /// <summary>

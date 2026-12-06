@@ -67,7 +67,7 @@ function Mark($race, $type, [long]$ts, $dist) {
 # 5/10/15/20 (T) and the touch at 25 (W). slower: seconds added from the 10 on (a second swim of the video).
 function DiveSwim($race, [long]$o, [double]$slower) {
   $g = Mark $race 'Signal' $o $null
-  [void](Mark $race 'Reaction' ($o + 170) $null); [void](Mark $race 'FeetOff' ($o + 700) $null); [void](Mark $race 'Entry' ($o + 1000) $null)
+  [void](Mark $race 'Reaction' ($o + 180) $null); [void](Mark $race 'FeetOff' ($o + 700) $null); [void](Mark $race 'Entry' ($o + 1000) $null)
   foreach ($k in @(1300, 1700, 2100, 2500, 2900)) { [void](Mark $race 'Kick' ($o + $k) $null) }
   [void](Mark $race 'Breakout' ($o + 3500) $null)
   $add = [long][Math]::Round($slower * 1000)
@@ -136,7 +136,9 @@ function Panel($p) {
   foreach ($g in (F $d 'Groups')) { foreach ($v in (F $g 'Values')) { $vals += [ordered]@{ g = [string](F $g 'Title'); l = [string](F $v 'Label'); t = [string](F $v 'Text') } } }
   $segs = @(); foreach ($sg in (F $d 'Segments')) { $segs += [ordered]@{ from = (F $sg 'From'); to = (F $sg 'To'); v = (F $sg 'Speed') } }
   $events = @(); foreach ($e in (F $d 'Events')) { $events += [string]$e.GetType().GetField('Label', $all).GetValue($e) }
-  return [ordered]@{ values = $vals; segments = $segs; main = (F $d 'MainTime'); mainLabel = [string](F $d 'MainLabel'); events = $events }
+  $lines = @(); foreach ($e in (F $d 'Lines')) { $lines += [string]$e.GetType().GetField('Label', $all).GetValue($e) }
+  $measured = @(); foreach ($e in (F $d 'Measured')) { $measured += [string]$e.GetType().GetField('Label', $all).GetValue($e) }
+  return [ordered]@{ values = $vals; segments = $segs; main = (F $d 'MainTime'); mainLabel = [string](F $d 'MainLabel'); events = $events; lines = $lines; measured = $measured }
 }
 function PanelValue($panel, $group, $label) { foreach ($v in $panel.values) { if ($v.g -eq $group -and $v.l -eq $label) { return $v.t } }; return $null }
 function Pictures($name, $p, $moments) {
@@ -205,11 +207,16 @@ try {
   Check ((Near $s.Block.Dak $dak 1e-9) -and (Near $s.DakTime 5.68 1e-9)) ('the ΔΑΚ with the formula of the race: ' + $s.Block.Dak + ' = ' + $dak + ' (' + $s.DakStrokes + ' strokes + ' + $s.DakTime + ' s)')
   Check ((Near $s.CleanSpeed $s.Row(20).Vel 1e-12) -and (Near $s.Block.Sr $s.Row(20).Sr 1e-9) -and (Near $s.Block.Sl $s.Row(20).Sl 1e-9)) ('the clean swimming of a pool of 25 m is its 15–20: ' + $s.CleanSpeed + ' m/s, ' + $s.Block.Sr + ', ' + $s.Block.Sl)
   # The values of the start as the technique analysis has them.
-  Check ((Near $p.Reaction 0.17 1e-9) -and (Near $p.Block 0.70 1e-9) -and (Near $p.Entry 1.00 1e-9) -and $p.Kicks.Count -eq 5 -and (Near $p.Breakout 3.50 1e-9)) ('its start: reaction ' + $p.Reaction + ', release ' + $p.Block + ', entry ' + $p.Entry + ', ' + $p.Kicks.Count + ' kicks, breakout ' + $p.Breakout)
+  Check ((Near $p.Reaction 0.18 1e-9) -and (Near $p.Block 0.70 1e-9) -and (Near $p.Entry 1.00 1e-9) -and $p.Kicks.Count -eq 5 -and (Near $p.Breakout 3.50 1e-9)) ('its start: reaction ' + $p.Reaction + ', release ' + $p.Block + ', entry ' + $p.Entry + ', ' + $p.Kicks.Count + ' kicks, breakout ' + $p.Breakout)
   Check ($null -eq $p.Value('in5') -and $null -ne $p.Value('t15')) ('a swim, not a start of a training: no −5, its 15 ' + $p.Value('t15'))
-  # T: in a pool of 25 m after the 20 nothing (W is the touch); before the 20 the 20.
-  $n1 = NextOffset $race $c.Phases ([long](10000 + 11000)); $n0 = NextOffset $race $c.Phases ([long](10000 + 9000))
-  Check ($null -eq $n1 -and $n0 -eq 20) ('T in a pool of 25 m: after the 20 ' + $(if ($null -eq $n1) { 'nothing' } else { $n1 }) + ', before it ' + $n0)
+  # T: in a pool of 25 m after the 20 nothing (W is the touch); the 20 not marked yet, T before it is the 20.
+  $n1 = NextOffset $race $c.Phases ([long](10000 + 11000))
+  $t20 = @($race.Marks | Where-Object { $_.Type.ToString() -eq 'TechSplit' -and $_.Distance -eq 20 })[0]
+  [void]$race.Marks.Remove($t20)
+  $cNo20 = Compute $race
+  $n0 = NextOffset $race $cNo20.Phases ([long](10000 + 9000))
+  $race.Marks.Add($t20)
+  Check ($null -eq $n1 -and $n0 -eq 20) ('T in a pool of 25 m: after the 20 ' + $(if ($null -eq $n1) { 'nothing' } else { $n1 }) + ', without the 20 before it ' + $n0)
   UsePhases $race $c.Phases
   $panel = Panel $p
   $pt = PanelValue $panel '25 Μ.' 'ΧΡΟΝΟΣ'; $pd = PanelValue $panel '25 Μ.' 'ΔΑΚ'; $psr = PanelValue $panel '25 Μ.' 'ΣΥΧΝΟΤΗΤΑ'; $psl = PanelValue $panel '25 Μ.' 'ΜΗΚΟΣ ΚΥΚΛΟΥ'
@@ -258,6 +265,9 @@ try {
   UsePhases $raceP $cP.Phases
   $panelP = Panel $pP
   Check (@($panelP.values | Where-Object { $_.g -eq 'ΕΚΚΙΝΗΣΗ' }).Count -eq 0 -and $panelP.mainLabel -like 'ΑΠΟΚΟΛΛΗΣΗ*') ('the panel from the water: no start, ' + $panelP.mainLabel)
+  Check ($panelP.events -notcontains 'επαφή' -and $panelP.events -contains 'αποκόλληση' -and $panelP.events -contains '5 m' -and @($panelP.events | Where-Object { $_ -like '+*' }).Count -eq 0) ('the events of the swim from the water: its push-off, its distances without + (' + ($panelP.events -join ', ') + ')')
+  Check ($panelP.lines -contains 'ΑΠΟΚΟΛΛΗΣΗ' -and $panelP.lines -notcontains 'ΕΠΑΦΗ' -and @($panelP.measured | Where-Object { $_ -like '+*' }).Count -eq 0) ('its chart from the push-off (' + ($panelP.lines -join ', ') + '; ' + ($panelP.measured -join ', ') + ')')
+  Check ($mt.GetMethod('ClockLabelOf', $all).Invoke($null, [object[]]@((B $pP))) -eq 'ΑΠΟ ΤΗΝ ΑΠΟΚΟΛΛΗΣΗ' -and $mt.GetMethod('ClockLabelOf', $all).Invoke($null, [object[]]@((B $p))) -eq 'ΑΠΟ ΤΟ ΣΗΜΑ') 'the clock of a swim from the water counts from its push-off, of a swim with a start from its signal'
   Pictures 'push25' $pP @(12000)
   Save 'push25' $raceP $cP $pP $eqP $eqcP $panelP
 

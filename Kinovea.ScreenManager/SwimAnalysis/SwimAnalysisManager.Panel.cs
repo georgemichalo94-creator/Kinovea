@@ -541,6 +541,29 @@ namespace Kinovea.ScreenManager
             Func<int, double?> at = x => swim.TimeAt(x);
             double? t15 = at(15), t20 = at(20), t25 = at(SwimTest25.Length);
 
+            // From the water: its t = 0 is the push-off, not a contact with a wall of a turn (no «επαφή», the line of t = 0 its push-off),
+            // and its distances are a swim's (5 m, 10 m, 15 m as the 20 and the 25, not +5 after a wall).
+            if (push)
+            {
+                Func<string, string> plain = label =>
+                {
+                    if (string.IsNullOrEmpty(label) || label[0] != '+')
+                        return label;
+                    string rest = label.Substring(1);
+                    return rest.EndsWith(" " + u, StringComparison.Ordinal) ? rest : rest + " " + u;
+                };
+                string contact = SwimLang.T("επαφή"), contactLine = SwimLang.T("ΕΠΑΦΗ");
+                List<PanelMark> events = d.Events.Where(e => !(Math.Abs(e.T) < 1e-9 && e.Label == contact)).Select(e => new PanelMark(e.T, plain(e.Label))).ToList();
+                List<PanelMark> lines = d.Lines.Select(e => new PanelMark(e.T, Math.Abs(e.T) < 1e-9 && e.Label == contactLine ? SwimLang.T("ΑΠΟΚΟΛΛΗΣΗ") : e.Label)).ToList();
+                List<PanelMark> measured = d.Measured.Select(e => new PanelMark(e.T, plain(e.Label))).ToList();
+                d.Events.Clear();
+                d.Events.AddRange(events);
+                d.Lines.Clear();
+                d.Lines.AddRange(lines);
+                d.Measured.Clear();
+                d.Measured.AddRange(measured);
+            }
+
             d.Segments.Clear();
             foreach (SwimRow row in swim.Computed.Rows)
             {
@@ -607,6 +630,17 @@ namespace Kinovea.ScreenManager
             Monotone tail = SegmentLine(mx, my, first, Math.Max(0, before(first)));
             d.Speed = t => t <= first ? before(t) : tail.At(t);
             d.SpeedTo = Math.Max(d.SpeedTo, tail.Last);
+        }
+
+        /// <summary>
+        /// What the clock of a phase counts from: the signal (a start, a swim with a start), the contact (a turn), the push-off (a swim from
+        /// the water: 2.54.0).
+        /// </summary>
+        internal static string ClockLabelOf(SwimTechPhase phase)
+        {
+            if (phase == null || phase.Kind != SwimPhaseKind.Turn)
+                return SwimLang.T("ΑΠΟ ΤΟ ΣΗΜΑ");
+            return phase.SwimTest ? SwimLang.T("ΑΠΟ ΤΗΝ ΑΠΟΚΟΛΛΗΣΗ") : SwimLang.T("ΑΠΟ ΤΗΝ ΕΠΑΦΗ");
         }
 
         /// <summary>The underwater values of a start or a turn: the kicks as they pass, their rate, the breakout and its distance.</summary>
@@ -854,7 +888,7 @@ namespace Kinovea.ScreenManager
             {
                 double shown = final ? d.Last : now;
                 clock = (shown < 0 ? "−" : "") + Math.Abs(shown).ToString("0.00", CultureInfo.InvariantCulture) + " s";
-                clockLabel = phase.Kind == SwimPhaseKind.Turn ? SwimLang.T("ΑΠΟ ΤΗΝ ΕΠΑΦΗ") : SwimLang.T("ΑΠΟ ΤΟ ΣΗΜΑ");
+                clockLabel = ClockLabelOf(phase);
             }
 
             Font clockFont = SwimTheme.DisplayLight(wide ? 60f : 48f);
@@ -1205,6 +1239,34 @@ namespace Kinovea.ScreenManager
                 }
 
                 // The measured points on the line, their distances under the axis.
+                // (2.54.0) A swim of 25 m: its chart goes on to its 25, so the entry comes near the 5 under the axis: a label that would
+                // cover the next one leaves its words out (its point stays on the line), an event before a distance, never two over each
+                // other (decided on all of them, so a label does not come and go as the video plays). The starts and the turns as they were.
+                HashSet<PanelMark> mute = new HashSet<PanelMark>();
+                if (d.Phase != null && d.Phase.SwimTest)
+                {
+                    List<PanelMark> inChart = d.Measured.Where(q => q.T >= lo - 1e-6 && q.T <= hi + 1e-6).OrderBy(q => q.T).ToList();
+                    Func<PanelMark, float> leftOf = q =>
+                    {
+                        float qw = g.MeasureString(q.Label, small).Width;
+                        return Math.Max(plot.Left, Math.Min(plot.Right - qw, px(q.T) - qw / 2));
+                    };
+                    float lastRight = float.MinValue;
+                    for (int i = 0; i < inChart.Count; i++)
+                    {
+                        PanelMark q = inChart[i];
+                        float left = leftOf(q), right = left + g.MeasureString(q.Label, small).Width;
+                        bool distance = !string.IsNullOrEmpty(q.Label) && char.IsDigit(q.Label[0]);
+                        if ((!distance && i + 1 < inChart.Count && right + 6 > leftOf(inChart[i + 1])) || left < lastRight + 6)
+                        {
+                            mute.Add(q);
+                            continue;
+                        }
+
+                        lastRight = right;
+                    }
+                }
+
                 using (SolidBrush amber = new SolidBrush(SwimTheme.Amber))
                 using (SolidBrush dim = new SolidBrush(SwimTheme.Dim))
                 {
@@ -1212,6 +1274,8 @@ namespace Kinovea.ScreenManager
                     {
                         float x = px(m.T), y = py(Math.Abs(d.Speed(m.T)));
                         g.FillEllipse(amber, x - 6, y - 6, 12, 12);
+                        if (mute.Contains(m))
+                            continue;
                         float w = g.MeasureString(m.Label, small).Width;
                         g.DrawString(m.Label, small, dim, Math.Max(plot.Left, Math.Min(plot.Right - w, x - w / 2)), plot.Bottom + 8);
                     }
