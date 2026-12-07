@@ -243,7 +243,8 @@ namespace Kinovea.ScreenManager
                 last = "o" + i.ToString(ci);
             }
 
-            f.AppendFormat(ci, "[{0}:v]setpts=PTS-STARTPTS,format=bgra[draw];[{1}][draw]overlay=0:0:eof_action=repeat:format=auto[out]", views.Count, last);
+            // (The ffmpeg of the program is an old one: the overlay with its default format, its last image kept at the end.)
+            f.AppendFormat(ci, "[{0}:v]setpts=PTS-STARTPTS,format=bgra[draw];[{1}][draw]overlay=0:0[out]", views.Count, last);
             a.Append("-filter_complex \"" + f + "\" -map \"[out]\" ");
 
             int sound = views.FindIndex(v => v.Sound);
