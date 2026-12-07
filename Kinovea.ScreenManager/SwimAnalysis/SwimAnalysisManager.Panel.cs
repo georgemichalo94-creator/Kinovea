@@ -1195,11 +1195,11 @@ namespace Kinovea.ScreenManager
             // segment, its value beside its line, the name of the other swim at the top right of the chart. Where each value goes is decided on
             // all the segments at once, so it does not move as the video plays: over or under its line (the side away from the value of the
             // swim first), else at the end or at the start of the segment, else after the end of its line; never on a value, on the line of a
-            // segment or on a point, and off the line of the speed where there is room. The values are written last, over the line of the speed,
-            // on the background of the chart.
+            // segment or on a point, and off the line of the speed where there is room. The values are written last (one that has to go on the
+            // line of the speed, on the background of the chart).
             Color cmpGrey = Color.FromArgb(138, 151, 166);
             Font cmpFont = SwimTheme.Ui(11.5f, FontStyle.Regular);
-            List<KeyValuePair<RectangleF, string>> cmpValues = new List<KeyValuePair<RectangleF, string>>();
+            List<Tuple<RectangleF, string, bool>> cmpValues = new List<Tuple<RectangleF, string, bool>>();
             if (d.Segments.Any(q => q.Compare.HasValue))
             {
                 // The part of the box of a text its digits fill (the box has room above and at the sides of them).
@@ -1278,14 +1278,14 @@ namespace Kinovea.ScreenManager
                             .Where(r => r.Left >= plot.Left && r.Right <= plot.Right && r.Top >= plot.Top + 2 && r.Bottom <= plot.Bottom)
                             .Where(r => !taken.Any(q => q.IntersectsWith(ink(r))))
                             .ToList();
-                        RectangleF? spot = free.Where(r => !onLine(ink(r))).Select(r => (RectangleF?)r).FirstOrDefault()
-                            ?? free.Select(r => (RectangleF?)r).FirstOrDefault();
+                        RectangleF? clear = free.Where(r => !onLine(ink(r))).Select(r => (RectangleF?)r).FirstOrDefault();
+                        RectangleF? spot = clear ?? free.Select(r => (RectangleF?)r).FirstOrDefault();
                         if (!spot.HasValue)
                             continue;
                         taken.Add(ink(spot.Value));
                         if (!passed)
                             continue;
-                        cmpValues.Add(new KeyValuePair<RectangleF, string>(spot.Value, text));
+                        cmpValues.Add(Tuple.Create(spot.Value, text, !clear.HasValue));
                         segmentLabels.Add(spot.Value);
                     }
 
@@ -1381,7 +1381,7 @@ namespace Kinovea.ScreenManager
                             new RectangleF(Math.Min(mx + 12, plot.Right - ms.Width), my + 8, ms.Width, ms.Height),
                             new RectangleF(Math.Max(plot.Left, mx - 12 - ms.Width), Math.Max(my - 12, plot.Top + 40), ms.Width, ms.Height)
                         };
-                        RectangleF place = places.FirstOrDefault(r => !r.IntersectsWith(nowBox) && r.Bottom <= plot.Bottom && !cmpValues.Any(c => c.Key.IntersectsWith(r)));
+                        RectangleF place = places.FirstOrDefault(r => !r.IntersectsWith(nowBox) && r.Bottom <= plot.Bottom && !cmpValues.Any(c => c.Item1.IntersectsWith(r)));
                         if (!place.IsEmpty)
                         {
                             using (SolidBrush amber = new SolidBrush(SwimTheme.Amber))
@@ -1437,16 +1437,17 @@ namespace Kinovea.ScreenManager
             using (Pen axisLine = new Pen(Color.FromArgb(60, 90, 110), 1f))
                 g.DrawLine(axisLine, plot.Left, plot.Bottom, plot.Right, plot.Bottom);
 
-            // (2.54.1) The values of the comparison, last: over the line of the speed where it goes under one, on the background of the chart.
+            // (2.54.1) The values of the comparison, last: one on the line of the speed (no room off it) on the background of the chart.
             if (cmpValues.Count > 0)
             {
                 using (SolidBrush back = new SolidBrush(Color.FromArgb(215, 9, 17, 29)))
                 using (SolidBrush greyBrush = new SolidBrush(cmpGrey))
                 {
-                    foreach (KeyValuePair<RectangleF, string> v in cmpValues)
+                    foreach (Tuple<RectangleF, string, bool> v in cmpValues)
                     {
-                        g.FillRectangle(back, v.Key.X - 1, v.Key.Y + v.Key.Height * 0.12f, v.Key.Width + 2, v.Key.Height * 0.76f);
-                        g.DrawString(v.Value, cmpFont, greyBrush, v.Key.X, v.Key.Y);
+                        if (v.Item3)
+                            g.FillRectangle(back, v.Item1.X - 1, v.Item1.Y + v.Item1.Height * 0.12f, v.Item1.Width + 2, v.Item1.Height * 0.76f);
+                        g.DrawString(v.Item2, cmpFont, greyBrush, v.Item1.X, v.Item1.Y);
                     }
                 }
             }
