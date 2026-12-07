@@ -1218,6 +1218,9 @@ namespace Kinovea.ScreenManager
                             : !segmentLabels.Any(q => q.IntersectsWith(second)) ? second : (RectangleF?)null;
                         if (!at.HasValue)
                             continue;
+                        // On the background of the chart: legible where the line of the speed goes under it.
+                        using (SolidBrush back = new SolidBrush(Color.FromArgb(215, 9, 17, 29)))
+                            g.FillRectangle(back, at.Value.X - 1, at.Value.Y + 1, at.Value.Width + 2, Math.Max(1, at.Value.Height - 2));
                         g.DrawString(text, cmpFont, greyBrush, at.Value.X, at.Value.Y);
                         segmentLabels.Add(at.Value);
                     }
