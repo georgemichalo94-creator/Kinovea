@@ -28,7 +28,7 @@ namespace Kinovea.ScreenManager
     /// them; at the right the speed with its band, the roll, the hips, the values and the distances, a line at the moment on each
     /// chart. The sensor on the time of the videos by the horn of the start signal (its time of day on the sensor, its sound in the
     /// videos), else by the starts of the cameras (a tenth of a second). The sensor alone gives the speed and the distances (≈: an
-    /// estimate) until the distances of the video are marked in the analysis. The drawing goes to ffmpeg image by image (25 a second)
+    /// estimate) until the distances of the video are marked in the analysis. The drawing goes to ffmpeg image by image (RGBA, 25 a second)
     /// over the videos, written under a temporary name and renamed when whole, beside the video of the first camera; it plays anywhere
     /// and can be sent to the athlete.
     /// </summary>
@@ -211,7 +211,7 @@ namespace Kinovea.ScreenManager
 
         /// <summary>
         /// The arguments of ffmpeg: each video from its image nearest to the start of the common part (as the video of all the cameras),
-        /// in its place, the drawing of each moment over all (from its standard input, BGRA, DrawFps a second).
+        /// in its place, the drawing of each moment over all (from its standard input, RGBA, DrawFps a second).
         /// </summary>
         public static string Arguments(List<SwimCompositeView> views, TogetherLayout layout, double from, double length, double fps, string output)
         {
@@ -224,7 +224,8 @@ namespace Kinovea.ScreenManager
                 a.AppendFormat(ci, "-seek_timestamp 1 -ss {0:0.0000} -t {1:0.000} -i \"{2}\" ", seek, length + 1 / v.Fps, v.Path);
             }
 
-            a.AppendFormat(ci, "-thread_queue_size 64 -f rawvideo -pix_fmt bgra -s {0}x{1} -framerate {2:0.###} -i pipe:0 ", Width, Height, DrawFps);
+            // RGBA as the pictures the ffmpeg of the program decodes (its BGRA path turns the colors and loses the half transparent).
+            a.AppendFormat(ci, "-thread_queue_size 64 -f rawvideo -pix_fmt rgba -s {0}x{1} -framerate {2:0.###} -i pipe:0 ", Width, Height, DrawFps);
 
             StringBuilder f = new StringBuilder();
             f.AppendFormat(ci, "color=c=0x030E17:s={0}x{1}:r={2:0.###}:d={3:0.000}[bg];", Width, Height, fps, length);
@@ -244,7 +245,7 @@ namespace Kinovea.ScreenManager
             }
 
             // (The ffmpeg of the program is an old one: the overlay with its default format, its last image kept at the end.)
-            f.AppendFormat(ci, "[{0}:v]setpts=PTS-STARTPTS,format=bgra[draw];[{1}][draw]overlay=0:0[out]", views.Count, last);
+            f.AppendFormat(ci, "[{0}:v]setpts=PTS-STARTPTS,format=rgba[draw];[{1}][draw]overlay=0:0[out]", views.Count, last);
             a.Append("-filter_complex \"" + f + "\" -map \"[out]\" ");
 
             int sound = views.FindIndex(v => v.Sound);
@@ -308,6 +309,14 @@ namespace Kinovea.ScreenManager
                             finally
                             {
                                 frame.UnlockBits(data);
+                            }
+
+                            // BGRA (the memory of the bitmap) to RGBA.
+                            for (int i = 0; i < buffer.Length; i += 4)
+                            {
+                                byte b = buffer[i];
+                                buffer[i] = buffer[i + 2];
+                                buffer[i + 2] = b;
                             }
 
                             try

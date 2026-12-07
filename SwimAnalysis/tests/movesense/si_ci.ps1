@@ -477,6 +477,97 @@ public static class SynthSwim
         }
         return best;
     }
+
+    /// <summary>(2.55.0) «Όλα μαζί»: the drawing of moment t as the program draws it over the cameras (its page, from its own
+    /// classes), with the start of the common part of the views and the places of the cameras.</summary>
+    public static System.Drawing.Bitmap TogetherDrawing(SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, double horn, string style,
+        double start, string way, double t, out double from, out System.Drawing.Rectangle[] cameras)
+    {
+        double to;
+        if (!SwimTakeComposite.Common(views, out from, out to))
+            throw new InvalidOperationException("the views have no common part");
+        Type pt = typeof(SwimTakeTogether).Assembly.GetType("Kinovea.ScreenManager.TogetherPage", true);
+        object page = Activator.CreateInstance(pt, new object[] { take, views, from, to - from });
+        try
+        {
+            pt.GetMethod("SetSensor").Invoke(page, new object[] { recording, style, horn, start, way });
+            TogetherLayout layout = (TogetherLayout)pt.GetProperty("Layout").GetValue(page, null);
+            cameras = layout.Cameras.ToArray();
+            System.Drawing.Bitmap b = new System.Drawing.Bitmap(SwimTakeTogether.Width, SwimTakeTogether.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            pt.GetMethod("Draw").Invoke(page, new object[] { b, t });
+            return b;
+        }
+        finally
+        {
+            ((IDisposable)page).Dispose();
+        }
+    }
+
+    static byte[] Pixels(System.Drawing.Bitmap b)
+    {
+        System.Drawing.Rectangle r = new System.Drawing.Rectangle(0, 0, b.Width, b.Height);
+        System.Drawing.Imaging.BitmapData d = b.LockBits(r, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        try
+        {
+            byte[] p = new byte[b.Width * b.Height * 4];
+            for (int y = 0; y < b.Height; y++)
+                System.Runtime.InteropServices.Marshal.Copy(IntPtr.Add(d.Scan0, y * d.Stride), p, y * b.Width * 4, b.Width * 4);
+            return p;
+        }
+        finally
+        {
+            b.UnlockBits(d);
+        }
+    }
+
+    static double Luma(byte[] p, int i) { return 0.299 * p[i + 2] + 0.587 * p[i + 1] + 0.114 * p[i]; }
+
+    /// <summary>(2.55.0) «Όλα μαζί»: the colours of the drawing in the picture of the video at the same moment, through the ffmpeg of
+    /// the program: its opaque bright parts keep their brightness, its amber stays amber (red over blue), and its half transparent
+    /// boxes over the main camera mix with it as their transparency says (camera: the picture of the main camera then, at its size).</summary>
+    public static string TogetherColours(System.Drawing.Bitmap drawing, System.Drawing.Bitmap video, System.Drawing.Bitmap camera, System.Drawing.Rectangle main, out bool ok)
+    {
+        ok = false;
+        if (video.Width != drawing.Width || video.Height != drawing.Height || camera.Width != main.Width || camera.Height != main.Height)
+            return string.Format("sizes: drawing {0}x{1}, video {2}x{3}, camera {4}x{5} (main {6}x{7})", drawing.Width, drawing.Height, video.Width, video.Height, camera.Width, camera.Height, main.Width, main.Height);
+
+        byte[] d = Pixels(drawing), v = Pixels(video), c = Pixels(camera);
+        int w = drawing.Width, h = drawing.Height;
+        double brightD = 0, brightV = 0, warmD = 0, warmV = 0, mixE = 0, mixV = 0, mixC = 0;
+        int bright = 0, warm = 0, mix = 0;
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                int i = (y * w + x) * 4;
+                int alpha = d[i + 3];
+                if (alpha == 255)
+                {
+                    double l = Luma(d, i);
+                    if (l > 110) { brightD += l; brightV += Luma(v, i); bright++; }
+                    if (d[i + 2] - d[i] > 90) { warmD += d[i + 2] - d[i]; warmV += v[i + 2] - v[i]; warm++; }
+                }
+                else if (alpha >= 180 && alpha <= 230 && main.Contains(x, y))
+                {
+                    int j = ((y - main.Y) * camera.Width + (x - main.X)) * 4;
+                    double k = alpha / 255.0, lc = Luma(c, j);
+                    mixE += k * Luma(d, i) + (1 - k) * lc;
+                    mixV += Luma(v, i);
+                    mixC += lc;
+                    mix++;
+                }
+            }
+        }
+
+        if (bright < 2000 || warm < 500 || mix < 20000)
+            return string.Format("too few pixels to judge: bright {0}, amber {1}, half transparent {2}", bright, warm, mix);
+
+        brightD /= bright; brightV /= bright; warmD /= warm; warmV /= warm; mixE /= mix; mixV /= mix; mixC /= mix;
+        ok = Math.Abs(brightV - brightD) < 20 && warmV > 0.25 * warmD && Math.Abs(mixV - mixE) < 12;
+        return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+            "the colours of the drawing in the video: bright parts {0:0} → {1:0} ({2} px), amber red−blue {3:0} → {4:0} ({5} px), the half transparent boxes over the camera {6:0} expected → {7:0} ({8} px; the camera beneath {9:0})",
+            brightD, brightV, bright, warmD, warmV, warm, mixE, mixV, mix, mixC);
+    }
 }
 '@
 
@@ -628,6 +719,21 @@ public static class SynthSwim
         Native @('-nostdin', '-v', 'error', '-ss', $at.ToString('0.000', $ci), '-i', $output, '-frames:v', '1', '-y', [System.IO.Path]::Combine($out, 'together-' + $at.ToString('0', $ci) + 's.png')) | ForEach-Object { Write-Output ('  ffmpeg: ' + $_) }
       }
       Check ([System.IO.File]::Exists([System.IO.Path]::Combine($out, 'together-4s.png'))) '«όλα μαζί»: its pictures at 1, 4 and 9 s'
+
+      # The colours and the half transparent through the ffmpeg of the program (an old one): the drawing of 4 s, as the program draws
+      # it, against the picture of the video at 4 s and the picture of the main camera then.
+      $from = 0.0; $cams = $null
+      $drawing = [SynthSwim]::TogetherDrawing($tk.psobject.BaseObject, $views, $rec, $sw.Signal, 'fs', $start, $way, 4.0, [ref]$from, [ref]$cams)
+      $drawing.Save([System.IO.Path]::Combine($out, 'together-drawing-4s.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+      $main = $cams[0]
+      $camPng = [System.IO.Path]::Combine($work, 'camera-4s.png')
+      $camAt = $from + $views[0].Offset + 4.0 - 0.5 / 30
+      Native @('-nostdin', '-v', 'error', '-seek_timestamp', '1', '-ss', $camAt.ToString('0.0000', $ci), '-i', $views[0].Path, '-frames:v', '1', '-vf', ('scale=' + $main.Width + ':' + $main.Height), '-y', $camPng) | ForEach-Object { Write-Output ('  ffmpeg: ' + $_) }
+      $video = New-Object System.Drawing.Bitmap ([System.IO.Path]::Combine($out, 'together-4s.png'))
+      $camera = New-Object System.Drawing.Bitmap $camPng
+      $okC = $false
+      try { $text = [SynthSwim]::TogetherColours($drawing, $video, $camera, $main, [ref]$okC) } finally { $video.Dispose(); $camera.Dispose(); $drawing.Dispose() }
+      Check $okC ('«όλα μαζί»: ' + $text)
     } catch { Check $false ('«όλα μαζί»: ' + (Cause $_.Exception)) }
   }
 
