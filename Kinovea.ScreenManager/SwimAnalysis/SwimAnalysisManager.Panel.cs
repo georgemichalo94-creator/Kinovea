@@ -1211,13 +1211,14 @@ namespace Kinovea.ScreenManager
                         parts.Add(v.Label + " " + (known ? v.Text + (string.IsNullOrEmpty(v.Unit) ? "" : (v.Unit == "°" ? "°" : " " + v.Unit)) : "–"));
                     }
 
+                    // On a line of their own under the title, at the right (over the plot, clear of the labels of its axis and its events).
                     string line = string.Join("     ", parts);
-                    Font lineFont = SwimTheme.Ui(11.5f, FontStyle.Bold);
-                    float left = box.X + 20 + tw + 16 + g.MeasureString(unit, unitFont).Width + 24, right = box.Right - 20;
+                    Font lineFont = SwimTheme.Ui(10.5f, FontStyle.Bold);
+                    float left = box.X + 60, right = box.Right - 20;
                     if (right - left > 120)
                     {
                         using (StringFormat far = new StringFormat { Alignment = StringAlignment.Far, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-                            g.DrawString(line, lineFont, dim, new RectangleF(left, box.Y + 13, right - left, 22), far);
+                            g.DrawString(line, lineFont, dim, new RectangleF(left, box.Y + 35, right - left, 19), far);
                     }
                 }
             }
