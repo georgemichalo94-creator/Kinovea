@@ -332,6 +332,14 @@ try {
   Save 'two25' $race2 $c2 $ps2[1] $eq2 $eqc2 $panel2
   $sent = [System.IO.File]::ReadAllText([System.IO.Path]::Combine($dir, 'st_two25.json'), $utf8)
   Check ($sent.Contains('"swimCompare"') -and $sent.Contains('"swimTest":"dive"')) 'the Sheet gets the comparison of the second swim and the kind of the video'
+  # The other way round: the first swim compared with the second (slower), the values of the comparison under its dashes; pictures.
+  $snapB = $tSnap.GetMethod('Of').Invoke($null, [object[]]@((B $race2), (B $ps2[1])))
+  $dictB = [Activator]::CreateInstance($dt); $dictB[$ps2[1].Id] = (B $snap); $dictB[$ps2[0].Id] = (B $snapB); $race2.SwimTestCompare = $dictB
+  $c2b = Compute $race2
+  UsePhases $race2 $c2b.Phases
+  $panelB = Panel @($c2b.Phases)[0]
+  Check (@($panelB.segments | Where-Object { $null -ne $_.cmp }).Count -eq 5 -and $panelB.cmpLabel -eq 'Κολύμβηση 2') ('the first swim compared with the second: ' + @($panelB.segments | Where-Object { $null -ne $_.cmp }).Count + ' segments, ' + $panelB.cmpLabel)
+  Pictures 'two25b' @($c2b.Phases)[0] @(6000, 13500)
 } catch {
   Check $false ('the swims: ' + (Cause $_.Exception))
 }

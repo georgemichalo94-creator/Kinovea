@@ -1192,37 +1192,101 @@ namespace Kinovea.ScreenManager
             }
 
             // (2.54.1) A swim compared with another one, as the report has it: the speed of each 5 m of the other swim dashed on the same
-            // segment, its value on the side away from the value of this swim (none where it would cover one), the name of the other swim at
-            // the top right of the chart.
+            // segment, its value beside its line, the name of the other swim at the top right of the chart. Where each value goes is decided on
+            // all the segments at once, so it does not move as the video plays: over or under its line (the side away from the value of the
+            // swim first), else at the end or at the start of the segment, else after the end of its line; never on a value, on the line of a
+            // segment or on a point, and off the line of the speed where there is room. The values are written last, over the line of the speed,
+            // on the background of the chart.
+            Color cmpGrey = Color.FromArgb(138, 151, 166);
+            Font cmpFont = SwimTheme.Ui(11.5f, FontStyle.Regular);
+            List<KeyValuePair<RectangleF, string>> cmpValues = new List<KeyValuePair<RectangleF, string>>();
             if (d.Segments.Any(q => q.Compare.HasValue))
             {
-                Color grey = Color.FromArgb(138, 151, 166);
-                Font cmpFont = SwimTheme.Ui(11.5f, FontStyle.Regular);
-                using (Pen dashed = new Pen(grey, 2.2f) { DashStyle = DashStyle.Dash })
-                using (SolidBrush greyBrush = new SolidBrush(grey))
+                // The part of the box of a text its digits fill (the box has room above and at the sides of them).
+                Func<RectangleF, RectangleF> ink = r => new RectangleF(r.X + 2, r.Y + r.Height * 0.2f, Math.Max(1, r.Width - 4), r.Height * 0.6f);
+
+                // The places taken, on every segment of the chart (passed or not): the lines of the segments, the values of the swim where they
+                // are written above, the points on the line of the speed.
+                List<RectangleF> taken = new List<RectangleF>();
+                foreach (PanelSegment s in d.Segments.Where(q => q.From < d.ChartTo))
                 {
-                    foreach (PanelSegment s in d.Segments.Where(q => q.Compare.HasValue && q.To <= now + 1e-6 && q.From < d.ChartTo))
+                    float a = px(Math.Max(d.T0, s.From)), b = px(Math.Min(d.ChartTo, s.To)), y = py(s.Speed);
+                    if (b - a < 4)
+                        continue;
+                    taken.Add(new RectangleF(a, y - 2.5f, b - a, 5f));
+                    if (s.Compare.HasValue)
+                        taken.Add(new RectangleF(a + 2, py(s.Compare.Value) - 2.5f, Math.Max(1, b - a - 4), 5f));
+                    SizeF ts = g.MeasureString(s.Speed.ToString("0.00", CultureInfo.InvariantCulture), segFont);
+                    bool lineUnder = d.Speed != null && Math.Abs(d.Speed((s.From + s.To) / 2)) < s.Speed;
+                    float ty = Math.Max(plot.Top + 2, Math.Min(plot.Bottom - ts.Height, lineUnder ? y - ts.Height - 2 : y + 5));
+                    taken.Add(ink(new RectangleF((a + b) / 2 - ts.Width / 2, ty, ts.Width, ts.Height)));
+                }
+
+                double lineFrom = Math.Max(d.T0, d.SpeedFrom), lineTo = Math.Min(d.ChartTo, d.SpeedTo);
+                if (d.Speed != null)
+                {
+                    foreach (PanelMark m in d.Measured.Where(q => q.T >= lineFrom - 1e-6 && q.T <= lineTo + 1e-6))
+                    {
+                        float x = px(m.T), y = py(Math.Abs(d.Speed(m.T)));
+                        taken.Add(new RectangleF(x - 7, y - 7, 14, 14));
+                    }
+                }
+
+                // On the line of the speed (all of it, as it will be drawn): its glow is 10 px wide.
+                Func<RectangleF, bool> onLine = r =>
+                {
+                    if (d.Speed == null || d.ChartTo <= d.T0)
+                        return false;
+                    Func<float, double> at = x => d.T0 + (x - plot.Left) / plot.Width * (d.ChartTo - d.T0);
+                    double t0 = Math.Max(lineFrom, at(r.Left - 6)), t1 = Math.Min(lineTo, at(r.Right + 6));
+                    if (t1 <= t0)
+                        return false;
+                    float prev = float.NaN;
+                    for (int i = 0; i <= 32; i++)
+                    {
+                        float yv = py(Math.Abs(d.Speed(t0 + (t1 - t0) * i / 32)));
+                        float lo = float.IsNaN(prev) ? yv : Math.Min(prev, yv), hi = float.IsNaN(prev) ? yv : Math.Max(prev, yv);
+                        if (hi >= r.Top - 6 && lo <= r.Bottom + 6)
+                            return true;
+                        prev = yv;
+                    }
+                    return false;
+                };
+
+                using (Pen dashed = new Pen(cmpGrey, 2.2f) { DashStyle = DashStyle.Dash })
+                {
+                    foreach (PanelSegment s in d.Segments.Where(q => q.Compare.HasValue && q.From < d.ChartTo))
                     {
                         float a = px(Math.Max(d.T0, s.From)), b = px(Math.Min(d.ChartTo, s.To)), y = py(s.Compare.Value);
                         if (b - a < 4)
                             continue;
-                        g.DrawLine(dashed, a + 2, y, b - 2, y);
+                        bool passed = s.To <= now + 1e-6;
+                        if (passed)
+                            g.DrawLine(dashed, a + 2, y, b - 2, y);
                         string text = s.Compare.Value.ToString("0.00", CultureInfo.InvariantCulture);
                         SizeF ts = g.MeasureString(text, cmpFont);
-                        float tx = (a + b) / 2 - ts.Width / 2;
-                        float under = Math.Min(plot.Bottom - ts.Height, y + 3), over = Math.Max(plot.Top + 2, y - ts.Height - 1);
+                        float under = y + 3, over = y - ts.Height - 1, level = y - ts.Height / 2;
                         bool below = s.Compare.Value <= s.Speed;
-                        RectangleF first = new RectangleF(tx, below ? under : over, ts.Width, ts.Height);
-                        RectangleF second = new RectangleF(tx, below ? over : under, ts.Width, ts.Height);
-                        RectangleF? at = !segmentLabels.Any(q => q.IntersectsWith(first)) ? first
-                            : !segmentLabels.Any(q => q.IntersectsWith(second)) ? second : (RectangleF?)null;
-                        if (!at.HasValue)
+                        float first = below ? under : over, second = below ? over : under;
+                        float centre = (a + b) / 2 - ts.Width / 2;
+                        PointF[] spots =
+                        {
+                            new PointF(centre, first), new PointF(centre, second), new PointF(b - ts.Width, first), new PointF(b - ts.Width, second),
+                            new PointF(a, first), new PointF(a, second), new PointF(b + 4, level), new PointF(a - 4 - ts.Width, level)
+                        };
+                        List<RectangleF> free = spots.Select(p => new RectangleF(p.X, p.Y, ts.Width, ts.Height))
+                            .Where(r => r.Left >= plot.Left && r.Right <= plot.Right && r.Top >= plot.Top + 2 && r.Bottom <= plot.Bottom)
+                            .Where(r => !taken.Any(q => q.IntersectsWith(ink(r))))
+                            .ToList();
+                        RectangleF? spot = free.Where(r => !onLine(ink(r))).Select(r => (RectangleF?)r).FirstOrDefault()
+                            ?? free.Select(r => (RectangleF?)r).FirstOrDefault();
+                        if (!spot.HasValue)
                             continue;
-                        // On the background of the chart: legible where the line of the speed goes under it.
-                        using (SolidBrush back = new SolidBrush(Color.FromArgb(215, 9, 17, 29)))
-                            g.FillRectangle(back, at.Value.X - 1, at.Value.Y + 1, at.Value.Width + 2, Math.Max(1, at.Value.Height - 2));
-                        g.DrawString(text, cmpFont, greyBrush, at.Value.X, at.Value.Y);
-                        segmentLabels.Add(at.Value);
+                        taken.Add(ink(spot.Value));
+                        if (!passed)
+                            continue;
+                        cmpValues.Add(new KeyValuePair<RectangleF, string>(spot.Value, text));
+                        segmentLabels.Add(spot.Value);
                     }
 
                     if (!string.IsNullOrEmpty(d.CompareLabel))
@@ -1234,6 +1298,7 @@ namespace Kinovea.ScreenManager
                         {
                             float lx = right - lw, ly = box.Y + 14;
                             g.DrawLine(dashed, lx - 30, ly + ls.Height / 2, lx - 6, ly + ls.Height / 2);
+                            using (SolidBrush greyBrush = new SolidBrush(cmpGrey))
                             using (StringFormat trim = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
                                 g.DrawString(d.CompareLabel, cmpFont, greyBrush, new RectangleF(lx, ly, lw, ls.Height + 2), trim);
                         }
@@ -1316,7 +1381,7 @@ namespace Kinovea.ScreenManager
                             new RectangleF(Math.Min(mx + 12, plot.Right - ms.Width), my + 8, ms.Width, ms.Height),
                             new RectangleF(Math.Max(plot.Left, mx - 12 - ms.Width), Math.Max(my - 12, plot.Top + 40), ms.Width, ms.Height)
                         };
-                        RectangleF place = places.FirstOrDefault(r => !r.IntersectsWith(nowBox) && r.Bottom <= plot.Bottom);
+                        RectangleF place = places.FirstOrDefault(r => !r.IntersectsWith(nowBox) && r.Bottom <= plot.Bottom && !cmpValues.Any(c => c.Key.IntersectsWith(r)));
                         if (!place.IsEmpty)
                         {
                             using (SolidBrush amber = new SolidBrush(SwimTheme.Amber))
@@ -1371,6 +1436,20 @@ namespace Kinovea.ScreenManager
 
             using (Pen axisLine = new Pen(Color.FromArgb(60, 90, 110), 1f))
                 g.DrawLine(axisLine, plot.Left, plot.Bottom, plot.Right, plot.Bottom);
+
+            // (2.54.1) The values of the comparison, last: over the line of the speed where it goes under one, on the background of the chart.
+            if (cmpValues.Count > 0)
+            {
+                using (SolidBrush back = new SolidBrush(Color.FromArgb(215, 9, 17, 29)))
+                using (SolidBrush greyBrush = new SolidBrush(cmpGrey))
+                {
+                    foreach (KeyValuePair<RectangleF, string> v in cmpValues)
+                    {
+                        g.FillRectangle(back, v.Key.X - 1, v.Key.Y + v.Key.Height * 0.12f, v.Key.Width + 2, v.Key.Height * 0.76f);
+                        g.DrawString(v.Value, cmpFont, greyBrush, v.Key.X, v.Key.Y);
+                    }
+                }
+            }
         }
         #endregion
 
