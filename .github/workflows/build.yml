@@ -476,7 +476,7 @@ jobs:
         if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
         # The sensor with the recordings of the cameras, through a fictional Bluetooth: started by a recording, its stop waiting for
         # the swimmer out of the water, its log saved next to the videos, a download stopped by the next recording and resumed.
-        $out += @(& powershell -NoProfile -ExecutionPolicy Bypass -File .\SwimAnalysis\tests\movesense\sa_ci.ps1 -sm Kinovea\bin\x64\Release\Kinovea.ScreenManager.dll -bin Kinovea\bin\x64\Release -fx .\SwimAnalysis\tests\movesense\fixtures 2>&1)
+        $out += @(& powershell -NoProfile -ExecutionPolicy Bypass -File .\SwimAnalysis\tests\movesense\sa_ci.ps1 -sm Kinovea\bin\x64\Release\Kinovea.ScreenManager.dll -bin Kinovea\bin\x64\Release -fx .\SwimAnalysis\tests\movesense\fixtures -out group-panel\sensor 2>&1)
         if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
         $out | ForEach-Object { Write-Output $_ }
         $bad = @($out | Where-Object { "$_" -like 'FAIL *' })

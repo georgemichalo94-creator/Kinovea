@@ -5,10 +5,14 @@
 # companion (the horn of the start signal in UTC, the kind, the style); the next recording stops a download going on and the log
 # that was coming down comes down after it, with the log of the next one; turned off, the sensor is let go.
 # Windows PowerShell 5.1 (.NET Framework, as Kinovea). Exit code 1 when a check fails.
-#   powershell -File sa_ci.ps1 -sm <Kinovea.ScreenManager.dll> -bin <folder of the other dlls> -fx <folder of the fixtures>
-param([string]$sm, [string]$bin, [string]$fx)
+# The button of the sensor in the row of the capture screens is drawn at each step to -out (an artifact of the run).
+#   powershell -File sa_ci.ps1 -sm <Kinovea.ScreenManager.dll> -bin <folder of the other dlls> -fx <folder of the fixtures> [-out <folder>]
+param([string]$sm, [string]$bin, [string]$fx, [string]$out)
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
 $sm = (Resolve-Path $sm).Path; $bin = (Resolve-Path $bin).Path; $fx = (Resolve-Path $fx).Path
+if ($out) { New-Item -ItemType Directory -Force -Path $out | Out-Null; $out = (Resolve-Path $out).Path }
 $script:resolving = $false
 [System.AppDomain]::CurrentDomain.add_AssemblyResolve({ param($s, $e)
   $n = $e.Name.Split(',')[0]
@@ -24,6 +28,19 @@ function T($n) { return $a.GetType('Kinovea.ScreenManager.' + $n, $true) }
 $fails = 0
 function Check($ok, $what) { if ($ok) { Write-Output ('ok   ' + $what) } else { Write-Output ('FAIL ' + $what); $script:fails++ } }
 function Cause($e) { $x = $e; while ($null -ne $x.InnerException) { $x = $x.InnerException }; return ($x.GetType().Name + ': ' + $x.Message) }
+# The row of the capture screens with the button of the sensor as it is now.
+function BarPicture([string]$file) {
+  if (-not $out) { return }
+  $b = New-Object System.Drawing.Bitmap 1600, 56
+  $g = [System.Drawing.Graphics]::FromImage($b)
+  $bar = [Activator]::CreateInstance((T 'SwimCaptureBar'))
+  try {
+    $bar.SensorAvailable = $true; $bar.WallAvailable = $true; $bar.SwapAvailable = $true
+    $bar.FolderText = [Func[string]]{ 'Φάκελος: Δοκιμές' }; $bar.FolderMissing = [Func[bool]]{ $false }
+    $bar.Draw($g, [System.Drawing.Rectangle]::new(0, 0, 1600, 56))
+    $b.Save([System.IO.Path]::Combine($out, $file), [System.Drawing.Imaging.ImageFormat]::Png)
+  } finally { $bar.Dispose(); $g.Dispose(); $b.Dispose() }
+}
 function WaitFor([scriptblock]$cond, [double]$seconds) {
   $until = [DateTime]::UtcNow.AddSeconds($seconds)
   while ([DateTime]::UtcNow -lt $until) { if (& $cond) { return $true }; Start-Sleep -Milliseconds 40 }
@@ -199,10 +216,12 @@ public static class Steps
 
   # ---- 1) Turned on: the only sensor heard is found, connected (its battery) and remembered.
   Check ($tAtt.GetProperty('Available').GetValue($null)) 'the sensors can be reached (the fictional Bluetooth)'
+  BarPicture 'sensor-0-off.png'
   $tAtt.GetMethod('SetOn').Invoke($null, @($true))
   $ready = WaitFor { (Stage) -eq 'Ready' } 15
   $saved = [System.IO.File]::ReadAllText([System.IO.Path]::Combine($settingsDir, 'SwimSensor.json'))
   Check ($ready -and (Short) -eq '91 %' -and $saved -like '*"On": true*' -and $saved -like '*Movesense 990000000001*') ('turned on: ' + (Stage) + ' «' + (Short) + '», the sensor remembered · ' + [Steps]::Joined())
+  BarPicture 'sensor-1-ready.png'
 
   # ---- 2) A recording of the cameras starts it.
   [Steps]::Clear()
@@ -213,12 +232,18 @@ public static class Steps
   Check ($rec -and $fake.State -eq 3 -and $fake.Config -eq "/Meas/IMU6/208`0/Time/Detailed`0" -and $null -ne $take.Sensor -and $take.Sensor.Name -eq 'Movesense 990000000001' -and $take.Sensor.Serial -eq '990000000001' -and $take.Sensor.Rate -eq 208) ('the recording of the cameras started the sensor: ' + (Stage) + ' «' + (Short) + '», logging (state ' + $fake.State + '), kept with the recording')
   $horn = $t0.AddSeconds(3)
   $tTakes.GetMethod('AddSignal').Invoke($null, @($horn))
+  BarPicture 'sensor-2-recording.png'
 
   # ---- 3) The stop: the swimmer is still in the water for 3 s; then the log closes, comes down and is saved next to the videos.
   [Steps]::Clear()
   $fake.Submerge(3.0)
+  $fake.PacketDelay = 40
   $tTakes.GetMethod('Stopped').Invoke($null, @('Πάνω', [DateTime]::Now))
+  if (WaitFor { (Stage) -eq 'OutOfReach' } 10) { BarPicture 'sensor-3-in-the-water.png' }
+  if (WaitFor { (Stage) -eq 'Downloading' -and $tAtt.GetProperty('Progress').GetValue($null) -gt 0.3 } 30) { BarPicture 'sensor-4-downloading.png' }
   $done = WaitFor { (Stage) -eq 'Done' } 45
+  $fake.PacketDelay = 0
+  BarPicture 'sensor-5-done.png'
   $take = $tTakes.GetMethod('Find').Invoke($null, @($take.Id))
   $path = if ($take.Sensor) { $take.Sensor.Path } else { '' }
   $video = $tTakes.GetMethod('TargetPath').Invoke($null, @($root, $take.psobject.BaseObject, 'Πάνω', 0))
