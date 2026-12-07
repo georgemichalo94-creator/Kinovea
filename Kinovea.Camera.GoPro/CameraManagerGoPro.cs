@@ -57,6 +57,18 @@ namespace Kinovea.Camera.GoPro
         public CameraManagerGoPro()
         {
             defaultIcon = IconLibrary.GetIcon("camcorder");
+
+            // (Swim 2.55.0) The motion sensors (Movesense) are reached by the same Bluetooth of Windows; they are listened to only
+            // when they are asked for.
+            try
+            {
+                if (MotionSensors.Hub == null)
+                    MotionSensors.Hub = new MotionSensorHub();
+            }
+            catch (Exception e)
+            {
+                log.Error("Could not prepare the motion sensors.", e);
+            }
         }
 
         public override bool SanityCheck()

@@ -1,21 +1,7 @@
 ﻿#region License
 /*
-Copyright © Joan Charmant 2008.
-jcharmant@gmail.com
-
-This file is part of Kinovea.
-
-Kinovea is free software; you can redistribute it and/or modify
-it under the terms of the GNU General Public License version 2
-as published by the Free Software Foundation.
-
-Kinovea is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Kinovea. If not, see http://www.gnu.org/licenses/.
+Copyright © Kinovea contributors. Swim race analysis module.
+This file is part of Kinovea and is distributed under the terms of the GNU General Public License v2.
 */
 #endregion
 
@@ -38,6 +24,20 @@ namespace Kinovea.ScreenManager
         bool IsConnected { get; }
         Task<bool> WriteAsync(byte[] data);
         event Action<byte[]> Notified;
+    }
+
+    /// <summary>
+    /// (2.55.0) A link that connects again: the sensor drops it when it restarts to close its log, and it is asked again a few seconds
+    /// later. Its name is the one the sensor gives itself ("Movesense 233830000123").
+    /// </summary>
+    public interface ISwimSensorDevice : ISwimSensorLink
+    {
+        string Name { get; }
+
+        /// <summary>Null when connected, else what went wrong (for the log).</summary>
+        Task<string> ConnectAsync(CancellationToken token);
+
+        void Disconnect();
     }
 
     /// <summary>A log of the sensor: its id, its last change (seconds on the sensor's clock) and its size in bytes.</summary>
@@ -306,13 +306,20 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>A command and its answer (status, data); status 0 when the sensor did not answer in time.</summary>
-        public async Task<KeyValuePair<int, byte[]>> SendAsync(byte code, byte[] data, CancellationToken token)
+        public Task<KeyValuePair<int, byte[]>> SendAsync(byte code, byte[] data, CancellationToken token)
+        {
+            return SendAsync(code, data, CommandTimeout, token);
+        }
+
+        /// <summary>A command and its answer, waited for so long at most.</summary>
+        public async Task<KeyValuePair<int, byte[]>> SendAsync(byte code, byte[] data, TimeSpan wait, CancellationToken token)
         {
             await one.WaitAsync(token).ConfigureAwait(false);
             try
             {
                 byte reference = NewReference();
-                TaskCompletionSource<KeyValuePair<int, byte[]>> tcs = new TaskCompletionSource<KeyValuePair<int, byte[]>>();
+                // The answer goes on apart from the thread of the notification (which holds the lock of the answers).
+                TaskCompletionSource<KeyValuePair<int, byte[]>> tcs = new TaskCompletionSource<KeyValuePair<int, byte[]>>(TaskCreationOptions.RunContinuationsAsynchronously);
                 lock (sync)
                 {
                     pending = tcs;
@@ -323,9 +330,13 @@ namespace Kinovea.ScreenManager
                 if (Trace != null)
                     Trace(string.Format("→ {0} ref {1}", code, reference));
                 if (!await link.WriteAsync(SwimGsp.Command(code, reference, data)).ConfigureAwait(false))
+                {
+                    lock (sync)
+                        pending = null;
                     return new KeyValuePair<int, byte[]>(0, new byte[0]);
+                }
 
-                Task finished = await Task.WhenAny(tcs.Task, Task.Delay(CommandTimeout, token)).ConfigureAwait(false);
+                Task finished = await Task.WhenAny(tcs.Task, Task.Delay(wait, token)).ConfigureAwait(false);
                 if (finished != tcs.Task)
                 {
                     lock (sync)
@@ -384,7 +395,9 @@ namespace Kinovea.ScreenManager
                 return "stop " + r.Key;
             if (!restart)
                 return null;
-            r = await SendAsync(SwimGsp.PutSystemMode, new[] { SwimGsp.ModeApplication }, token).ConfigureAwait(false);
+
+            // The answer may not come: the sensor restarts at once.
+            r = await SendAsync(SwimGsp.PutSystemMode, new[] { SwimGsp.ModeApplication }, TimeSpan.FromSeconds(1.5), token).ConfigureAwait(false);
             return r.Key == 200 || r.Key == 202 || r.Key == 0 ? null : "restart " + r.Key;
         }
 
@@ -401,13 +414,13 @@ namespace Kinovea.ScreenManager
         public async Task<byte[]> FetchAsync(uint id, IProgress<long> progress, TimeSpan stall, CancellationToken token)
         {
             SwimLogAssembler log = new SwimLogAssembler();
-            TaskCompletionSource<bool> ended = new TaskCompletionSource<bool>();
+            TaskCompletionSource<bool> ended = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             byte reference;
             await one.WaitAsync(token).ConfigureAwait(false);
             try
             {
                 reference = NewReference();
-                TaskCompletionSource<KeyValuePair<int, byte[]>> tcs = new TaskCompletionSource<KeyValuePair<int, byte[]>>();
+                TaskCompletionSource<KeyValuePair<int, byte[]>> tcs = new TaskCompletionSource<KeyValuePair<int, byte[]>>(TaskCreationOptions.RunContinuationsAsynchronously);
                 lock (sync)
                 {
                     pending = tcs;

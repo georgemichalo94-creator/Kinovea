@@ -2,7 +2,9 @@
 # real test files of Movesense's tools (fixtures, MIT; the same numbers as their sbem2json, value by value), a log cut in the middle,
 # the anchor of the sensor's clock to the time of day; and the conversation with a FICTIONAL sensor over the GATT SensorData Protocol
 # (GSP): who it is, its battery, a recording started (the time of day, acc + gyro at 208 Hz, /Time/Detailed, logging) and stopped
-# (ready, a restart), its logbook, a log fetched in packets out of order back whole, a log with a lost packet refused.
+# (ready, a restart), its logbook, a log fetched in packets out of order back whole, a log with a lost packet refused; and (2.55.0)
+# a whole attempt with a fictional sensor that restarts to close its log (the link drops, it is connected again, its last log saved
+# whole) and one that does not come back after its restart.
 # Windows PowerShell 5.1 (.NET Framework, as Kinovea). Exit code 1 when a check fails.
 #   powershell -File mv_ci.ps1 -sm <Kinovea.ScreenManager.dll> -bin <folder of the other dlls> -fx <folder of the fixtures>
 param([string]$sm, [string]$bin, [string]$fx)
@@ -81,9 +83,25 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorLink
+public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorDevice
 {
-    public bool IsConnected { get { return true; } }
+    public bool Connected = true;
+    public bool IsConnected { get { return Connected; } }
+    public string Name { get { return "Movesense 990000000001"; } }
+    public bool Reboots;
+    public bool NeverBack;
+    public bool Rebooted;
+    public int Connects;
+    DateTime backAt = DateTime.MinValue;
+    public Task<string> ConnectAsync(CancellationToken token)
+    {
+        Connects++;
+        if (NeverBack && Rebooted) return Task.FromResult("Unreachable (never back)");
+        if (DateTime.UtcNow < backAt) return Task.FromResult("Unreachable");
+        Connected = true;
+        return Task.FromResult((string)null);
+    }
+    public void Disconnect() { Connected = false; }
     public event Action<byte[]> Notified;
     public byte[] Log;
     public int State = 2;
@@ -94,6 +112,7 @@ public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorLink
     public int Mode = -1;
     public Task<bool> WriteAsync(byte[] data)
     {
+        if (!Connected) return Task.FromResult(false);
         byte code = data[0], rf = data[1];
         byte[] body = data.Skip(2).ToArray();
         lock (Seen) Seen.Add(code.ToString());
@@ -129,7 +148,12 @@ public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorLink
                 else Send(new byte[] { 1, rf, 0x94, 1 });
                 break;
             case 6: Config = Encoding.UTF8.GetString(body); Send(Ok(rf)); break;
-            case 7: Mode = body[0]; Send(new byte[] { 1, rf, 202, 0 }); break;
+            case 7:
+                Mode = body[0];
+                // A sensor that restarts drops the link before its answer and is back about 2 s later, its log closed.
+                if (Reboots) { Connected = false; Rebooted = true; State = 2; backAt = DateTime.UtcNow.AddSeconds(2.2); }
+                else Send(new byte[] { 1, rf, 202, 0 });
+                break;
             case 8: UtcMicros = BitConverter.ToInt64(body, 0); Send(Ok(rf)); break;
             case 9: State = body[0]; Send(Ok(rf)); break;
             case 3:
@@ -184,8 +208,39 @@ public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorLink
   $missing = $ms.FetchAsync(9, $null, [TimeSpan]::FromSeconds(2), $none).Result
   Check ($null -eq $missing) 'a log the sensor does not have: nothing'
   Write-Output ('commands: ' + ($fake.Seen -join ' '))
+
+  # ---- 5) An attempt: a fictional sensor connected, recording, then stopped; it restarts to close its log (the link drops), is
+  # connected again (the first try too early) and its last log is saved whole. And a sensor that does not come back.
+  $tSession = $a.GetType('Kinovea.ScreenManager.SwimSensorSession', $true)
+  $dev = New-Object FakeMovesense
+  $dev.Log = $bytes; $dev.Reboots = $true; $dev.Connected = $false
+  $session = [Activator]::CreateInstance($tSession, [object[]]@($dev.psobject.BaseObject))
+  $session.RestartPause = [TimeSpan]::FromMilliseconds(300)
+  $session.ConnectWait = [TimeSpan]::FromSeconds(5)
+  $c = $session.ConnectAsync($none).Result
+  Check ($c -and "$($session.Stage)" -eq 'Ready' -and $session.Battery -eq 91 -and $session.Hello.Serial -eq '990000000001') ('the sensor of an attempt connected (' + $session.Stage + ', battery ' + $session.Battery + ')')
+  $s = $session.StartAsync($none).Result
+  Check ($s -and "$($session.Stage)" -eq 'Recording' -and $dev.State -eq 3 -and $dev.Config -eq "/Meas/IMU6/208`0/Time/Detailed`0") ('recording (' + $session.Stage + ', state ' + $dev.State + ')')
+  $dir = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), 'mv_ci_attempt')
+  $out = [System.IO.Path]::Combine($dir, 'attempt.sbem')
+  if ([System.IO.File]::Exists($out)) { [System.IO.File]::Delete($out) }
+  $t0 = [DateTime]::UtcNow
+  $r = $session.StopAsync($out, $none).Result
+  $secs = ([DateTime]::UtcNow - $t0).TotalSeconds
+  $saved = [System.IO.File]::Exists($out) -and [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($out)) -eq [Convert]::ToBase64String($bytes)
+  $notes = @($session.Notes)
+  Check ($r.Ok -and $saved -and $dev.Mode -eq 5 -and $dev.Connects -ge 3 -and "$($session.Stage)" -eq 'Done' -and @($notes | Where-Object { "$_" -like 'connected at attempt 2*' }).Count -eq 1 -and $session.Downloaded -eq $bytes.Length) ('the end of the attempt in ' + [Math]::Round($secs, 1) + ' s: ' + $session.Stage + ', ' + $dev.Connects + ' connections, ' + $session.Downloaded + ' / ' + $session.ToDownload + ' bytes · ' + ($notes -join '; '))
+  $dev2 = New-Object FakeMovesense
+  $dev2.Log = $bytes; $dev2.Reboots = $true; $dev2.NeverBack = $true
+  $session2 = [Activator]::CreateInstance($tSession, [object[]]@($dev2.psobject.BaseObject))
+  $session2.RestartPause = [TimeSpan]::FromMilliseconds(300)
+  $session2.ConnectWait = [TimeSpan]::FromSeconds(2)
+  $null = $session2.StartAsync($none).Result
+  $out2 = [System.IO.Path]::Combine($dir, 'lost.sbem')
+  $r2 = $session2.StopAsync($out2, $none).Result
+  Check (-not $r2.Ok -and $null -ne $r2.Problem -and "$($session2.Stage)" -eq 'Failed' -and -not [System.IO.File]::Exists($out2)) ('a sensor that does not come back after its restart: ' + $session2.Stage + ', nothing saved · ' + (@($session2.Notes) -join '; '))
 } catch { Check $false ('the motion sensor: ' + (Cause $_.Exception)) }
 
 if ($fails -gt 0) { Write-Output ('mv_ci: ' + $fails + ' checks failed'); exit 1 }
-Write-Output 'mv_ci ok: the recordings of the sensor read as Movesense''s tools read them, the conversation with a sensor over GSP'
+Write-Output 'mv_ci ok: the recordings of the sensor read as Movesense''s tools read them, the conversation with a sensor over GSP, an attempt from its start to its saved log'
 exit 0

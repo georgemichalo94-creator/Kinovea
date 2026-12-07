@@ -1,0 +1,480 @@
+﻿#region License
+/*
+Copyright © Kinovea contributors. Swim race analysis module.
+This file is part of Kinovea and is distributed under the terms of the GNU General Public License v2.
+*/
+#endregion
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Kinovea.Camera;
+
+namespace Kinovea.ScreenManager
+{
+    /// <summary>(2.55.0) Where the sensor of an attempt is.</summary>
+    public enum SwimSensorStage
+    {
+        Idle,
+        Connecting,
+        Ready,
+        Recording,
+        Closing,
+        Downloading,
+        Done,
+        Failed
+    }
+
+    /// <summary>(2.55.0) What the end of an attempt gave: the log of the sensor saved next to the videos, or why not.</summary>
+    public sealed class SwimSensorResult
+    {
+        public bool Ok;
+        public string Path;
+        public byte[] Bytes;
+        public SwimSensorLogEntry Entry;
+
+        /// <summary>Why there is no log (for the screen); null when there is one.</summary>
+        public string Problem;
+    }
+
+    /// <summary>
+    /// (2.55.0) The sensor through an attempt: connected and asked who it is before the start; at the start the time of day of the
+    /// computer, what to record and the logging; at the end the logging stopped and a restart, which closes its log (the link drops),
+    /// then connected again, its last log fetched whole and saved. Each step says where it is (for the screen) and what happened (for
+    /// the log). Nothing here waits on the window: the window listens to Changed.
+    /// </summary>
+    public sealed class SwimSensorSession : IDisposable
+    {
+        private readonly ISwimSensorDevice device;
+        private readonly SwimMovesense talk;
+        private readonly object sync = new object();
+        private readonly List<string> notes = new List<string>();
+        private SwimSensorStage stage = SwimSensorStage.Idle;
+        private string status = "";
+        private long downloaded;
+        private long toDownload;
+        private DateTime lastProgress = DateTime.MinValue;
+
+        /// <summary>The rate of the recording (Hz): 104 or 208 (acc and gyro).</summary>
+        public int Rate = 208;
+
+        /// <summary>How long a connection is tried (the sensor may be still restarting).</summary>
+        public TimeSpan ConnectWait = TimeSpan.FromSeconds(20);
+
+        /// <summary>The pause after the restart before the sensor is asked again (it restarts in about 4 s).</summary>
+        public TimeSpan RestartPause = TimeSpan.FromSeconds(3.5);
+
+        /// <summary>A pause of the data of the log this long ends its download (then it is fetched again once).</summary>
+        public TimeSpan FetchStall = TimeSpan.FromSeconds(5);
+
+        public SwimSensorHello Hello { get; private set; }
+        public int Battery { get; private set; }
+
+        /// <summary>When the recording was started and stopped (the clock of the computer, UTC).</summary>
+        public DateTime StartedUtc { get; private set; }
+        public DateTime StoppedUtc { get; private set; }
+
+        /// <summary>A step was taken or the download went on (on any thread).</summary>
+        public event Action Changed;
+
+        /// <summary>What happened, for the log (on any thread).</summary>
+        public event Action<string> Trace;
+
+        public SwimSensorSession(ISwimSensorDevice device)
+        {
+            this.device = device;
+            Battery = -1;
+            talk = new SwimMovesense(device);
+        }
+
+        public void Dispose()
+        {
+            talk.Dispose();
+        }
+
+        public string Name
+        {
+            get { return device.Name ?? ""; }
+        }
+
+        public SwimSensorStage Stage
+        {
+            get { lock (sync) return stage; }
+        }
+
+        /// <summary>Where it is, in the language of the analysis ("καταγράφει 208 Hz").</summary>
+        public string Status
+        {
+            get { lock (sync) return status; }
+        }
+
+        /// <summary>The bytes of the log downloaded and in all (0 while not known).</summary>
+        public long Downloaded
+        {
+            get { lock (sync) return downloaded; }
+        }
+
+        public long ToDownload
+        {
+            get { lock (sync) return toDownload; }
+        }
+
+        /// <summary>What happened so far (for the log of the attempt).</summary>
+        public List<string> Notes
+        {
+            get { lock (sync) return notes.ToList(); }
+        }
+
+        /// <summary>Connects, asks who it is and its battery; a recording left on by an earlier attempt is stopped (its log stays).</summary>
+        public async Task<bool> ConnectAsync(CancellationToken token)
+        {
+            Set(SwimSensorStage.Connecting, SwimLang.T("σύνδεση…"));
+            string why = await ReachAsync(token).ConfigureAwait(false);
+            if (why != null)
+            {
+                Set(SwimSensorStage.Failed, SwimLang.T("δεν συνδέθηκε"));
+                return false;
+            }
+
+            SwimSensorHello hello = await talk.HelloAsync(token).ConfigureAwait(false);
+            if (hello == null)
+            {
+                Note("no answer to hello");
+                Set(SwimSensorStage.Failed, SwimLang.T("συνδέθηκε αλλά δεν απαντά"));
+                return false;
+            }
+
+            Hello = hello;
+            Battery = await talk.BatteryAsync(token).ConfigureAwait(false);
+            Note(string.Format(CultureInfo.InvariantCulture, "sensor {0}, {1} {2}, battery {3} %", hello.Serial, hello.App, hello.AppVersion, Battery));
+            int state = await talk.StateAsync(token).ConfigureAwait(false);
+            if (state == SwimGsp.StateLogging)
+            {
+                string stop = await talk.StopAsync(false, token).ConfigureAwait(false);
+                Note("a recording left on was stopped" + (stop != null ? ": " + stop : ""));
+            }
+
+            Set(SwimSensorStage.Ready, Battery >= 0 ? SwimLang.F($"έτοιμος · μπαταρία {Battery} %") : SwimLang.T("έτοιμος"));
+            return true;
+        }
+
+        /// <summary>Starts the recording (connects first when it is not connected).</summary>
+        public async Task<bool> StartAsync(CancellationToken token)
+        {
+            if (!device.IsConnected || Hello == null)
+            {
+                if (!await ConnectAsync(token).ConfigureAwait(false))
+                    return false;
+            }
+
+            DateTime now = DateTime.UtcNow;
+            string why = await talk.StartAsync(Rate, now, token).ConfigureAwait(false);
+            if (why != null)
+            {
+                Note("start: " + why);
+                Set(SwimSensorStage.Failed, SwimLang.T("δεν ξεκίνησε η καταγραφή"));
+                return false;
+            }
+
+            StartedUtc = now;
+            Note(string.Format(CultureInfo.InvariantCulture, "recording at {0} Hz from {1:HH:mm:ss.fff} UTC", Rate, now));
+            Set(SwimSensorStage.Recording, SwimLang.F($"καταγράφει {Rate} Hz"));
+            return true;
+        }
+
+        /// <summary>
+        /// Stops the recording and closes its log (a restart), connects again and saves the last log at `path`. The sensor that
+        /// cannot be reached at the stop (the link lost in the water) is asked again: it records on meanwhile.
+        /// </summary>
+        public async Task<SwimSensorResult> StopAsync(string path, CancellationToken token)
+        {
+            SwimSensorResult result = new SwimSensorResult { Path = path };
+            StoppedUtc = DateTime.UtcNow;
+            Set(SwimSensorStage.Closing, SwimLang.T("κλείνει την καταγραφή…"));
+
+            string why = device.IsConnected ? await talk.StopAsync(true, token).ConfigureAwait(false) : "not connected";
+            if (why != null)
+            {
+                Note("stop: " + why);
+                if (await ReachAsync(token).ConfigureAwait(false) == null)
+                    why = await talk.StopAsync(true, token).ConfigureAwait(false);
+
+                if (why != null)
+                    return Fail(result, "stop: " + why, SwimLang.T("δεν σταμάτησε η καταγραφή"));
+            }
+
+            // The restart drops the link; the sensor is back in about 4 s, its log closed.
+            await WaitLostAsync(TimeSpan.FromSeconds(2), token).ConfigureAwait(false);
+            device.Disconnect();
+            await Task.Delay(RestartPause, token).ConfigureAwait(false);
+            Set(SwimSensorStage.Closing, SwimLang.T("ξανασυνδέεται…"));
+            why = await ReachAsync(token).ConfigureAwait(false);
+            if (why != null)
+                return Fail(result, "after the restart: " + why, SwimLang.T("δεν ξαναβρέθηκε μετά την επανεκκίνηση"));
+
+            List<SwimSensorLogEntry> entries = await talk.EntriesAsync(token).ConfigureAwait(false);
+            if (entries == null || entries.Count == 0)
+                return Fail(result, "no logbook", SwimLang.T("δεν έδωσε τις καταγραφές του"));
+
+            SwimSensorLogEntry last = entries.OrderBy(e => e.Id).Last();
+            result.Entry = last;
+            Note(string.Format(CultureInfo.InvariantCulture, "{0} logs, the last {1} of {2} bytes", entries.Count, last.Id, last.Size));
+            lock (sync)
+            {
+                toDownload = (long)last.Size;
+                downloaded = 0;
+            }
+
+            Set(SwimSensorStage.Downloading, SwimLang.T("κατεβαίνει…"));
+            byte[] bytes = null;
+            for (int i = 0; i < 2 && bytes == null; i++)
+            {
+                if (i > 0)
+                    Note("fetched again");
+                bytes = await talk.FetchAsync(last.Id, new Counter(this), FetchStall, token).ConfigureAwait(false);
+            }
+
+            if (bytes == null)
+                return Fail(result, "fetch", SwimLang.T("η καταγραφή δεν κατέβηκε ολόκληρη"));
+
+            try
+            {
+                string folder = System.IO.Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(folder))
+                    Directory.CreateDirectory(folder);
+
+                string part = path + ".part";
+                File.WriteAllBytes(part, bytes);
+                if (File.Exists(path))
+                    File.Delete(path);
+                File.Move(part, path);
+            }
+            catch (Exception e)
+            {
+                return Fail(result, "save: " + e.Message, SwimLang.T("δεν αποθηκεύτηκε η καταγραφή"));
+            }
+
+            result.Bytes = bytes;
+            result.Ok = true;
+            Note(string.Format(CultureInfo.InvariantCulture, "saved {0} bytes", bytes.Length));
+            Set(SwimSensorStage.Done, SwimLang.F($"κατέβηκε · {Math.Max(1, (bytes.Length + 512) / 1024)} kB"));
+            return result;
+        }
+
+        /// <summary>Lets the sensor go.</summary>
+        public void Disconnect()
+        {
+            device.Disconnect();
+            Set(SwimSensorStage.Idle, "");
+        }
+
+        /// <summary>Connects, again and again for ConnectWait. Null when connected, else the last reason.</summary>
+        private async Task<string> ReachAsync(CancellationToken token)
+        {
+            DateTime until = DateTime.UtcNow + ConnectWait;
+            for (int attempt = 1; ; attempt++)
+            {
+                string why = await device.ConnectAsync(token).ConfigureAwait(false);
+                if (why == null)
+                {
+                    if (attempt > 1)
+                        Note("connected at attempt " + attempt);
+                    return null;
+                }
+
+                Note("connection " + attempt + ": " + why);
+                if (DateTime.UtcNow + TimeSpan.FromSeconds(1) >= until)
+                    return why;
+
+                await Task.Delay(TimeSpan.FromSeconds(1), token).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>Waits until the link drops (the restart), at most `wait`.</summary>
+        private async Task WaitLostAsync(TimeSpan wait, CancellationToken token)
+        {
+            DateTime until = DateTime.UtcNow + wait;
+            while (device.IsConnected && DateTime.UtcNow < until)
+                await Task.Delay(100, token).ConfigureAwait(false);
+        }
+
+        private SwimSensorResult Fail(SwimSensorResult result, string note, string problem)
+        {
+            Note(note);
+            result.Problem = problem;
+            Set(SwimSensorStage.Failed, problem);
+            return result;
+        }
+
+        private void Set(SwimSensorStage to, string text)
+        {
+            lock (sync)
+            {
+                stage = to;
+                status = text ?? "";
+            }
+
+            Raise();
+        }
+
+        private void Note(string text)
+        {
+            lock (sync)
+                notes.Add(text);
+
+            Action<string> trace = Trace;
+            if (trace != null)
+                trace(text);
+        }
+
+        private void Raise()
+        {
+            Action changed = Changed;
+            if (changed != null)
+                changed();
+        }
+
+        /// <summary>The bytes of the log as they come (Changed at most 5 times a second).</summary>
+        private sealed class Counter : IProgress<long>
+        {
+            private readonly SwimSensorSession session;
+
+            public Counter(SwimSensorSession session)
+            {
+                this.session = session;
+            }
+
+            public void Report(long value)
+            {
+                bool raise;
+                lock (session.sync)
+                {
+                    session.downloaded = value;
+                    DateTime now = DateTime.UtcNow;
+                    raise = (now - session.lastProgress).TotalMilliseconds >= 200;
+                    if (raise)
+                        session.lastProgress = now;
+                }
+
+                if (raise)
+                    session.Raise();
+            }
+        }
+    }
+
+    /// <summary>
+    /// (2.55.0) A Movesense reached by the Bluetooth of Windows (through the GoPro library) as the conversation wants it, and the
+    /// sensors heard around.
+    /// </summary>
+    public sealed class SwimSensorBluetooth : ISwimSensorDevice, IDisposable
+    {
+        private readonly IMotionSensorLink link;
+
+        public string Name { get; private set; }
+
+        public ulong Address
+        {
+            get { return link.Address; }
+        }
+
+        public bool IsConnected
+        {
+            get { return link.IsConnected; }
+        }
+
+        public event Action<byte[]> Notified;
+
+        private SwimSensorBluetooth(IMotionSensorLink link, string name)
+        {
+            this.link = link;
+            Name = name ?? "";
+            link.Notified += Link_Notified;
+        }
+
+        /// <summary>The Bluetooth of Windows can reach the sensors (the GoPro library is there).</summary>
+        public static bool Available
+        {
+            get { return MotionSensors.Hub != null; }
+        }
+
+        /// <summary>The sensors heard in the last `maxAge`, the nearest first (listening starts with the first call).</summary>
+        public static IList<MotionSensorSighting> Around(TimeSpan maxAge)
+        {
+            IMotionSensorHub hub = MotionSensors.Hub;
+            if (hub == null)
+                return new List<MotionSensorSighting>();
+
+            hub.Listen(SwimGsp.NamePrefix);
+            return hub.Heard(maxAge);
+        }
+
+        /// <summary>The error of the listening, null when it works.</summary>
+        public static string ListenError
+        {
+            get
+            {
+                IMotionSensorHub hub = MotionSensors.Hub;
+                return hub != null ? hub.LastError : "no Bluetooth";
+            }
+        }
+
+        /// <summary>
+        /// The sensor to use: the one with this name when it is heard, else the only one heard, else none. Listens for `wait` at most.
+        /// </summary>
+        public static async Task<SwimSensorBluetooth> FindAsync(string name, TimeSpan wait, CancellationToken token)
+        {
+            IMotionSensorHub hub = MotionSensors.Hub;
+            if (hub == null)
+                return null;
+
+            DateTime until = DateTime.UtcNow + wait;
+            while (true)
+            {
+                hub.Listen(SwimGsp.NamePrefix);
+                IList<MotionSensorSighting> heard = hub.Heard(TimeSpan.FromSeconds(15));
+                MotionSensorSighting pick = !string.IsNullOrEmpty(name) ?
+                    heard.FirstOrDefault(s => s.Name == name) :
+                    (heard.Count == 1 ? heard[0] : null);
+
+                if (pick != null)
+                    return new SwimSensorBluetooth(hub.Open(pick.Address, SwimGsp.Service, SwimGsp.WriteCharacteristic, SwimGsp.NotifyCharacteristic), pick.Name);
+
+                if (DateTime.UtcNow >= until)
+                    return null;
+
+                await Task.Delay(300, token).ConfigureAwait(false);
+            }
+        }
+
+        public Task<string> ConnectAsync(CancellationToken token)
+        {
+            return link.ConnectAsync(token);
+        }
+
+        public void Disconnect()
+        {
+            link.Disconnect();
+        }
+
+        public Task<bool> WriteAsync(byte[] data)
+        {
+            return link.WriteAsync(data);
+        }
+
+        public void Dispose()
+        {
+            link.Notified -= Link_Notified;
+            link.Dispose();
+        }
+
+        private void Link_Notified(byte[] packet)
+        {
+            Action<byte[]> handler = Notified;
+            if (handler != null)
+                handler(packet);
+        }
+    }
+}

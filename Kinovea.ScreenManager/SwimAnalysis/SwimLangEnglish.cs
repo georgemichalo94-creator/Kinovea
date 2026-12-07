@@ -3486,6 +3486,23 @@ namespace Kinovea.ScreenManager
             { "🎞️ Οι διαφάνειες της ανάλυσης γίνονται με το PDF…", "🎞️ The slides of the analysis are made with the PDF…" },
             { "Χωρίς διαφάνειες της τεχνικής: θέλουν το Apps Script 2.39.0 στο KOE App (δες τον οδηγό, «Ενημέρωση του script»).",
                 "No slides of the technique: they need the Apps Script 2.39.0 in the KOE App (see the guide, \"Updating the script\")." },
+            // (2.55.0) The motion sensor of an attempt.
+            { "σύνδεση…", "connecting…" },
+            { "δεν συνδέθηκε", "not connected" },
+            { "συνδέθηκε αλλά δεν απαντά", "connected but does not answer" },
+            { "έτοιμος · μπαταρία {0} %", "ready · battery {0} %" },
+            { "έτοιμος", "ready" },
+            { "δεν ξεκίνησε η καταγραφή", "the recording did not start" },
+            { "καταγράφει {0} Hz", "recording {0} Hz" },
+            { "κλείνει την καταγραφή…", "closing the recording…" },
+            { "δεν σταμάτησε η καταγραφή", "the recording did not stop" },
+            { "ξανασυνδέεται…", "connecting again…" },
+            { "δεν ξαναβρέθηκε μετά την επανεκκίνηση", "not found again after the restart" },
+            { "δεν έδωσε τις καταγραφές του", "did not give its recordings" },
+            { "κατεβαίνει…", "downloading…" },
+            { "η καταγραφή δεν κατέβηκε ολόκληρη", "the recording did not come down whole" },
+            { "δεν αποθηκεύτηκε η καταγραφή", "the recording was not saved" },
+            { "κατέβηκε · {0} kB", "downloaded · {0} kB" },
         };
     }
 }
