@@ -40,6 +40,9 @@ namespace Kinovea.ScreenManager
         {
             public string Title;
             public readonly List<PanelValue> Values = new List<PanelValue>();
+
+            /// <summary>(2.55.0) The group of the motion sensor (the last one: drawn where it fits, else beside the title of the chart).</summary>
+            public bool Sensor;
         }
 
         private sealed class PanelMark
@@ -105,6 +108,9 @@ namespace Kinovea.ScreenManager
             /// </summary>
             public Func<double, double> SpeedBand;
             public double SpeedBandTypical;
+
+            /// <summary>(2.55.0) The group of the sensor did not fit with the others: its values are written on the chart of the speed.</summary>
+            public bool SensorInChart;
         }
 
         /// <summary>
@@ -672,7 +678,7 @@ namespace Kinovea.ScreenManager
             d.SpeedBand = t => t < from ? 0 : s.SigmaAt(t);
             d.SpeedBandTypical = a.SpeedError;
 
-            PanelGroup g = new PanelGroup { Title = SwimLang.T("ΑΙΣΘΗΤΗΡΑΣ") };
+            PanelGroup g = new PanelGroup { Title = SwimLang.T("ΑΙΣΘΗΤΗΡΑΣ"), Sensor = true };
             double best = 0, bestAt = from;
             for (int i = 0; i < a.T.Length; i++)
             {
@@ -1033,7 +1039,12 @@ namespace Kinovea.ScreenManager
             // The values (at the left, or at the top in a narrow panel) and the chart of the speed (at the right, or under them).
             bool chart = d.Speed != null || d.Segments.Count > 0;
             const float top = 222;
-            int groups = Math.Max(1, d.Groups.Count);
+            // (2.55.0) The group of the motion sensor, the last one, only where it fits with the others (at least 118 px a group, and
+            // in a narrow panel 160 px left for the chart); else its values go on the chart of the speed, beside its title.
+            int all = d.Groups.Count;
+            bool sensorGroup = all > 0 && d.Groups[all - 1].Sensor;
+            d.SensorInChart = sensorGroup && chart && (wide ? top + all * 118 > height - 24 : height - 28 - (top + all * 118 + 4) < 160);
+            int groups = Math.Max(1, d.SensorInChart ? all - 1 : all);
             float cellW, step;
             RectangleF chartBox = RectangleF.Empty;
             if (!chart)
@@ -1127,6 +1138,8 @@ namespace Kinovea.ScreenManager
                 for (int gi = 0; gi < d.Groups.Count; gi++)
                 {
                     PanelGroup group = d.Groups[gi];
+                    if (group.Sensor && d.SensorInChart)
+                        continue;
                     float gy = top + gi * step;
                     SwimTheme.CapsIn(g, group.Title, groupFont, SwimTheme.Amber, new RectangleF(40, gy - 2, cellW * 4, 24), StringAlignment.Near, 0.16f);
                     for (int j = 0; j < group.Values.Count && j < 4; j++)
@@ -1183,7 +1196,30 @@ namespace Kinovea.ScreenManager
             {
                 // (2.55.0) The line of the motion sensor: said beside the unit, with its «±».
                 string unit = d.SpeedBand != null ? "m/s · " + SwimLang.T("αισθητήρας") + (d.SpeedBandTypical > 0 ? " ±" + d.SpeedBandTypical.ToString("0.00", CultureInfo.InvariantCulture) : "") : "m/s";
-                g.DrawString(unit, SwimTheme.Ui(13f, FontStyle.Regular), dim, box.X + 20 + tw + 16, box.Y + 11);
+                Font unitFont = SwimTheme.Ui(13f, FontStyle.Regular);
+                g.DrawString(unit, unitFont, dim, box.X + 20 + tw + 16, box.Y + 11);
+
+                // (2.55.0) The values of the sensor that did not fit with the groups: at the right of the title, each as it comes.
+                if (d.SensorInChart && string.IsNullOrEmpty(d.CompareLabel) && d.Groups.Count > 0)
+                {
+                    List<string> parts = new List<string>();
+                    foreach (PanelValue v in d.Groups[d.Groups.Count - 1].Values)
+                    {
+                        if (v.Label == SwimLang.T("ΑΚΡΙΒΕΙΑ ±"))
+                            continue;
+                        bool known = now >= v.At - 1e-6;
+                        parts.Add(v.Label + " " + (known ? v.Text + (string.IsNullOrEmpty(v.Unit) ? "" : (v.Unit == "°" ? "°" : " " + v.Unit)) : "–"));
+                    }
+
+                    string line = string.Join("     ", parts);
+                    Font lineFont = SwimTheme.Ui(11.5f, FontStyle.Bold);
+                    float left = box.X + 20 + tw + 16 + g.MeasureString(unit, unitFont).Width + 24, right = box.Right - 20;
+                    if (right - left > 120)
+                    {
+                        using (StringFormat far = new StringFormat { Alignment = StringAlignment.Far, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+                            g.DrawString(line, lineFont, dim, new RectangleF(left, box.Y + 13, right - left, 22), far);
+                    }
+                }
             }
 
             RectangleF plot = RectangleF.FromLTRB(box.X + 56, box.Y + 56, box.Right - 24, box.Bottom - 40);

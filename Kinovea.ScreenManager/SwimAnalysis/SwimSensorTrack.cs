@@ -35,6 +35,7 @@ namespace Kinovea.ScreenManager
         private static readonly object locker = new object();
         private static readonly Dictionary<string, KeyValuePair<DateTime, string>> found = new Dictionary<string, KeyValuePair<DateTime, string>>(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<string, SwimSensorTrack> read = new Dictionary<string, SwimSensorTrack>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, SwimSensorSwim> given = new Dictionary<string, SwimSensorSwim>(StringComparer.OrdinalIgnoreCase);
         private static readonly log4net.ILog log = log4net.LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
 
         /// <summary>The sensor of a swim of a video (null: no sensor, or it does not hold that swim).</summary>
@@ -42,6 +43,13 @@ namespace Kinovea.ScreenManager
         {
             if (phase == null || !phase.SwimTest)
                 return null;
+
+            lock (locker)
+            {
+                SwimSensorSwim swim;
+                if (given.TryGetValue((videoPath ?? "") + "|" + phase.Id, out swim))
+                    return swim;
+            }
 
             try
             {
@@ -52,6 +60,21 @@ namespace Kinovea.ScreenManager
             {
                 log.Error("Could not read the motion sensor of the video.", e);
                 return null;
+            }
+        }
+
+        /// <summary>
+        /// A swim of the sensor given as it is for a swim of a video (the checks draw the panel with a fictional sensor); null takes it back.
+        /// </summary>
+        public static void Give(string videoPath, string phaseId, SwimSensorSwim swim)
+        {
+            string key = (videoPath ?? "") + "|" + phaseId;
+            lock (locker)
+            {
+                if (swim == null)
+                    given.Remove(key);
+                else
+                    given[key] = swim;
             }
         }
 

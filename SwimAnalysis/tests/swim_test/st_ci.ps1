@@ -340,6 +340,43 @@ try {
   $panelB = Panel @($c2b.Phases)[0]
   Check (@($panelB.segments | Where-Object { $null -ne $_.cmp }).Count -eq 5 -and $panelB.cmpLabel -eq 'Κολύμβηση 2') ('the first swim compared with the second: ' + @($panelB.segments | Where-Object { $null -ne $_.cmp }).Count + ' segments, ' + $panelB.cmpLabel)
   Pictures 'two25b' @($c2b.Phases)[0] @(6000, 13500)
+
+  # ---- 6) (2.55.0) A swim with the motion sensor: the line of the speed is the sensor's, with its band and its «±», and the group of
+  # its values on the panel; a FICTIONAL sensor given for the first swim (the speed of the hips on the time of its marks). Without
+  # it the panel is as before.
+  $tImu = T 'SwimImuAnalysis'; $tSSwim = T 'SwimSensorSwim'; $tTrack = T 'SwimSensorTrack'
+  UsePhases $race $c.Phases
+  $ts = New-Object 'System.Collections.Generic.List[double]'; $vs = New-Object 'System.Collections.Generic.List[double]'
+  $sg = New-Object 'System.Collections.Generic.List[double]'; $rl = New-Object 'System.Collections.Generic.List[double]'
+  $means = @(@(4.04, 2.07), @(6.94, 1.72), @(9.74, 1.79), @(12.62, 1.74))
+  for ($i = -100; $i -le 1400; $i++) {
+    $t = $i / 100.0; $v = 0.0; $r = 0.0
+    if ($t -ge 0.18 -and $t -lt 0.70) { $x = ($t - 0.18) / 0.52; $v = 4.5 * $x * $x * (3 - 2 * $x) }
+    elseif ($t -ge 0.70 -and $t -lt 1.00) { $v = 4.5 }
+    elseif ($t -ge 1.00 -and $t -lt 3.50) { $v = 2.1 + 2.4 * [Math]::Exp(-($t - 1.0) / 0.55); if ($t -gt 1.3) { $v += 0.15 * [Math]::Sin(2 * [Math]::PI * 2.5 * ($t - 1.3)) } }
+    elseif ($t -ge 3.50 -and $t -le 12.62) {
+      $base = 1.74; foreach ($mm in $means) { if ($t -le $mm[0]) { $base = $mm[1]; break } }
+      $v = $base + 0.17 * [Math]::Sin(2 * [Math]::PI * ($t - 3.58) / 0.56)
+      $ph = [Math]::Sin([Math]::PI * ($t - 3.58) / 0.56); $r = if ($ph -gt 0) { 38 * $ph } else { 33 * $ph }
+    }
+    elseif ($t -gt 12.62) { $v = 1.6 * [Math]::Exp(-($t - 12.62) / 0.1) }
+    $ts.Add($t); $vs.Add($v); $sg.Add($(if ($t -lt 1.62) { 0.08 } else { 0.05 })); $rl.Add($r)
+  }
+  $an = [Activator]::CreateInstance($tImu)
+  $an.T = $ts.ToArray(); $an.Speed = $vs.ToArray(); $an.SpeedSigma = $sg.ToArray(); $an.Roll = $rl.ToArray()
+  $an.Motion = 0.18; $an.Release = 0.70; $an.Entry = 1.00; $an.Touch = 12.62; $an.SpeedError = 0.05
+  $an.RollLeft = 38.0; $an.RollRight = 33.0; $an.SpeedVariation = 9.4; $an.MaxSpeed = 4.5
+  for ($k = 0; $k -lt 16; $k++) { $an.Strokes.Add(3.58 + 0.56 * $k) }
+  $sw = [Activator]::CreateInstance($tSSwim); $sw.Analysis = (B $an); $sw.Offset = 0.0; $sw.AlignedBy = 'entry'; $sw.Distances = 5
+  $tTrack.GetMethod('Give').Invoke($null, [object[]]@('', $p.Id, (B $sw)))
+  $panelS = Panel $p
+  $sMax = PanelValue $panelS 'ΑΙΣΘΗΤΗΡΑΣ' 'ΜΕΓΙΣΤΗ'; $sRoll = PanelValue $panelS 'ΑΙΣΘΗΤΗΡΑΣ' 'ΡΟΛΑΡΙΣΜΑ Α/Δ'; $sAcc = PanelValue $panelS 'ΑΙΣΘΗΤΗΡΑΣ' 'ΑΚΡΙΒΕΙΑ ±'; $sVar = PanelValue $panelS 'ΑΙΣΘΗΤΗΡΑΣ' 'ΔΙΑΚΥΜΑΝΣΗ'
+  $tSame = (PanelValue $panelS '25 Μ.' 'ΧΡΟΝΟΣ') -eq $s.Final.ToString('0.00', $inv) -and $panelS.segments.Count -eq 5
+  Check ($sMax -eq '4.50' -and $sRoll -eq '38/33' -and $sAcc -eq '0.05' -and $sVar -eq '9' -and $tSame) ('the panel with the sensor: its group (highest ' + $sMax + ' m/s, roll ' + $sRoll + '°, variation ' + $sVar + ' %, ±' + $sAcc + ' m/s), the 25 m and the segments of the video kept')
+  Pictures 'dive25sensor' $p @(6000, 13500)
+  $tTrack.GetMethod('Give').Invoke($null, [object[]]@('', $p.Id, $null))
+  $panelN = Panel $p
+  Check (@($panelN.values | Where-Object { $_.g -eq 'ΑΙΣΘΗΤΗΡΑΣ' }).Count -eq 0) 'without the sensor the panel has no group of it'
 } catch {
   Check $false ('the swims: ' + (Cause $_.Exception))
 }
