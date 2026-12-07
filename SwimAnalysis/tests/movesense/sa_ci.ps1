@@ -185,6 +185,7 @@ public class FakeHub : IMotionSensorHub
 public static class Steps
 {
     public static List<string> Seen = new List<string>();
+    public static List<string> SavedLogs = new List<string>();
     public static void Hook()
     {
         Kinovea.ScreenManager.SwimSensorAttempts.Changed += delegate
@@ -192,8 +193,10 @@ public static class Steps
             string s = Kinovea.ScreenManager.SwimSensorAttempts.Stage.ToString();
             lock (Seen) { if (Seen.Count == 0 || Seen[Seen.Count - 1] != s) Seen.Add(s); }
         };
+        Kinovea.ScreenManager.SwimSensorAttempts.Saved += delegate(string id, string path) { lock (SavedLogs) SavedLogs.Add(id + "|" + path); };
     }
     public static string Joined() { lock (Seen) return string.Join(" ", Seen); }
+    public static string SavedJoined() { lock (SavedLogs) return string.Join(" ; ", SavedLogs); }
     public static void Clear() { lock (Seen) Seen.Clear(); }
 }
 '@
@@ -249,7 +252,8 @@ public static class Steps
   $video = $tTakes.GetMethod('TargetPath').Invoke($null, @($root, $take.psobject.BaseObject, 'Πάνω', 0))
   $same = $path -ne '' -and [System.IO.File]::Exists($path) -and [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($path)) -eq [Convert]::ToBase64String($bytes)
   $steps = [Steps]::Joined()
-  Check ($done -and $same -and $steps -like '*OutOfReach*' -and $fake.Mode -eq 5 -and $take.Sensor.LogId -eq 3 -and [System.IO.Path]::GetDirectoryName($path) -eq [System.IO.Path]::GetDirectoryName($video) -and [System.IO.Path]::GetFileName($path) -like '*Αισθητήρας.sbem') ('the stop waited for the swimmer out of the water, closed the log (log ' + $take.Sensor.LogId + ') and saved it whole next to the videos as «' + [System.IO.Path]::GetFileName($path) + '» · ' + $steps)
+  $announced = $path -ne '' -and [Steps]::SavedJoined() -like ('*' + $take.Id + '|' + $path + '*')
+  Check ($done -and $same -and $announced -and $steps -like '*OutOfReach*' -and $fake.Mode -eq 5 -and $take.Sensor.LogId -eq 3 -and [System.IO.Path]::GetDirectoryName($path) -eq [System.IO.Path]::GetDirectoryName($video) -and [System.IO.Path]::GetFileName($path) -like '*Αισθητήρας.sbem') ('the stop waited for the swimmer out of the water, closed the log (log ' + $take.Sensor.LogId + ') and saved it whole next to the videos as «' + [System.IO.Path]::GetFileName($path) + '», down once saved with its recording and announced (' + $announced + ') · ' + $steps + $(if ($take.Sensor.Problem) { ' · problem «' + $take.Sensor.Problem + '»' } else { '' }))
   $companion = [System.IO.Path]::ChangeExtension($path, '.json')
   $json = if ([System.IO.File]::Exists($companion)) { [System.IO.File]::ReadAllText($companion) } else { '' }
   $hornUtc = $horn.ToUniversalTime().ToString('o', [System.Globalization.CultureInfo]::InvariantCulture)

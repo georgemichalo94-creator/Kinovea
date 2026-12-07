@@ -4,7 +4,8 @@
 # rolling 38° and 33°, the touch) and a push from the wall. With the distances of the video (the head at 5/10/15/20, the touch) the
 # speed of the hips within a few cm/s of the truth; with the sensor alone an estimate; the events, the strokes, the kicks, the roll;
 # (2.55.0) the band of the speed (the truth inside it), an uncalibrated accelerometer and its calibration from its six sides, a
-# signal clipped at the end of the range of the sensor.
+# signal clipped at the end of the range of the sensor; the hips across the swim (up-down, sideways, in a kick), the arc of the
+# sensor on the back as the body rolls taken out.
 # Windows PowerShell 5.1 (.NET Framework, as Kinovea). Exit code 1 when a check fails.
 #   powershell -File si_ci.ps1 -sm <Kinovea.ScreenManager.dll> -bin <folder of the other dlls>
 param([string]$sm, [string]$bin)
@@ -37,6 +38,7 @@ public class SynthAttempt
     public double Signal = double.NaN, Reaction, Release = double.NaN, Entry = double.NaN, Breakout, Touch, PushOff = double.NaN;
     public List<KeyValuePair<double, double>> Splits = new List<KeyValuePair<double, double>>();
     public int TrueStrokes;
+    public double TrueHeave, TrueSway, TrueKicks;
 }
 public static class SynthSwim
 {
@@ -73,6 +75,15 @@ public static class SynthSwim
 
     /// <summary>With a zero of the accelerometer of its own (m/s²): an uncalibrated sensor has a few tenths.</summary>
     public static SynthAttempt Make(bool push, int seed, double yaw, double[] drift, double[] accBias)
+    {
+        return Make(push, seed, yaw, drift, accBias, 0, 0, 0);
+    }
+
+    /// <summary>
+    /// (2.55.0) With the hips moving across the swim: up-down (heave, m: half its span; twice a cycle) and sideways (sway: once a
+    /// cycle), and the sensor lever m above the axis of the roll on the back (its arc as the body rolls).
+    /// </summary>
+    public static SynthAttempt Make(bool push, int seed, double yaw, double[] drift, double[] accBias, double heave, double sway, double lever)
     {
         double fs = 208.0;
         int n = (int)(18.0 * fs);
@@ -150,6 +161,20 @@ public static class SynthSwim
         double[,] M = Mul(Rx(D(5)), Mul(Rz(D(-4)), new double[,] { { 0, -1, 0 }, { 1, 0, 0 }, { 0, 0, 1 } }));
         double[][,] R = new double[n][,];
         for (int i = 0; i < n; i++) R[i] = Mul(Rz(yaw), Mul(Ry(-D(e[i])), Rx(D(roll[i]))));
+        // (2.55.0) The hips across the swim, and the arc of the sensor on the back (lever m above the axis of the roll).
+        double[] zH = new double[n], yS = new double[n];
+        double[][] o = new double[n][];
+        for (int i = 0; i < n; i++)
+        {
+            double ts = t[i] - brk;
+            double ramp = Math.Max(0, Math.Min(1, ts / 0.6)) * Math.Max(0, Math.Min(1, (r.Touch - t[i]) / 0.3));
+            zH[i] = heave * ramp * Math.Sin(2 * Math.PI * 2 * fc * ts + 0.7);
+            yS[i] = sway * ramp * Math.Sin(2 * Math.PI * fc * ts + 0.3);
+            o[i] = new[] { lever * R[i][0, 2], lever * R[i][1, 2], lever * R[i][2, 2] };
+        }
+        r.TrueHeave = 2 * heave;
+        r.TrueSway = 2 * sway;
+        r.TrueKicks = push ? 0 : 2 * 0.1 / (2 * Math.PI * 2.4);
         Random rng = new Random(seed);
         r.Acc = new float[3 * n];
         r.Gyro = new float[3 * n];
@@ -160,6 +185,14 @@ public static class SynthSwim
             double ax = (v[ip] - v[im]) / ((ip - im) / fs), az = (w[ip] - w[im]) / ((ip - im) / fs);
             if (!push && t[i] >= r.Release && t[i] < r.Entry) { ax = 0; az = -G; }
             double[] aw = { ax * Math.Cos(yaw), ax * Math.Sin(yaw), az + G };
+            if (i > 0 && i < n - 1)
+            {
+                double f2 = fs * fs;
+                double side = (yS[i + 1] - 2 * yS[i] + yS[i - 1]) * f2, upw = (zH[i + 1] - 2 * zH[i] + zH[i - 1]) * f2;
+                aw[0] += -Math.Sin(yaw) * side + (o[i + 1][0] - 2 * o[i][0] + o[i - 1][0]) * f2;
+                aw[1] += Math.Cos(yaw) * side + (o[i + 1][1] - 2 * o[i][1] + o[i - 1][1]) * f2;
+                aw[2] += upw + (o[i + 1][2] - 2 * o[i][2] + o[i - 1][2]) * f2;
+            }
             double[] fb = MulT(R[i], aw);
             double[] om = new double[3];
             if (i < n - 1)
@@ -342,6 +375,25 @@ public static class SynthSwim
         return worst;
     }
 
+    /// <summary>(2.55.0) The mean span of a series of the analysis over its cycles (two strokes, from the third after the breakout).</summary>
+    public static double CycleSpan(SwimImuAnalysis a, double[] y)
+    {
+        List<double> st = a.Strokes.Where(x => x >= a.Breakout && x <= a.Touch - 0.2).ToList();
+        List<double> spans = new List<double>();
+        for (int k = 2; k + 2 < st.Count; k += 2)
+        {
+            double lo = double.MaxValue, hi = double.MinValue;
+            for (int i = 0; i < a.T.Length; i++)
+            {
+                if (a.T[i] < st[k] || a.T[i] > st[k + 2] || double.IsNaN(y[i])) continue;
+                lo = Math.Min(lo, y[i]);
+                hi = Math.Max(hi, y[i]);
+            }
+            if (hi > lo) spans.Add(hi - lo);
+        }
+        return spans.Count > 0 ? spans.Average() : double.NaN;
+    }
+
     public static double RollPeak(SynthAttempt s, SwimImuAnalysis a, bool max)
     {
         double best = max ? double.MinValue : double.MaxValue;
@@ -418,6 +470,23 @@ public static class SynthSwim
     $rmsV = [SynthSwim]::RmsOnVideo($sv, $on, $origin)
     $want = if ($push) { 'push-off' } else { 'entry' }
     Check ($on.AlignedBy -eq $want -and [Math]::Abs($on.Offset - $origin) -lt (0.02 + $case.late) -and $rmsV -lt $case.max -and $on.Distances -eq 5 -and $on.SigmaAt(5.0) -gt 0) ('the sensor on the time of the video, ' + $what + ': set by its ' + $on.AlignedBy + ' (' + (R2 ($on.Offset - $origin)) + ' s off), the speed within ' + (R2 $rmsV) + ' m/s, ' + $on.Distances + ' distances')
+  }
+
+  # ---- (2.55.0) The hips across the swim: up-down 5 cm and sideways 4 cm a cycle, the sensor 10 cm above the axis of the roll
+  # (its arc as the body rolls 38°/33° taken out), the hips in a kick under the water; the speed still within the truth.
+  foreach ($case in @(@{ push = $false; seed = 4; yaw = 0.7 }, @{ push = $true; seed = 6; yaw = -0.4 })) {
+    $h = [SynthSwim]::Make($case.push, $case.seed, $case.yaw, [double[]]@(0.0, 0.0, 0.0), [double[]]@(0.03, -0.02, 0.04), 0.025, 0.02, 0.10)
+    $anH = [SynthSwim]::Run($h, $true)
+    $what = if ($case.push) { 'a push from the wall' } else { 'a dive' }
+    $okH = [Math]::Abs($anH.HeaveSwim - $h.TrueHeave) -lt 0.006 -and [Math]::Abs($anH.SwaySwim - $h.TrueSway) -lt 0.008
+    $kicksText = ''
+    if (-not $case.push) {
+      $okH = $okH -and [Math]::Abs($anH.HeaveKicks - $h.TrueKicks) -lt 0.004
+      $kicksText = ', in a kick ' + (R2 ($anH.HeaveKicks * 100)) + ' cm (truth ' + (R2 ($h.TrueKicks * 100)) + ')'
+    }
+    $rmsH = [SynthSwim]::SpeedRms($h, $anH)
+    $atSensor = [SynthSwim]::CycleSpan($anH, $anH.SwayAtSensor)
+    Check ($okH -and $rmsH -lt 0.09) ($what + ', the hips: up-down ' + (R2 ($anH.HeaveSwim * 100)) + ' cm a cycle (truth ' + (R2 ($h.TrueHeave * 100)) + '), sideways ' + (R2 ($anH.SwaySwim * 100)) + ' cm (truth ' + (R2 ($h.TrueSway * 100)) + '; at the sensor, with its arc, ' + (R2 ($atSensor * 100)) + ')' + $kicksText + '; the speed within ' + (R2 $rmsH) + ' m/s')
   }
 
   $c = [SynthSwim]::Make($false, 4, 0.7, [double[]]@(0.0, 0.0, 0.0))

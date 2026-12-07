@@ -100,10 +100,19 @@ namespace Kinovea.ScreenManager
         private static string lastPath = "";
         private static bool calibrating;
         private static string calibrationText = "";
+
+        /// <summary>(2.55.0) A log came down and is being saved with its recording (its path, its companion): not down yet for the row.</summary>
+        private static volatile bool saving;
         private static readonly log4net.ILog log = log4net.LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
 
         /// <summary>Where the sensor is changed (on any thread).</summary>
         public static event Action Changed;
+
+        /// <summary>
+        /// (2.55.0) The log of a recording is saved next to its videos, with its companion and its path in the recording (the id of the
+        /// recording, the path of the log): on the thread of the sensor.
+        /// </summary>
+        public static event Action<string, string> Saved;
 
         #region State
         /// <summary>The Bluetooth of Windows can reach the sensors.</summary>
@@ -143,7 +152,9 @@ namespace Kinovea.ScreenManager
                     local = localStage;
                 }
 
-                return s == null || local != SwimSensorStage.Idle ? local : s.Stage;
+                SwimSensorStage stage = s == null || local != SwimSensorStage.Idle ? local : s.Stage;
+                // (2.55.0) Down once it is saved with its recording (its path, its companion): until then still coming down.
+                return stage == SwimSensorStage.Done && saving ? SwimSensorStage.Downloading : stage;
             }
         }
 
@@ -588,43 +599,54 @@ namespace Kinovea.ScreenManager
 
                 string path = SensorPath(take);
                 SwimSensorResult result;
-                using (CancellationTokenSource cts = new CancellationTokenSource())
+                saving = true;
+                try
                 {
-                    lock (locker)
-                        fetching = cts;
-
-                    if (Volatile.Read(ref startsWaiting) > 0)
-                        cts.Cancel();
-
-                    try
-                    {
-                        result = await s.SaveAsync(entry, path, cts.Token).ConfigureAwait(false);
-                    }
-                    finally
+                    using (CancellationTokenSource cts = new CancellationTokenSource())
                     {
                         lock (locker)
-                            fetching = null;
+                            fetching = cts;
+
+                        if (Volatile.Read(ref startsWaiting) > 0)
+                            cts.Cancel();
+
+                        try
+                        {
+                            result = await s.SaveAsync(entry, path, cts.Token).ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            lock (locker)
+                                fetching = null;
+                        }
                     }
-                }
 
-                if (result.Cancelled)
+                    if (result.Cancelled)
+                    {
+                        log.DebugFormat("Motion sensor: the download of log {0} stopped by the next recording.", entry.Id);
+                        return;
+                    }
+
+                    if (!result.Ok)
+                    {
+                        SwimGoProTakes.SetSensor(take.Id, x => x.Problem = result.Problem ?? "");
+                        continue;
+                    }
+
+                    WriteCompanion(take, path, entry, result.Bytes);
+                    SwimGoProTakes.SetSensor(take.Id, x => { x.Path = path; x.Problem = ""; });
+                    lock (locker)
+                        lastPath = path;
+
+                    log.DebugFormat("Motion sensor: log {0} saved ({1} bytes).", entry.Id, result.Bytes.Length);
+                }
+                finally
                 {
-                    log.DebugFormat("Motion sensor: the download of log {0} stopped by the next recording.", entry.Id);
-                    return;
+                    saving = false;
+                    Raise();
                 }
 
-                if (!result.Ok)
-                {
-                    SwimGoProTakes.SetSensor(take.Id, x => x.Problem = result.Problem ?? "");
-                    continue;
-                }
-
-                WriteCompanion(take, path, entry, result.Bytes);
-                SwimGoProTakes.SetSensor(take.Id, x => { x.Path = path; x.Problem = ""; });
-                lock (locker)
-                    lastPath = path;
-
-                log.DebugFormat("Motion sensor: log {0} saved ({1} bytes).", entry.Id, result.Bytes.Length);
+                RaiseSaved(take.Id, path);
             }
         }
 
@@ -834,6 +856,16 @@ namespace Kinovea.ScreenManager
             }
 
             Raise();
+        }
+
+        private static void RaiseSaved(string takeId, string path)
+        {
+            Action<string, string> saved = Saved;
+            if (saved == null)
+                return;
+
+            try { saved(takeId, path); }
+            catch (Exception e) { log.Error("Error in a listener of the saved logs of the motion sensor.", e); }
         }
 
         private static void Raise()

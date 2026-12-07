@@ -44,6 +44,18 @@ namespace Kinovea.ScreenManager
         public double[] Roll = new double[0];
         public double[] PitchRate = new double[0];
 
+        /// <summary>
+        /// (2.55.0) The hips across the swim (m, about their middle in each cycle): up (+) and down, and to the left (+) and right of the
+        /// lane; of the middle of the pelvis (the axis of its roll), the arc of the sensor on the back as the body rolls taken out. NaN
+        /// out of the cycles and the kicks measured.
+        /// </summary>
+        public double[] Heave = new double[0];
+        public double[] Sway = new double[0];
+
+        /// <summary>(2.55.0) The same at the sensor (on the back: as a mark on it would move in a video), for checking with the video.</summary>
+        public double[] HeaveAtSensor = new double[0];
+        public double[] SwayAtSensor = new double[0];
+
         /// <summary>(2.55.0) The uncertainty of the speed (1 σ, m/s) per sample, and its median over the swim (the «±» of the chart).</summary>
         public double[] SpeedSigma = new double[0];
         public double SpeedError = double.NaN;
@@ -71,6 +83,17 @@ namespace Kinovea.ScreenManager
         public double RollLeft = double.NaN;
         public double RollRight = double.NaN;
         public double MaxSpeed = double.NaN;
+
+        /// <summary>
+        /// (2.55.0) The hips in a cycle of the swim (two strokes), up-down and sideways, and up-down in a kick under the water (m: the
+        /// mean span of the cycles, of the kicks).
+        /// </summary>
+        public double HeaveSwim = double.NaN;
+        public double SwaySwim = double.NaN;
+        public double HeaveKicks = double.NaN;
+
+        /// <summary>(2.55.0) How far above the axis of the roll of the pelvis the sensor sits on the back (m): the radius of its arc as the body rolls.</summary>
+        public const double SensorLever = 0.10;
 
         /// <summary>The distances it was tied to (sensor time, head distance), empty when only the sensor gave them.</summary>
         public List<KeyValuePair<double, double>> Anchors = new List<KeyValuePair<double, double>>();
@@ -269,6 +292,8 @@ namespace Kinovea.ScreenManager
                 sy[i + 1] = sy[i] + dir[i][1];
             }
             a.Forward = new double[n];
+            // (2.55.0) Up and to the left of the swim (the hips across it), and where the back of the sensor points (its arc as the body rolls).
+            double[] upAcc = new double[n], leftAcc = new double[n], backUp = new double[n], backLeft = new double[n];
             for (int i = 0; i < n; i++)
             {
                 double[] d;
@@ -283,6 +308,11 @@ namespace Kinovea.ScreenManager
                     d = m > 1e-6 ? new[] { mx / m, my / m, 0 } : d0;
                 }
                 a.Forward[i] = aw[i][0] * d[0] + aw[i][1] * d[1];
+                upAcc[i] = aw[i][2];
+                leftAcc[i] = -aw[i][0] * d[1] + aw[i][1] * d[0];
+                double[] back = Rotate(q[i], up);
+                backUp[i] = back[2];
+                backLeft[i] = -back[0] * d[1] + back[1] * d[0];
             }
 
             // ---- Roll (about the axis of the body, 0 at the glide) and the pitch rate (about its lateral axis).
@@ -318,6 +348,7 @@ namespace Kinovea.ScreenManager
             }
             a.Touch = !double.IsNaN(touch) ? touch : a.FindTouch();
             a.FindKicks();
+            a.Hips(upAcc, leftAcc, backUp, backLeft);
 
             // ---- Tied to the distances of the video (or to the 25 m alone): the Kalman smoother.
             a.Smooth(splits, motion, rec.Calibrated);
@@ -484,6 +515,161 @@ namespace Kinovea.ScreenManager
                         Kicks.Add(T[i]);
                 }
             }
+        }
+
+        /// <summary>
+        /// (2.55.0) The hips across the swim, cycle by cycle: up-down and sideways (to the left +). In each cycle of the swim (two
+        /// strokes, freestyle and backstroke) and each kick under the water, the acceleration in the pool integrated twice, the drift
+        /// taken out by what a cycle is: it ends as it starts (its velocity the same at both ends: a bias of the acceleration out) and
+        /// does not carry the hips off across the lane (its velocity of mean 0). No filter: no delay, no ringing at the ends. The sensor
+        /// sits on the back, SensorLever above the axis of the roll of the pelvis: its arc as the body rolls is taken out (else a roll of
+        /// 38° would read as some 12 cm sideways); the movement at the sensor is kept too (what a camera sees of a mark on it). The
+        /// values: the mean span of the cycles from the third stroke after the breakout, of the kicks.
+        /// </summary>
+        private void Hips(double[] upAcc, double[] leftAcc, double[] backUp, double[] backLeft)
+        {
+            int n = T.Length;
+            Heave = Filled(n, double.NaN);
+            Sway = Filled(n, double.NaN);
+            HeaveAtSensor = Filled(n, double.NaN);
+            SwayAtSensor = Filled(n, double.NaN);
+            double from = !double.IsNaN(Entry) ? Entry + 0.3 : Motion + 0.5;
+            double to = !double.IsNaN(Touch) ? Touch : T[n - 1];
+            if (double.IsNaN(from) || double.IsNaN(to) || to <= from)
+                return;
+
+            List<double> kicks = new List<double>();
+            for (int k = 0; k + 1 < Kicks.Count; k++)
+            {
+                double a = Kicks[k], b = Kicks[k + 1], up, left;
+                if (a < from || b > to || b - a > 0.8)
+                    continue;
+                if (Cycle(a, b, upAcc, leftAcc, backUp, backLeft, out up, out left))
+                    kicks.Add(up);
+            }
+            if (kicks.Count >= 2)
+                HeaveKicks = kicks.Average();
+
+            double swimFrom = Math.Max(from, !double.IsNaN(Breakout) ? Breakout : from);
+            List<double> strokes = Strokes.Where(s => s >= swimFrom && s <= to - 0.2).ToList();
+            List<double> spansUp = new List<double>(), spansLeft = new List<double>();
+            for (int k = 0; k + 2 < strokes.Count; k += 2)
+            {
+                double a = strokes[k], b = strokes[k + 2], up, left;
+                if (b - a > 4)
+                    continue;
+                if (Cycle(a, b, upAcc, leftAcc, backUp, backLeft, out up, out left) && k >= 2)
+                {
+                    spansUp.Add(up);
+                    spansLeft.Add(left);
+                }
+            }
+            if (spansUp.Count >= 2)
+            {
+                HeaveSwim = spansUp.Average();
+                SwaySwim = spansLeft.Average();
+            }
+            if (!double.IsNaN(HeaveSwim) || !double.IsNaN(HeaveKicks))
+                Notes.Add("the hips: the sensor taken " + (SensorLever * 100).ToString("0") + " cm above the axis of the roll of the pelvis");
+        }
+
+        /// <summary>
+        /// (2.55.0) One cycle (or kick) of the hips: their positions in it written into Heave and Sway (and at the sensor), their spans
+        /// (m); false when too short.
+        /// </summary>
+        private bool Cycle(double a, double b, double[] upAcc, double[] leftAcc, double[] backUp, double[] backLeft, out double spanUp, out double spanLeft)
+        {
+            spanUp = spanLeft = double.NaN;
+            int ia = IndexAt(a), ib = IndexAt(b);
+            int m = ib - ia + 1;
+            if (m < 10)
+                return false;
+            double[] t = Slice(T, ia, m);
+            double[] up = CyclePosition(t, Slice(upAcc, ia, m)), left = CyclePosition(t, Slice(leftAcc, ia, m));
+            double[] bu = Slice(backUp, ia, m), bl = Slice(backLeft, ia, m);
+            double mu = Mean(bu, t), ml = Mean(bl, t);
+            double loU = double.MaxValue, hiU = double.MinValue, loL = double.MaxValue, hiL = double.MinValue;
+            for (int k = 0; k < m; k++)
+            {
+                double hu = up[k] - SensorLever * (bu[k] - mu), hl = left[k] - SensorLever * (bl[k] - ml);
+                HeaveAtSensor[ia + k] = up[k];
+                SwayAtSensor[ia + k] = left[k];
+                Heave[ia + k] = hu;
+                Sway[ia + k] = hl;
+                loU = Math.Min(loU, hu);
+                hiU = Math.Max(hiU, hu);
+                loL = Math.Min(loL, hl);
+                hiL = Math.Max(hiL, hl);
+            }
+            spanUp = hiU - loU;
+            spanLeft = hiL - loL;
+            return true;
+        }
+
+        /// <summary>
+        /// (2.55.0) The position over one cycle from its acceleration: integrated, its velocity made the same at both ends (a bias of
+        /// the acceleration out) and of mean 0 (no drift across in a cycle), integrated again, its mean out.
+        /// </summary>
+        public static double[] CyclePosition(double[] t, double[] acc)
+        {
+            int m = t.Length;
+            if (m < 3 || t[m - 1] <= t[0])
+                return new double[m];
+            double span = t[m - 1] - t[0];
+            double[] v = Integrate(acc, t);
+            double v0 = v[0], v1 = v[m - 1];
+            for (int i = 0; i < m; i++)
+                v[i] -= v0 + (v1 - v0) * (t[i] - t[0]) / span;
+            double mean = Mean(v, t);
+            for (int i = 0; i < m; i++)
+                v[i] -= mean;
+            double[] p = Integrate(v, t);
+            mean = Mean(p, t);
+            for (int i = 0; i < m; i++)
+                p[i] -= mean;
+            return p;
+        }
+
+        /// <summary>The mean of a signal over its time (the trapezoids).</summary>
+        private static double Mean(double[] y, double[] t)
+        {
+            double s = 0;
+            for (int i = 1; i < y.Length; i++)
+                s += 0.5 * (y[i] + y[i - 1]) * (t[i] - t[i - 1]);
+            double span = t[t.Length - 1] - t[0];
+            return span > 0 ? s / span : 0;
+        }
+
+        /// <summary>The sample at a time (the first at or after it, within the recording).</summary>
+        private int IndexAt(double time)
+        {
+            int i = Array.BinarySearch(T, time);
+            if (i < 0)
+                i = ~i;
+            return Math.Max(0, Math.Min(T.Length - 1, i));
+        }
+
+        private static double[] Integrate(double[] y, double[] t)
+        {
+            double[] r = new double[y.Length];
+            for (int i = 1; i < y.Length; i++)
+                r[i] = r[i - 1] + 0.5 * (y[i] + y[i - 1]) * (t[i] - t[i - 1]);
+            return r;
+        }
+
+        private static double[] Filled(int n, double value)
+        {
+            double[] r = new double[n];
+            for (int i = 0; i < n; i++)
+                r[i] = value;
+            return r;
+        }
+
+        private static double[] Slice(double[] x, int from, int count)
+        {
+            double[] r = new double[count];
+            Array.Copy(x, from, r, 0, count);
+            return r;
         }
 
         /// <summary>
@@ -910,6 +1096,17 @@ namespace Kinovea.ScreenManager
         public double RollAt(double t)
         {
             return Interp(T, Roll, t);
+        }
+
+        /// <summary>(2.55.0) The hips up (+) or down, to the left (+) or right, at a time (m; NaN out of the part measured).</summary>
+        public double HeaveAt(double t)
+        {
+            return Heave.Length == T.Length ? Interp(T, Heave, t) : double.NaN;
+        }
+
+        public double SwayAt(double t)
+        {
+            return Sway.Length == T.Length ? Interp(T, Sway, t) : double.NaN;
         }
 
         // ---- Small mathematics.
