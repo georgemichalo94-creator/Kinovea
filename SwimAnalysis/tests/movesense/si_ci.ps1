@@ -746,6 +746,25 @@ public static class SynthSwim
     } catch { Check $false ('the window of the data of the sensor: ' + (Cause $_.Exception)) }
   }
 
+  # ---- (2.55.0) Two horns in a recording (a false start, the horn again): each beep a camera heard paired with its own horn on the
+  # sensor (the spacing of the horns is the one of their beeps; one beep: the clocks of the cameras, else the last with the last).
+  try {
+    $togP = $a.GetType('Kinovea.ScreenManager.SwimTakeTogether', $true)
+    $nan = [double]::NaN
+    $cases = @(
+      @([double[]]@(1.2, 5.2), [double[]]@(10.0, 14.0), $nan, 8.8, 'both horns heard'),
+      @([double[]]@(5.2), [double[]]@(10.0, 14.0), $nan, 8.8, 'only the second heard'),
+      @([double[]]@(1.2), [double[]]@(10.0, 14.0), 8.85, 8.8, 'only the first heard, by the clocks of the cameras'),
+      @([double[]]@(0.5, 1.2, 5.2), [double[]]@(10.0, 14.0), $nan, 8.8, 'a stray sound like the horn'),
+      @([double[]]@(1.2, 5.2), [double[]]@(14.0), $nan, 8.8, 'the first horn before the sensor recorded'))
+    $badP = @()
+    foreach ($c in $cases) {
+      $got = $togP::Pair($c[0], $c[1], $c[2])
+      if (-not ([Math]::Abs($got - $c[3]) -lt 1e-9)) { $badP += ($c[4] + ': ' + (R2 $got) + ' s instead of ' + (R2 $c[3])) }
+    }
+    Check ($badP.Count -eq 0) ('two horns (a false start, the horn again): each beep heard paired with its own horn on the sensor (' + $cases.Count + ' cases)' + $(if ($badP.Count) { ' · ' + ($badP -join '; ') } else { '' }))
+  } catch { Check $false ('two horns: ' + (Cause $_.Exception)) }
+
   # ---- (2.55.0) «Όλα μαζί»: three fictional cameras that heard the horn of the computer (2 s into the scene, the sensor's horn too),
   # started 0, 0.8 and 0.4 s into it; the sensor on their time by the horn, the video made (1920 × 1080, the part all of them have).
   if ($out) {

@@ -90,8 +90,7 @@ namespace Kinovea.ScreenManager
             }
 
             string style = track != null && !string.IsNullOrEmpty(track.Style) ? track.Style : (take.Details != null && !string.IsNullOrEmpty(take.Details.Style) ? take.Details.Style : "fs");
-            double horn = track != null && track.Horns.Count > 0 ? track.Horns[track.Horns.Count - 1] : double.NaN;
-            return MakeFrom(ffmpeg, take, views, track != null ? track.Recording : null, horn, style, output, progress, token);
+            return MakeFrom(ffmpeg, take, views, track != null ? track.Recording : null, track != null ? track.Horns : null, style, output, progress, token);
         }
 
         /// <summary>
@@ -101,6 +100,18 @@ namespace Kinovea.ScreenManager
         public static string MakeFrom(string ffmpeg, SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, double sensorHorn, string style,
             string output, Action<double> progress, CancellationToken token)
         {
+            return MakeFrom(ffmpeg, take, views, recording, double.IsNaN(sensorHorn) ? new double[0] : new[] { sensorHorn }, style, output, progress, token);
+        }
+
+        /// <summary>
+        /// The video from views read and lined up (Offset from the first view) and a recording of the sensor (null: none) with the horns of
+        /// the start signal of its recording on its clock (null or none: no horn; the attempt from the last one).
+        /// </summary>
+        public static string MakeFrom(string ffmpeg, SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, IList<double> horns, string style,
+            string output, Action<double> progress, CancellationToken token)
+        {
+            List<double> known = horns == null ? new List<double>() : horns.Where(h => !double.IsNaN(h)).OrderBy(h => h).ToList();
+            double sensorHorn = known.Count > 0 ? known[known.Count - 1] : double.NaN;
             double from, to;
             if (views.Count == 1)
             {
@@ -124,7 +135,7 @@ namespace Kinovea.ScreenManager
             if (recording != null)
             {
                 string way;
-                double start = SensorAtFirst(ffmpeg, take, views, recording, sensorHorn, token, out way);
+                double start = SensorAtFirst(ffmpeg, take, views, recording, known, token, out way);
                 if (!double.IsNaN(start))
                     page.SetSensor(recording, style, sensorHorn, start, way);
             }
@@ -176,39 +187,95 @@ namespace Kinovea.ScreenManager
         /// </summary>
         public static double SensorAtFirst(string ffmpeg, SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, double sensorHorn, CancellationToken token, out string way)
         {
+            return SensorAtFirst(ffmpeg, take, views, recording, double.IsNaN(sensorHorn) ? new double[0] : new[] { sensorHorn }, token, out way);
+        }
+
+        /// <summary>
+        /// (2.55.0) As above with all the horns of the recording (a false start, a horn again): each beep a view heard paired with the
+        /// horn it is (Pair), not the first beep with the last horn.
+        /// </summary>
+        public static double SensorAtFirst(string ffmpeg, SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, IList<double> horns, CancellationToken token, out string way)
+        {
             way = "";
-            if (!double.IsNaN(sensorHorn))
+            double byClock = SensorAtFirstByClock(take, views, recording);
+            List<double> known = horns == null ? new List<double>() : horns.Where(h => !double.IsNaN(h)).OrderBy(h => h).ToList();
+            if (known.Count > 0)
             {
                 foreach (SwimCompositeView v in views.Where(x => x.Sound))
                 {
                     token.ThrowIfCancellationRequested();
                     string error;
                     float[] samples = SwimStartSound.Read(ffmpeg, v.Path, 0, Math.Min(v.Duration, 120), token, out error);
-                    SwimBeep beep = samples == null ? null : SwimStartSound.Find(samples)
+                    List<double> beeps = samples == null ? new List<double>() : SwimStartSound.Find(samples)
                         .Where(b => !b.Single && Math.Abs(b.Low - SwimStartSignal.LowTone) < 40 && Math.Abs(b.High - SwimStartSignal.HighTone) < 40)
-                        .FirstOrDefault();
-                    if (beep == null)
+                        .Select(b => b.Onset - v.Offset)
+                        .OrderBy(t => t)
+                        .ToList();
+
+                    double paired = Pair(beeps, known, byClock);
+                    if (double.IsNaN(paired))
                         continue;
 
                     way = "horn";
-                    return sensorHorn - (beep.Onset - v.Offset);
+                    return paired;
                 }
             }
 
-            SwimCompositeView first = views[0];
-            if (take != null && !double.IsNaN(first.StartOffset))
+            if (!double.IsNaN(byClock))
             {
-                DateTime utc = take.Start.AddSeconds(first.StartOffset).ToUniversalTime();
-                long micros = (utc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).Ticks / 10;
-                double? s = recording.SecondsOfUtc(micros);
-                if (s.HasValue)
-                {
-                    way = "start";
-                    return s.Value;
-                }
+                way = "start";
+                return byClock;
             }
 
             return double.NaN;
+        }
+
+        /// <summary>The time of the sensor at second 0 of the first view by the measured start of the first camera; NaN: unknown.</summary>
+        private static double SensorAtFirstByClock(SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording)
+        {
+            SwimCompositeView first = views.Count > 0 ? views[0] : null;
+            if (take == null || first == null || double.IsNaN(first.StartOffset))
+                return double.NaN;
+
+            DateTime utc = take.Start.AddSeconds(first.StartOffset).ToUniversalTime();
+            long micros = (utc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).Ticks / 10;
+            double? s = recording.SecondsOfUtc(micros);
+            return s.HasValue ? s.Value : double.NaN;
+        }
+
+        /// <summary>
+        /// (2.55.0) The time of the sensor at second 0 of the first view from the beeps of the horn heard in a view (on the time of the
+        /// first view) and the horns on the sensor: the offset that pairs the most beeps with horns (the spacing of the horns is the one of
+        /// their beeps); among equals, the nearest to the measured start of the cameras (byClock; NaN: unknown), else the last beep with
+        /// the last horn. NaN: no beep or no horn.
+        /// </summary>
+        public static double Pair(IList<double> beeps, IList<double> horns, double byClock)
+        {
+            const double tolerance = 0.1;
+            double best = double.NaN;
+            int bestCount = 0;
+            double bestDistance = double.MaxValue;
+            if (beeps == null || horns == null)
+                return best;
+
+            for (int j = 0; j < beeps.Count; j++)
+            {
+                for (int i = 0; i < horns.Count; i++)
+                {
+                    double d = horns[i] - beeps[j];
+                    int count = beeps.Count(b => horns.Any(h => Math.Abs(h - b - d) < tolerance));
+                    double distance = double.IsNaN(byClock) ? 0 : Math.Abs(d - byClock);
+                    bool better = count > bestCount || (count == bestCount && (double.IsNaN(byClock) || distance < bestDistance));
+                    if (!better)
+                        continue;
+
+                    best = d;
+                    bestCount = count;
+                    bestDistance = distance;
+                }
+            }
+
+            return best;
         }
 
         /// <summary>

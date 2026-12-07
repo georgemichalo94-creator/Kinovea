@@ -241,7 +241,8 @@ namespace Kinovea.ScreenManager
         private SwimSensorSwim Align(SwimTechPhase p, string style)
         {
             bool push = p.Swim != null && p.Swim.Push;
-            double signal = Horns.Count > 0 ? Horns[0] : double.NaN;
+            // (2.55.0) The last horn, as the window of the sensor and «όλα μαζί» (after a false start, the horn again).
+            double signal = Horns.Count > 0 ? Horns[Horns.Count - 1] : double.NaN;
             SwimImuAnalysis first = SwimImuAnalysis.Analyze(Recording, style, signal, null, double.NaN);
             if (double.IsNaN(first.Motion))
                 return null;
