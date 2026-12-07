@@ -1,0 +1,273 @@
+﻿# si_ci.ps1: the CI check of what Kinovea Swim 2.55.0 makes of the recording of a motion sensor on the hips (SwimImuAnalysis) on
+# FICTIONAL attempts of 25 m whose truth is known: the sensor turned on the body, a bias of its gyroscope (and a drift of it), noise;
+# a dive (on the block, the push, the flight at 0 g, the entry, the glide, five kicks, freestyle at 48 cycles a minute, the hips
+# rolling 38° and 33°, the touch) and a push from the wall. With the distances of the video (the head at 5/10/15/20, the touch) the
+# speed of the hips within a few cm/s of the truth; with the sensor alone an estimate; the events, the strokes, the kicks, the roll.
+# Windows PowerShell 5.1 (.NET Framework, as Kinovea). Exit code 1 when a check fails.
+#   powershell -File si_ci.ps1 -sm <Kinovea.ScreenManager.dll> -bin <folder of the other dlls>
+param([string]$sm, [string]$bin)
+$ErrorActionPreference = 'Stop'
+$sm = (Resolve-Path $sm).Path; $bin = (Resolve-Path $bin).Path
+$script:resolving = $false
+[System.AppDomain]::CurrentDomain.add_AssemblyResolve({ param($s, $e)
+  $n = $e.Name.Split(',')[0]
+  if ($script:resolving -or $n.EndsWith('.resources')) { return $null }
+  $p = [System.IO.Path]::Combine($bin, $n + '.dll')
+  if (-not [System.IO.File]::Exists($p)) { return $null }
+  $script:resolving = $true
+  try { return [System.Reflection.Assembly]::LoadFrom($p) } finally { $script:resolving = $false } })
+$a = [System.Reflection.Assembly]::LoadFrom($sm)
+$fails = 0
+function Check($ok, $what) { if ($ok) { Write-Output ('ok   ' + $what) } else { Write-Output ('FAIL ' + $what); $script:fails++ } }
+function Cause($e) { $x = $e; while ($null -ne $x.InnerException) { $x = $x.InnerException }; return ($x.GetType().Name + ': ' + $x.Message + ' @ ' + (($x.StackTrace -split "`n" | Select-Object -First 3 | ForEach-Object { $_.Trim() }) -join ' < ')) }
+function R2($x) { return [Math]::Round([double]$x, 3).ToString([System.Globalization.CultureInfo]::InvariantCulture) }
+
+try {
+  Add-Type -ReferencedAssemblies @($sm, 'System.Core') -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Kinovea.ScreenManager;
+public class SynthAttempt
+{
+    public double[] T, V, X, Roll;
+    public float[] Acc, Gyro;
+    public double Signal = double.NaN, Reaction, Release = double.NaN, Entry = double.NaN, Breakout, Touch;
+    public List<KeyValuePair<double, double>> Splits = new List<KeyValuePair<double, double>>();
+    public int TrueStrokes;
+}
+public static class SynthSwim
+{
+    const double G = 9.80665;
+    static double S(double x) { x = Math.Max(0, Math.Min(1, x)); return x * x * (3 - 2 * x); }
+    static double[,] Rx(double a) { double c = Math.Cos(a), s = Math.Sin(a); return new double[,] { { 1, 0, 0 }, { 0, c, -s }, { 0, s, c } }; }
+    static double[,] Ry(double a) { double c = Math.Cos(a), s = Math.Sin(a); return new double[,] { { c, 0, s }, { 0, 1, 0 }, { -s, 0, c } }; }
+    static double[,] Rz(double a) { double c = Math.Cos(a), s = Math.Sin(a); return new double[,] { { c, -s, 0 }, { s, c, 0 }, { 0, 0, 1 } }; }
+    static double[,] Mul(double[,] a, double[,] b)
+    {
+        double[,] r = new double[3, 3];
+        for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) r[i, j] += a[i, k] * b[k, j];
+        return r;
+    }
+    static double[] MulT(double[,] a, double[] v)
+    {
+        double[] r = new double[3];
+        for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) r[i] += a[k, i] * v[k];
+        return r;
+    }
+    static double[] Mul(double[,] a, double[] v)
+    {
+        double[] r = new double[3];
+        for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) r[i] += a[i, k] * v[k];
+        return r;
+    }
+    static double Gauss(Random rng) { double u1 = 1.0 - rng.NextDouble(), u2 = rng.NextDouble(); return Math.Sqrt(-2 * Math.Log(u1)) * Math.Cos(2 * Math.PI * u2); }
+    static double D(double deg) { return deg * Math.PI / 180; }
+
+    public static SynthAttempt Make(bool push, int seed, double yaw, double[] drift)
+    {
+        double fs = 208.0;
+        int n = (int)(18.0 * fs);
+        double[] t = new double[n], e = new double[n], roll = new double[n], v = new double[n], w = new double[n];
+        for (int i = 0; i < n; i++) t[i] = i / fs;
+        double fc = 0.80;
+        SynthAttempt r = new SynthAttempt();
+        double brk;
+        if (!push)
+        {
+            double SIG = 2.0, REACT = 2.18, REL = 2.70, ENT = 3.00; brk = 5.50;
+            r.Signal = SIG; r.Reaction = REACT; r.Release = REL; r.Entry = ENT;
+            for (int i = 0; i < n; i++)
+            {
+                double x = t[i];
+                if (x < REACT) e[i] = -60;
+                else if (x < REL) e[i] = -60 + 40 * S((x - REACT) / (REL - REACT));
+                else if (x < ENT) e[i] = -20 + 5 * (x - REL) / (ENT - REL);
+                else if (x < ENT + 0.6) e[i] = -15 + 15 * S((x - ENT) / 0.6);
+                else if (x < brk) e[i] = 6 * Math.Sin(2 * Math.PI * 2.4 * (x - ENT - 0.6));
+                else e[i] = 2 * Math.Sin(2 * Math.PI * 2 * fc * (x - brk));
+                if (x >= REACT && x < REL) v[i] = 4.5 * S((x - REACT) / (REL - REACT));
+                else if (x >= REL && x < ENT) v[i] = 4.5;
+                else if (x >= ENT && x < brk)
+                    v[i] = 2.15 + 2.35 * Math.Exp(-(x - ENT) / 0.55) + (x > ENT + 0.6 ? 0.18 * Math.Sin(2 * Math.PI * 2.4 * (x - ENT - 0.6)) : 0);
+                if (x >= REACT && x < REL) w[i] = 0.5 * S((x - REACT) / (REL - REACT));
+                else if (x >= REL && x < ENT) w[i] = 0.5 - G * (x - REL);
+                else if (x >= ENT && x < ENT + 0.25) w[i] = (0.5 - G * (ENT - REL)) * (1 - S((x - ENT) / 0.25));
+                else if (x >= ENT + 0.6 && x < brk) w[i] = 0.1 * Math.Cos(2 * Math.PI * 2.4 * (x - ENT - 0.6));
+            }
+        }
+        else
+        {
+            double PUSH = 2.0, OFF = 2.35; brk = 4.6;
+            r.Reaction = PUSH;
+            for (int i = 0; i < n; i++)
+            {
+                double x = t[i];
+                if (x >= OFF + 0.3 && x < brk) e[i] = 6 * Math.Sin(2 * Math.PI * 2.4 * (x - OFF - 0.3));
+                else if (x >= brk) e[i] = 2 * Math.Sin(2 * Math.PI * 2 * fc * (x - brk));
+                if (x >= PUSH && x < OFF) v[i] = 2.9 * S((x - PUSH) / (OFF - PUSH));
+                else if (x >= OFF && x < brk)
+                    v[i] = 1.9 + 1.0 * Math.Exp(-(x - OFF) / 0.7) + (x > OFF + 0.3 ? 0.15 * Math.Sin(2 * Math.PI * 2.4 * (x - OFF - 0.3)) : 0);
+            }
+        }
+        r.Breakout = brk;
+        int b0 = (int)Math.Ceiling(brk * fs);
+        double vb = b0 < n ? (b0 > 0 ? v[b0 - 1] : 0) : 0;
+        double steady = push ? 1.65 : 1.71;
+        for (int i = b0; i < n; i++)
+        {
+            double ts = t[i] - brk, s = Math.Sin(2 * Math.PI * fc * ts);
+            roll[i] = Math.Min(1, ts / 0.5) * (s > 0 ? 38 * s : 33 * s);
+            v[i] = steady + (vb - steady) * Math.Exp(-ts / 0.45) + Math.Min(1, ts / 0.7) * (0.17 * Math.Sin(2 * Math.PI * 2 * fc * ts - 0.6) + 0.05 * Math.Sin(2 * Math.PI * fc * ts + 1.0));
+        }
+        // The touch: the hands at 25 m, the head 1.0 m and the hands 0.7 m more ahead of the hips.
+        double[] X = new double[n];
+        double acc = 0;
+        int iTouch = n - 1;
+        for (int i = 0; i < n; i++) { acc += v[i] / fs; X[i] = acc; if (X[i] >= 23.3 && iTouch == n - 1) iTouch = i; }
+        r.Touch = t[iTouch];
+        for (int i = iTouch + 1; i < n; i++)
+        {
+            v[i] = v[iTouch] * Math.Exp(-(t[i] - r.Touch) / 0.08);
+            roll[i] = roll[iTouch] * Math.Exp(-(t[i] - r.Touch) / 0.2);
+            e[i] = e[iTouch];
+        }
+        acc = 0;
+        for (int i = 0; i < n; i++) { acc += v[i] / fs; X[i] = acc; }
+        int strokes = 0;
+        for (int k = 0; ; k++) { double ts = brk + (k + 0.5) / (2 * fc); if (ts > r.Touch) break; strokes++; }
+        r.TrueStrokes = strokes;
+
+        double[,] M = Mul(Rx(D(5)), Mul(Rz(D(-4)), new double[,] { { 0, -1, 0 }, { 1, 0, 0 }, { 0, 0, 1 } }));
+        double[][,] R = new double[n][,];
+        for (int i = 0; i < n; i++) R[i] = Mul(Rz(yaw), Mul(Ry(-D(e[i])), Rx(D(roll[i]))));
+        Random rng = new Random(seed);
+        r.Acc = new float[3 * n];
+        r.Gyro = new float[3 * n];
+        double[] gb = { 0.6, -0.4, 0.3 }, ab = { 0.03, -0.02, 0.04 };
+        for (int i = 0; i < n; i++)
+        {
+            int ip = Math.Min(n - 1, i + 1), im = Math.Max(0, i - 1);
+            double ax = (v[ip] - v[im]) / ((ip - im) / fs), az = (w[ip] - w[im]) / ((ip - im) / fs);
+            if (!push && t[i] >= r.Release && t[i] < r.Entry) { ax = 0; az = -G; }
+            double[] aw = { ax * Math.Cos(yaw), ax * Math.Sin(yaw), az + G };
+            double[] fb = MulT(R[i], aw);
+            double[] om = new double[3];
+            if (i < n - 1)
+            {
+                double[,] dR = Mul(Transpose(R[i]), R[i + 1]);
+                om[0] = (dR[2, 1] - dR[1, 2]) / 2 * fs; om[1] = (dR[0, 2] - dR[2, 0]) / 2 * fs; om[2] = (dR[1, 0] - dR[0, 1]) / 2 * fs;
+            }
+            else if (i > 0)
+            {
+                om[0] = r.Gyro[3 * (i - 1)]; om[1] = r.Gyro[3 * (i - 1) + 1]; om[2] = r.Gyro[3 * (i - 1) + 2];
+            }
+            double[] fs3 = Mul(M, fb);
+            double[] gs3 = Mul(M, new[] { om[0] * 180 / Math.PI, om[1] * 180 / Math.PI, om[2] * 180 / Math.PI });
+            double dr = Math.Max(0, (t[i] - 3.0) / 15.0);
+            for (int k = 0; k < 3; k++)
+            {
+                r.Acc[3 * i + k] = (float)(fs3[k] + 0.05 * Gauss(rng) + ab[k]);
+                r.Gyro[3 * i + k] = (float)(gs3[k] + 0.3 * Gauss(rng) + gb[k] + drift[k] * dr);
+            }
+        }
+        r.T = t; r.V = v; r.X = X; r.Roll = roll;
+        foreach (double d in new double[] { 5, 10, 15, 20 })
+        {
+            int i = Array.FindIndex(X, x => x + 1.0 >= d);
+            double f = i > 0 ? (d - 1.0 - X[i - 1]) / Math.Max(1e-9, X[i] - X[i - 1]) : 0;
+            r.Splits.Add(new KeyValuePair<double, double>(i > 0 ? t[i - 1] + f * (t[i] - t[i - 1]) : t[0], d));
+        }
+        return r;
+    }
+    static double[,] Transpose(double[,] a)
+    {
+        double[,] r = new double[3, 3];
+        for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) r[i, j] = a[j, i];
+        return r;
+    }
+
+    /// <summary>The analysis of an attempt with the video (its splits and touch as the head at 24.3 m) or the sensor alone.</summary>
+    public static SwimImuAnalysis Run(SynthAttempt s, bool withVideo)
+    {
+        SwimImuRecording rec = new SwimImuRecording { Time = s.T, Acc = s.Acc, Gyro = s.Gyro, Stream = "MeasIMU6" };
+        List<KeyValuePair<double, double>> splits = null;
+        if (withVideo)
+        {
+            splits = new List<KeyValuePair<double, double>>(s.Splits);
+            splits.Add(new KeyValuePair<double, double>(s.Touch, 24.3));
+        }
+        return SwimImuAnalysis.Analyze(rec, "fs", s.Signal, splits, double.NaN);
+    }
+
+    /// <summary>The root of the mean square of the speed against the truth, from the entry (the push) to the touch.</summary>
+    public static double SpeedRms(SynthAttempt s, SwimImuAnalysis a)
+    {
+        double from = !double.IsNaN(s.Entry) ? s.Entry : s.Reaction + 0.4, sum = 0;
+        int c = 0;
+        for (int i = 0; i < s.T.Length; i++)
+        {
+            if (s.T[i] < from || s.T[i] > s.Touch) continue;
+            double d = a.Speed[i] - s.V[i];
+            sum += d * d;
+            c++;
+        }
+        return c > 0 ? Math.Sqrt(sum / c) : double.NaN;
+    }
+
+    /// <summary>The head at a distance by the sensor (the hips + 1.0 m) against the truth: the largest gap over 5–20 m, s.</summary>
+    public static double SplitGap(SynthAttempt s, SwimImuAnalysis a)
+    {
+        double worst = 0;
+        foreach (KeyValuePair<double, double> k in s.Splits)
+        {
+            double est = a.TimeAtDistance(k.Value - 1.0);
+            worst = Math.Max(worst, double.IsNaN(est) ? 99 : Math.Abs(est - k.Key));
+        }
+        return worst;
+    }
+
+    public static double RollPeak(SynthAttempt s, SwimImuAnalysis a, bool max)
+    {
+        double best = max ? double.MinValue : double.MaxValue;
+        for (int i = 0; i < s.T.Length; i++)
+        {
+            if (s.T[i] < s.Breakout + 1 || s.T[i] > s.Touch - 0.3) continue;
+            best = max ? Math.Max(best, a.Roll[i]) : Math.Min(best, a.Roll[i]);
+        }
+        return best;
+    }
+}
+'@
+
+  foreach ($case in @(@{ name = 'a dive, a steady gyroscope'; push = $false; seed = 4; yaw = 0.7; drift = @(0.0, 0.0, 0.0) },
+                      @{ name = 'a dive, its gyroscope drifting 0.3 °/s'; push = $false; seed = 9; yaw = -2.0; drift = @(0.3, -0.3, 0.3) },
+                      @{ name = 'a push from the wall'; push = $true; seed = 6; yaw = -0.4; drift = @(0.3, -0.3, 0.3) })) {
+    $s = [SynthSwim]::Make($case.push, $case.seed, $case.yaw, [double[]]$case.drift)
+    $an = [SynthSwim]::Run($s, $true)
+    $rms = [SynthSwim]::SpeedRms($s, $an)
+    $nS = $an.Strokes.Count
+    $mx = [SynthSwim]::RollPeak($s, $an, $true); $mn = [SynthSwim]::RollPeak($s, $an, $false)
+    Check ($rms -lt 0.09) ($case.name + ' with the distances of the video: the speed of the hips within ' + (R2 $rms) + ' m/s of the truth (rms, entry→touch)')
+    Check ([Math]::Abs($an.Motion - $s.Reaction) -lt 0.06) ('  the first movement ' + (R2 $an.Motion) + ' s (truth ' + (R2 $s.Reaction) + ')')
+    if (-not $case.push) {
+      Check ([Math]::Abs($an.Release - $s.Release) -lt 0.02 -and [Math]::Abs($an.Entry - $s.Entry) -lt 0.02) ('  the flight at 0 g: release ' + (R2 $an.Release) + ', entry ' + (R2 $an.Entry) + ' s (truth ' + (R2 $s.Release) + ', ' + (R2 $s.Entry) + ')')
+    }
+    Check ([Math]::Abs($an.Breakout - $s.Breakout) -lt 0.2) ('  the breakout ' + (R2 $an.Breakout) + ' s (truth ' + (R2 $s.Breakout) + ')')
+    Check ([Math]::Abs($nS - $s.TrueStrokes) -le 1) ('  the strokes from the roll: ' + $nS + ' (truth ' + $s.TrueStrokes + '), rate ' + (R2 $an.StrokeRate) + ' a minute (truth 48)')
+    Check ([Math]::Abs($an.StrokeRate - 48) -lt 2) ('  the rate of the clean swim: ' + (R2 $an.StrokeRate) + ' cycles a minute')
+    Check ([Math]::Abs($mx - 38) -lt 2.5 -and [Math]::Abs($mn + 33) -lt 2.5) ('  the roll of the hips: ' + (R2 $mx) + '° / ' + (R2 $mn) + '° (truth 38 / −33)')
+    Check ([Math]::Abs($an.Touch - $s.Touch) -lt 0.05) ('  the touch ' + (R2 $an.Touch) + ' s (truth ' + (R2 $s.Touch) + ')')
+    if (-not $case.push) {
+      Check ($an.Kicks.Count -ge 4 -and $an.Kicks.Count -le 6) ('  the kicks under the water: ' + $an.Kicks.Count + ' (truth 5)')
+    }
+    $alone = [SynthSwim]::Run($s, $false)
+    $rmsA = [SynthSwim]::SpeedRms($s, $alone)
+    $gap = [SynthSwim]::SplitGap($s, $alone)
+    Check ($rmsA -lt 0.2 -and $gap -lt 0.6) ('  with the sensor alone: the speed within ' + (R2 $rmsA) + ' m/s, the head at 5–20 m within ' + (R2 $gap) + ' s (an estimate)')
+  }
+} catch { Check $false ('the analysis of the sensor: ' + (Cause $_.Exception)) }
+
+if ($fails -gt 0) { Write-Output ('si_ci: ' + $fails + ' checks failed'); exit 1 }
+Write-Output 'si_ci ok: a sensor on the hips gives the speed, the events, the strokes, the kicks and the roll of fictional attempts'
+exit 0

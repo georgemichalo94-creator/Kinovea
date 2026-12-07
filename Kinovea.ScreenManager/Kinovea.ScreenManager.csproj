@@ -1161,6 +1161,7 @@
     <Compile Include="SwimAnalysis\SwimTest.cs" />
     <Compile Include="SwimAnalysis\SwimSbem.cs" />
     <Compile Include="SwimAnalysis\SwimGsp.cs" />
+    <Compile Include="SwimAnalysis\SwimImuAnalysis.cs" />
     <Compile Include="SwimAnalysis\SwimEventDetector.cs" />
     <Compile Include="SwimAnalysis\SwimPose.cs" />
     <Compile Include="SwimAnalysis\SwimTechReader.cs" />

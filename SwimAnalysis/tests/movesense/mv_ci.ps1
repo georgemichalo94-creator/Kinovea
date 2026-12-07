@@ -69,7 +69,7 @@ try {
   Check ($utc -eq 1787165110516000) ('a time of the sensor to the time of day: 25.583 s → ' + $utc)
 
   # ---- 3) A log cut in the middle (a download with a hole): what came before is read, the rest is said.
-  $cut = New-Object byte[] 4000; [Array]::Copy($bytes, $cut, 4000)
+  $cut = [byte[]]::new(4000); [Array]::Copy($bytes, $cut, 4000)
   $rec3 = $tSbem.GetMethod('Decode').Invoke($null, [object[]]@(,$cut))
   Check ($rec3.Count -gt 0 -and $rec3.Count -lt 156 -and @($rec3.Warnings | Where-Object { "$_" -like 'truncated*' }).Count -eq 1) ('a log cut at 4000 bytes: ' + $rec3.Count + ' samples, «' + ($rec3.Warnings -join '; ') + '»')
 
