@@ -21,13 +21,32 @@ namespace Kinovea.ScreenManager
     {
         private static readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
 
+        /// <summary>A text from a point, without the padding GDI+ puts around it (its width is Width).</summary>
         internal static void Say(Graphics g, string text, Font font, Color color, float x, float y)
         {
             if (string.IsNullOrEmpty(text))
                 return;
 
             using (SolidBrush b = new SolidBrush(color))
-                g.DrawString(text, font, b, x, y);
+            using (StringFormat f = Typographic())
+                g.DrawString(text, font, b, x, y, f);
+        }
+
+        /// <summary>The width of a text as Say draws it.</summary>
+        internal static float Width(Graphics g, string text, Font font)
+        {
+            if (string.IsNullOrEmpty(text))
+                return 0;
+
+            using (StringFormat f = Typographic())
+                return g.MeasureString(text, font, PointF.Empty, f).Width;
+        }
+
+        private static StringFormat Typographic()
+        {
+            StringFormat f = (StringFormat)StringFormat.GenericTypographic.Clone();
+            f.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces | StringFormatFlags.NoClip;
+            return f;
         }
 
         internal static void Card(Graphics g, RectangleF r, Color fill, Color border, float width = 1f)

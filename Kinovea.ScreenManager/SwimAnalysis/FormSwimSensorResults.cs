@@ -376,12 +376,10 @@ namespace Kinovea.ScreenManager
 
             string big = m.Time.ToString("0.0", CultureInfo.InvariantCulture) + " s";
             Font bf = Light(60);
-            SizeF bs = g.MeasureString(big, bf);
-            float bx = PageWidth - 24 - bs.Width;
+            float bx = PageWidth - 24 - Width(g, big, bf);
             Say(g, big, bf, SwimTheme.Text, bx, 4);
             Font af = Light(40);
-            SizeF approx = g.MeasureString("≈", af);
-            Say(g, "≈", af, SwimTheme.Warn, bx - approx.Width + 6, 18);
+            Say(g, "≈", af, SwimTheme.Warn, bx - Width(g, "≈", af) - 8, 18);
             string label = SwimLang.Upper(m.FromHorn ? SwimLang.T("Από το σήμα ως το άγγιγμα") : SwimLang.T("Από την πρώτη κίνηση ως το άγγιγμα"));
             Font lf = Px(11, FontStyle.Bold);
             using (SolidBrush dim = new SolidBrush(SwimTheme.Dim))
@@ -419,20 +417,24 @@ namespace Kinovea.ScreenManager
                 float xx = x;
                 if (t.Estimate && t.Value != "–")
                 {
-                    Say(g, "≈", approxFont, SwimTheme.Warn, xx - 4, box.Y + 32);
-                    xx += g.MeasureString("≈", approxFont).Width - 4;
+                    Say(g, "≈", approxFont, SwimTheme.Warn, xx, box.Y + 32);
+                    xx += Width(g, "≈", approxFont) + 4;
                 }
 
-                Say(g, t.Value, valueFont, SwimTheme.Text, xx - 4, box.Y + 26);
-                float end = xx - 4 + g.MeasureString(t.Value, valueFont).Width;
+                Say(g, t.Value, valueFont, SwimTheme.Text, xx, box.Y + 26);
+                float end = xx + Width(g, t.Value, valueFont) + 4;
                 if (!string.IsNullOrEmpty(t.Unit))
                 {
-                    Say(g, t.Unit, unitFont, SwimTheme.Dim, end - 6, box.Y + 52);
-                    end += g.MeasureString(t.Unit, unitFont).Width - 2;
+                    Say(g, t.Unit, unitFont, SwimTheme.Dim, end, box.Y + 50);
+                    end += Width(g, t.Unit, unitFont) + 10;
+                }
+                else
+                {
+                    end += 6;
                 }
 
                 if (!string.IsNullOrEmpty(t.Sub) && t.Value != "–")
-                    Say(g, t.Sub, subFont, t.Estimate ? SwimTheme.Warn : SwimTheme.Faint, end, box.Y + 53);
+                    Say(g, t.Sub, subFont, t.Estimate ? SwimTheme.Warn : SwimTheme.Faint, end, box.Y + 51);
                 if (k > 0)
                 {
                     using (Pen p = new Pen(SwimTheme.GridLine))
@@ -458,7 +460,7 @@ namespace Kinovea.ScreenManager
                 Dashed(g, x, p.Area.Top, p.Area.Bottom, Color.FromArgb(52, 76, 90));
                 string s = "≈ " + d.Key.ToString(CultureInfo.InvariantCulture) + " m";
                 Font f = Px(11, FontStyle.Bold);
-                Say(g, s, f, SwimTheme.Warn, x - g.MeasureString(s, f).Width / 2, p.Area.Bottom - 18);
+                Say(g, s, f, SwimTheme.Warn, x - Width(g, s, f) / 2, p.Area.Bottom - 18);
             }
 
             Event(g, p, m, a.Release, SwimLang.T("Αποδέσμευση"), 0);
@@ -513,7 +515,7 @@ namespace Kinovea.ScreenManager
                 float x = p.X(a.T[top1] - m.Origin), y = p.Y(a.Speed[top1]);
                 using (Pen ring = new Pen(SwimTheme.Amber, 2))
                     g.DrawEllipse(ring, x - 5, y - 5, 10, 10);
-                Say(g, SwimLang.T("μέγιστη") + " " + a.Speed[top1].ToString("0.00", CultureInfo.InvariantCulture), Px(13, FontStyle.Bold), SwimTheme.Amber, x + 12, y - 4);
+                Say(g, SwimLang.T("μέγιστη") + " " + a.Speed[top1].ToString("0.00", CultureInfo.InvariantCulture), Px(13, FontStyle.Bold), SwimTheme.Amber, x + 12, y + 8);
             }
 
             // ≈ The speed of the swim (its mean).
@@ -524,7 +526,7 @@ namespace Kinovea.ScreenManager
                     g.DrawLine(dash, x0, y, x1, y);
                 string s = SwimLang.T("κολύμβηση") + " ≈ " + m.SwimSpeed.ToString("0.00", CultureInfo.InvariantCulture) + " m/s";
                 Font f = Px(13, FontStyle.Bold);
-                Say(g, s, f, SwimTheme.Amber, (x0 + x1) / 2 - g.MeasureString(s, f).Width / 2, y - 22);
+                Say(g, s, f, SwimTheme.Amber, (x0 + x1) / 2 - Width(g, s, f) / 2, y - 22);
             }
         }
 
@@ -617,14 +619,14 @@ namespace Kinovea.ScreenManager
             Font small = Px(10.5f, FontStyle.Bold);
             Say(g, SwimLang.Upper(SwimLang.T("αριστερά")), small, SwimTheme.Dim, f.Left + 6, cy + 4);
             string rightText = SwimLang.Upper(SwimLang.T("δεξιά"));
-            Say(g, rightText, small, SwimTheme.Dim, f.Right - 6 - g.MeasureString(rightText, small).Width, cy + 4);
+            Say(g, rightText, small, SwimTheme.Dim, f.Right - 6 - Width(g, rightText, small), cy + 4);
             Say(g, SwimLang.Upper(SwimLang.T("πάνω")), small, SwimTheme.Dim, cx + 6, f.Top + 4);
             Say(g, SwimLang.Upper(SwimLang.T("κάτω")), small, SwimTheme.Dim, cx + 6, f.Bottom - 18);
             if (m.Cycles.Count == 0)
             {
                 string none = SwimLang.T("χωρίς κύκλους χεριών (ελεύθερο, ύπτιο)");
                 Font nf = Px(12.5f);
-                Say(g, none, nf, SwimTheme.Faint, cx - g.MeasureString(none, nf).Width / 2, cy + 30);
+                Say(g, none, nf, SwimTheme.Faint, cx - Width(g, none, nf) / 2, cy + 30);
             }
 
             // Seen from behind: the left (+) of the swimmer on the left of the picture.
@@ -657,9 +659,9 @@ namespace Kinovea.ScreenManager
                 SwimTheme.Tracked(g, SwimLang.Upper(label), Px(10.5f, FontStyle.Bold), dim, x, y, 0.1f);
             string v = double.IsNaN(metres) ? "–" : (metres * 100).ToString("0.0", CultureInfo.InvariantCulture);
             Font vf = Light(34);
-            Say(g, v, vf, SwimTheme.Text, x - 4, y + 12);
+            Say(g, v, vf, SwimTheme.Text, x, y + 12);
             if (!double.IsNaN(metres))
-                Say(g, "cm", Px(12.5f), SwimTheme.Dim, x - 6 + g.MeasureString(v, vf).Width, y + 38);
+                Say(g, "cm", Px(12.5f), SwimTheme.Dim, x + Width(g, v, vf) + 4, y + 36);
             Say(g, sub, Px(12), SwimTheme.Faint, x, y + 60);
         }
 
@@ -765,7 +767,7 @@ namespace Kinovea.ScreenManager
             {
                 string text = "📂 " + SwimLang.T("Ο φάκελος των βίντεο");
                 Font lf = Px(13.5f, FontStyle.Bold);
-                float lx = together != null ? after.Right - 18 - g.MeasureString(text, lf).Width : after.X + 18;
+                float lx = together != null ? after.Right - 18 - Width(g, text, lf) : after.X + 18;
                 Link(g, text, lf, SwimTheme.Accent, lx, after.Bottom - 34, () => Process.Start("explorer.exe", "\"" + folder + "\""));
             }
         }
@@ -804,7 +806,7 @@ namespace Kinovea.ScreenManager
                 Say(g, bytes, Px(12.5f), SwimTheme.Dim, r.X + 48, r.Y + 102);
                 string pct = ((int)Math.Round(share * 100)).ToString(CultureInfo.InvariantCulture) + " %";
                 Font pf = Px(12.5f, FontStyle.Bold);
-                Say(g, pct, pf, color, r.Right - 18 - g.MeasureString(pct, pf).Width, r.Y + 102);
+                Say(g, pct, pf, color, r.Right - 18 - Width(g, pct, pf), r.Y + 102);
             }
             else if (c.State == SwimAutoVideoState.Done)
             {
@@ -825,7 +827,7 @@ namespace Kinovea.ScreenManager
             if (!string.IsNullOrEmpty(right))
             {
                 Font rf = Px(13, FontStyle.Bold);
-                Say(g, right, rf, SwimTheme.Text, box.Right - 18 - g.MeasureString(right, rf).Width, box.Y + 10);
+                Say(g, right, rf, SwimTheme.Text, box.Right - 18 - Width(g, right, rf), box.Y + 10);
             }
 
             SwimPlot p = new SwimPlot
@@ -846,7 +848,7 @@ namespace Kinovea.ScreenManager
                     float y = p.Y(v);
                     g.DrawLine(zero && Math.Abs(v) < 1e-9 ? zeroLine : grid, p.Area.Left, y, p.Area.Right, y);
                     string s = format(v);
-                    Say(g, s, sf, SwimTheme.Dim, p.Area.Left - 8 - g.MeasureString(s, sf).Width, y - 8);
+                    Say(g, s, sf, SwimTheme.Dim, p.Area.Left - 8 - Width(g, s, sf), y - 8);
                 }
             }
 
@@ -858,7 +860,7 @@ namespace Kinovea.ScreenManager
                     float x = p.X(t);
                     g.DrawLine(tick, x, p.Area.Bottom, x, p.Area.Bottom + 4);
                     string s = t.ToString("0", CultureInfo.InvariantCulture) + (Math.Abs(t - last) < 1e-9 ? " s" : "");
-                    Say(g, s, sf, SwimTheme.Faint, x - g.MeasureString(t.ToString("0", CultureInfo.InvariantCulture), sf).Width / 2, p.Area.Bottom + 6);
+                    Say(g, s, sf, SwimTheme.Faint, x - Width(g, t.ToString("0", CultureInfo.InvariantCulture), sf) / 2, p.Area.Bottom + 6);
                 }
             }
 
