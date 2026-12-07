@@ -503,6 +503,88 @@ public static class SynthSwim
         }
     }
 
+    /// <summary>(2.55.0) Four frames of a known pattern (4 × 2 RGBA) through the ffmpeg of the program and back as they are: from the
+    /// standard input of a process of .NET (how «όλα μαζί» sent its drawing at first; with or without -nostdin) or from a named pipe of
+    /// its own (as now). Where the pattern starts in what comes back, and its first bytes.</summary>
+    public static string PipeProbe(string ffmpeg, string folder, string way, out bool ok)
+    {
+        ok = false;
+        bool named = way == "named";
+        string raw = Path.Combine(folder, "probe-" + way + ".raw");
+        string pipe = "kinovea_swim_probe_" + Guid.NewGuid().ToString("N");
+        string input = named ? "\"\\\\.\\pipe\\" + pipe + "\"" : "pipe:0";
+        System.Diagnostics.ProcessStartInfo info = new System.Diagnostics.ProcessStartInfo(ffmpeg,
+            "-hide_banner " + (way == "stdin" ? "" : "-nostdin ") + "-loglevel error -y -f rawvideo -pix_fmt rgba -s 4x2 -framerate 25 -i " + input + " -f rawvideo -pix_fmt rgba \"" + raw + "\"");
+        info.UseShellExecute = false;
+        info.CreateNoWindow = true;
+        info.RedirectStandardInput = !named;
+        info.RedirectStandardError = true;
+        byte[] frame = new byte[32];
+        for (int i = 0; i < frame.Length; i++)
+            frame[i] = (byte)(i * 7 + 1);
+
+        System.IO.Pipes.NamedPipeServerStream server = named ? new System.IO.Pipes.NamedPipeServerStream(pipe, System.IO.Pipes.PipeDirection.Out, 1,
+            System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous) : null;
+        try
+        {
+            using (System.Diagnostics.Process p = System.Diagnostics.Process.Start(info))
+            {
+                System.Threading.Tasks.Task<string> errors = p.StandardError.ReadToEndAsync();
+                string encoding = "";
+                Stream s;
+                if (named)
+                {
+                    IAsyncResult c = server.BeginWaitForConnection(null, null);
+                    if (!c.AsyncWaitHandle.WaitOne(20000))
+                    {
+                        try { p.Kill(); } catch (Exception) { }
+                        return way + ": the pipe not opened by ffmpeg · " + (errors.Wait(5000) ? errors.Result.Trim() : "");
+                    }
+
+                    server.EndWaitForConnection(c);
+                    s = server;
+                }
+                else
+                {
+                    encoding = p.StandardInput.Encoding.WebName + " (its preamble " + p.StandardInput.Encoding.GetPreamble().Length + " bytes), ";
+                    s = p.StandardInput.BaseStream;
+                }
+
+                for (int k = 0; k < 4; k++)
+                    s.Write(frame, 0, frame.Length);
+
+                if (named)
+                {
+                    try { server.WaitForPipeDrain(); }
+                    catch (IOException) { }
+                }
+
+                s.Close();
+                p.WaitForExit(20000);
+                byte[] got = File.Exists(raw) ? File.ReadAllBytes(raw) : new byte[0];
+                int at = -1;
+                for (int o = 0; o + 8 <= got.Length && at < 0; o++)
+                {
+                    bool same = true;
+                    for (int j = 0; j < 8 && same; j++)
+                        same = got[o + j] == frame[j];
+                    if (same)
+                        at = o;
+                }
+
+                ok = at == 0 && got.Length == 4 * frame.Length;
+                string head = string.Join(" ", got.Take(6).Select(b => b.ToString("X2")).ToArray());
+                string err = errors.Wait(5000) ? errors.Result.Trim() : "";
+                return string.Format("{0}: {1}{2} bytes back of {3}, the pattern at byte {4}, the first bytes {5}{6}", way, encoding, got.Length, 4 * frame.Length, at, head, err.Length > 0 ? " · " + err : "");
+            }
+        }
+        finally
+        {
+            if (server != null)
+                server.Dispose();
+        }
+    }
+
     static byte[] Pixels(System.Drawing.Bitmap b)
     {
         System.Drawing.Rectangle r = new System.Drawing.Rectangle(0, 0, b.Width, b.Height);
@@ -675,6 +757,14 @@ public static class SynthSwim
         $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         try { return (& $ff @argList 2>&1 | ForEach-Object { "$_" }) } finally { $ErrorActionPreference = $old }
       }
+      # How the drawing reaches the ffmpeg of the program: the standard input of a process of .NET (as «όλα μαζί» sent it at first)
+      # against a named pipe of its own (as now); four frames of a known pattern, given back as they are.
+      foreach ($pw in @('stdin', 'stdin-nostdin', 'named')) {
+        $okP = $false
+        $text = [SynthSwim]::PipeProbe($ff, $work, $pw, [ref]$okP)
+        if ($pw -eq 'named') { Check $okP ('the drawing to ffmpeg, ' + $text) } else { Write-Output ('info the drawing to ffmpeg, ' + $text) }
+      }
+
       $videos = [System.IO.Path]::Combine($work, 'videos')
       New-Item -ItemType Directory -Force -Path $videos | Out-Null
       $wav = [System.IO.Path]::Combine($work, 'pool.wav')

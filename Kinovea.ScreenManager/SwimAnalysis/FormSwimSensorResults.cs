@@ -55,7 +55,8 @@ namespace Kinovea.ScreenManager
 
             installed = true;
 
-            // (2.55.0) «All together» made by itself after the videos, opened by the player of videos of Windows when made.
+            // (2.55.0) «All together» made by itself after the videos, opened by the player of videos of Windows when made: not over a
+            // recording, nor an older one over a newer (its link stays in the window of the data of the sensor).
             SwimTogetherAuto.Install();
             SwimTogetherAuto.Made += (takeId, path) =>
             {
@@ -66,7 +67,18 @@ namespace Kinovea.ScreenManager
                 try
                 {
                     if (c.IsHandleCreated && !c.IsDisposed)
-                        c.BeginInvoke(new Action(() => OpenVideo(path)));
+                    {
+                        c.BeginInvoke(new Action(() =>
+                        {
+                            if (SwimGoProTakes.AnyRecording() || !Latest(takeId))
+                            {
+                                log.InfoFormat("«All together» of {0} made, not opened by itself (a camera records, or a newer recording).", takeId);
+                                return;
+                            }
+
+                            OpenVideo(path);
+                        }));
+                    }
                 }
                 catch (InvalidOperationException)
                 {
@@ -90,6 +102,13 @@ namespace Kinovea.ScreenManager
                     // The screens are closing.
                 }
             };
+        }
+
+        /// <summary>(2.55.0) The recording is the latest (none started after it).</summary>
+        private static bool Latest(string takeId)
+        {
+            SwimTake latest = SwimGoProTakes.Takes.Where(t => !t.IsPart).OrderBy(t => t.Start).LastOrDefault();
+            return latest == null || latest.Id == takeId;
         }
 
         /// <summary>(2.55.0) A video in the player of videos of Windows (it keeps the screens of Kinovea as they are).</summary>

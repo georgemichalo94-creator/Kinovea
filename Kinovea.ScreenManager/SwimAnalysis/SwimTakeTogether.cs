@@ -13,6 +13,7 @@ using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Globalization;
 using System.IO;
+using System.IO.Pipes;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -136,10 +137,11 @@ namespace Kinovea.ScreenManager
             try
             {
                 double fps = SwimTakeComposite.OutputFps(views);
-                string arguments = Arguments(views, page.Layout, from, length, fps, partial);
+                string pipe = "kinovea_swim_together_" + Guid.NewGuid().ToString("N");
+                string arguments = Arguments(views, page.Layout, from, length, fps, @"\\.\pipe\" + pipe, partial);
                 log.DebugFormat("«All together»: {0} cameras ({1}), the sensor {2}.", views.Count,
                     string.Join(", ", views.Select(v => string.Format(CultureInfo.InvariantCulture, "{0} {1:0.000} s ({2})", v.Camera, v.Offset, v.Way))), page.Way);
-                string error = Run(ffmpeg, arguments, page, length, partial, progress, token);
+                string error = Run(ffmpeg, arguments, pipe, page, length, partial, progress, token);
                 if (error != null)
                 {
                     TryDelete(partial);
@@ -211,12 +213,12 @@ namespace Kinovea.ScreenManager
 
         /// <summary>
         /// The arguments of ffmpeg: each video from its image nearest to the start of the common part (as the video of all the cameras),
-        /// in its place, the drawing of each moment over all (from its standard input, RGBA, DrawFps a second).
+        /// in its place, the drawing of each moment over all (from `drawing`, a named pipe: RGBA, DrawFps a second).
         /// </summary>
-        public static string Arguments(List<SwimCompositeView> views, TogetherLayout layout, double from, double length, double fps, string output)
+        public static string Arguments(List<SwimCompositeView> views, TogetherLayout layout, double from, double length, double fps, string drawing, string output)
         {
             CultureInfo ci = CultureInfo.InvariantCulture;
-            StringBuilder a = new StringBuilder("-hide_banner -nostats -loglevel error -y ");
+            StringBuilder a = new StringBuilder("-hide_banner -nostdin -nostats -loglevel error -y ");
             foreach (SwimCompositeView v in views)
             {
                 double wanted = Math.Max(0, from + v.Offset);
@@ -224,8 +226,8 @@ namespace Kinovea.ScreenManager
                 a.AppendFormat(ci, "-seek_timestamp 1 -ss {0:0.0000} -t {1:0.000} -i \"{2}\" ", seek, length + 1 / v.Fps, v.Path);
             }
 
-            // RGBA as the pictures the ffmpeg of the program decodes (its BGRA path turns the colors and loses the half transparent).
-            a.AppendFormat(ci, "-thread_queue_size 64 -f rawvideo -pix_fmt rgba -s {0}x{1} -framerate {2:0.###} -i pipe:0 ", Width, Height, DrawFps);
+            // RGBA, as the pictures the ffmpeg of the program decodes; a few images ahead at most (8 MB each).
+            a.AppendFormat(ci, "-thread_queue_size 8 -f rawvideo -pix_fmt rgba -s {0}x{1} -framerate {2:0.###} -i \"{3}\" ", Width, Height, DrawFps, drawing);
 
             StringBuilder f = new StringBuilder();
             f.AppendFormat(ci, "color=c=0x030E17:s={0}x{1}:r={2:0.###}:d={3:0.000}[bg];", Width, Height, fps, length);
@@ -257,20 +259,24 @@ namespace Kinovea.ScreenManager
             return a.ToString();
         }
 
-        /// <summary>ffmpeg with the drawing of each moment on its standard input; null when it went, else its last error lines.</summary>
-        private static string Run(string ffmpeg, string arguments, TogetherPage page, double length, string partial, Action<double> progress, CancellationToken token)
+        /// <summary>
+        /// ffmpeg with the drawing of each moment through a pipe of its own, named `pipe` (not its standard input: the one of a process of
+        /// .NET may start with bytes of its text encoding, which shift every pixel of the drawing and turn its colors); null when it went,
+        /// else its last error lines.
+        /// </summary>
+        private static string Run(string ffmpeg, string arguments, string pipe, TogetherPage page, double length, string partial, Action<double> progress, CancellationToken token)
         {
             ProcessStartInfo info = new ProcessStartInfo(ffmpeg, arguments)
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
-                RedirectStandardInput = true,
                 RedirectStandardError = true,
                 StandardErrorEncoding = Encoding.UTF8
             };
 
             StringBuilder errors = new StringBuilder();
             int frames = Math.Max(1, (int)Math.Ceiling(length * DrawFps));
+            using (NamedPipeServerStream server = new NamedPipeServerStream(pipe, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 1 << 20))
             using (Process p = new Process { StartInfo = info })
             {
                 p.ErrorDataReceived += (s, e) =>
@@ -287,7 +293,20 @@ namespace Kinovea.ScreenManager
                 catch (Exception) { }
 
                 p.BeginErrorReadLine();
-                Stream input = p.StandardInput.BaseStream;
+
+                // ffmpeg opens the drawing after the videos.
+                if (!Connect(server, p, token))
+                {
+                    if (!p.HasExited)
+                    {
+                        try { p.Kill(); } catch (Exception) { }
+                        p.WaitForExit(5000);
+                    }
+
+                    token.ThrowIfCancellationRequested();
+                    return Failed(p, errors, SwimLang.T("το ffmpeg δεν άνοιξε το σχέδιο"));
+                }
+
                 byte[] buffer = new byte[Width * Height * 4];
                 bool broken = false;
                 try
@@ -321,7 +340,7 @@ namespace Kinovea.ScreenManager
 
                             try
                             {
-                                input.Write(buffer, 0, buffer.Length);
+                                server.Write(buffer, 0, buffer.Length);
                             }
                             catch (IOException)
                             {
@@ -333,10 +352,17 @@ namespace Kinovea.ScreenManager
                                 progress(Math.Max(0.05, Math.Min(0.98, 0.05 + 0.93 * k / frames)));
                         }
                     }
+
+                    // All of it read before the end of the pipe (its last images not lost).
+                    if (!broken && !token.IsCancellationRequested)
+                    {
+                        try { server.WaitForPipeDrain(); }
+                        catch (IOException) { broken = true; }
+                    }
                 }
                 finally
                 {
-                    try { input.Close(); }
+                    try { server.Dispose(); }
                     catch (IOException) { }
                 }
 
@@ -352,17 +378,55 @@ namespace Kinovea.ScreenManager
 
                 p.WaitForExit();
                 token.ThrowIfCancellationRequested();
-                if (p.ExitCode == 0 && !broken)
+                if (p.ExitCode == 0)
+                {
+                    // (ffmpeg may end at the end of the common part before the last images of the drawing.)
+                    if (broken)
+                        log.Debug("«All together»: ffmpeg ended before the last images of the drawing.");
+
                     return null;
+                }
 
-                string text;
-                lock (errors)
-                    text = errors.ToString();
-
-                string[] lines = text.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
-                log.ErrorFormat("ffmpeg failed for «all together» ({0}): {1}", p.ExitCode, text);
-                return "ffmpeg: " + (lines.Length > 0 ? string.Join(" ", lines.Skip(Math.Max(0, lines.Length - 2))) : p.ExitCode.ToString(CultureInfo.InvariantCulture));
+                return Failed(p, errors, null);
             }
+        }
+
+        /// <summary>The pipe of the drawing opened by ffmpeg; false when ffmpeg ended first, the making was stopped or a minute went by.</summary>
+        private static bool Connect(NamedPipeServerStream server, Process p, CancellationToken token)
+        {
+            IAsyncResult connecting = server.BeginWaitForConnection(null, null);
+            DateTime limit = DateTime.UtcNow.AddMinutes(1);
+            while (!connecting.AsyncWaitHandle.WaitOne(200))
+            {
+                if (p.HasExited || token.IsCancellationRequested || DateTime.UtcNow > limit)
+                    return false;
+            }
+
+            try
+            {
+                server.EndWaitForConnection(connecting);
+                return true;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>What went wrong with ffmpeg: its last error lines (else `fallback`, else its exit code).</summary>
+        private static string Failed(Process p, StringBuilder errors, string fallback)
+        {
+            string text;
+            lock (errors)
+                text = errors.ToString();
+
+            int code = p.HasExited ? p.ExitCode : -1;
+            string[] lines = text.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+            log.ErrorFormat("ffmpeg failed for «all together» ({0}): {1}", code, text);
+            if (lines.Length > 0)
+                return "ffmpeg: " + string.Join(" ", lines.Skip(Math.Max(0, lines.Length - 2)));
+
+            return fallback ?? "ffmpeg: " + code.ToString(CultureInfo.InvariantCulture);
         }
 
         private static void TryDelete(string path)

@@ -2707,6 +2707,7 @@ namespace Kinovea.ScreenManager
             { "λείπει το ffmpeg του προγράμματος", "the ffmpeg of the program is missing" },
             { "τα βίντεο των καμερών δεν έχουν κοινό κομμάτι (τουλάχιστον 1 s)", "the videos of the cameras have no common part (at least 1 s)" },
             { "το ffmpeg δεν έγραψε το βίντεο", "ffmpeg did not write the video" },
+            { "το ffmpeg δεν άνοιξε το σχέδιο", "ffmpeg did not open the drawing" },
             { "συγχρονισμός: ήχος", "sync: sound" },
             { "συγχρονισμός: έναρξη κάμερας", "sync: camera start" },
             { "συγχρονισμός: ήχος της εγγραφής", "sync: sound of the recording" },
