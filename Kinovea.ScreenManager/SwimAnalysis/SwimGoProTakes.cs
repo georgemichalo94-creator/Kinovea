@@ -247,6 +247,9 @@ namespace Kinovea.ScreenManager
         /// <summary>(2.21.0) The video of all its cameras, once made ("" before).</summary>
         public string Composite = "";
 
+        /// <summary>(2.55.0) The video «all together» (its cameras and its sensor), once made ("" before).</summary>
+        public string Together = "";
+
         /// <summary>
         /// (2.22.0) A part of a continuous recording (one athlete): the recording it is cut from and its place in it (1, 2…); "" and 0
         /// for a recording of its own. Its Start and Stop are the moments of the button «⏭ Επόμενος» (the start of the recording for the
@@ -577,6 +580,22 @@ namespace Kinovea.ScreenManager
                 return;
 
             log.DebugFormat("The camera \"{0}\" did not start: out of the recording.", alias);
+            Save();
+            RaiseChanged();
+        }
+
+        /// <summary>(2.55.0) The video «all together» of a recording, made.</summary>
+        public static void SetTogether(string takeId, string path)
+        {
+            lock (locker)
+            {
+                SwimTake take = Data.Takes.FirstOrDefault(t => t.Id == takeId);
+                if (take == null)
+                    return;
+
+                take.Together = path ?? "";
+            }
+
             Save();
             RaiseChanged();
         }

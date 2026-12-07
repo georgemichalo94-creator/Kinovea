@@ -22,6 +22,12 @@ $script:resolving = $false
   $script:resolving = $true
   try { return [System.Reflection.Assembly]::LoadFrom($p) } finally { $script:resolving = $false } })
 $a = [System.Reflection.Assembly]::LoadFrom($sm)
+# (2.55.0) A folder of its own: the settings (the recordings, the sensor) and the videos of «όλα μαζί».
+$work = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), 'kv-si-ci-' + [Guid]::NewGuid().ToString('N'))
+$settingsDir = [System.IO.Path]::Combine($work, 'settings') + [System.IO.Path]::DirectorySeparatorChar
+New-Item -ItemType Directory -Force -Path $settingsDir | Out-Null
+$software = [System.Reflection.Assembly]::LoadFrom([System.IO.Path]::Combine($bin, 'Kinovea.Services.dll')).GetType('Kinovea.Services.Software', $true)
+$software.GetProperty('SettingsDirectory').SetValue($null, $settingsDir)
 $fails = 0
 function Check($ok, $what) { if ($ok) { Write-Output ('ok   ' + $what) } else { Write-Output ('FAIL ' + $what); $script:fails++ } }
 function Cause($e) { $x = $e; while ($null -ne $x.InnerException) { $x = $x.InnerException }; return ($x.GetType().Name + ': ' + $x.Message + ' @ ' + (($x.StackTrace -split "`n" | Select-Object -First 3 | ForEach-Object { $_.Trim() }) -join ' < ')) }
@@ -31,6 +37,7 @@ try {
   Add-Type -ReferencedAssemblies @($sm, 'System.Core', 'System.Drawing', 'System.Windows.Forms') -TypeDefinition @'
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Kinovea.ScreenManager;
 public class SynthAttempt
@@ -421,6 +428,32 @@ public static class SynthSwim
         return spans.Count > 0 ? spans.Average() : double.NaN;
     }
 
+    /// <summary>(2.55.0) The recording of the sensor of a fictional attempt (calibrated).</summary>
+    public static SwimImuRecording Recording(SynthAttempt s)
+    {
+        return new SwimImuRecording { Time = s.T, Acc = s.Acc, Gyro = s.Gyro, Stream = "MeasIMU6", Calibrated = true };
+    }
+
+    /// <summary>(2.55.0) A sound of the pool (a low noise) with the horn of the computer at `hornAt` s: a WAV of 44100 Hz.</summary>
+    public static void HornWav(string path, double seconds, double hornAt, int seed)
+    {
+        int rate = SwimStartSignal.Rate;
+        short[] horn = SwimStartSignal.Horn();
+        int n = (int)(seconds * rate);
+        short[] s = new short[n];
+        Random rng = new Random(seed);
+        for (int i = 0; i < n; i++) s[i] = (short)(300 * Gauss(rng));
+        int at = (int)(hornAt * rate);
+        for (int i = 0; i < horn.Length && at + i < n; i++) s[at + i] = (short)Math.Max(short.MinValue, Math.Min(short.MaxValue, s[at + i] + 0.6 * horn[i]));
+        using (BinaryWriter w = new BinaryWriter(File.Create(path)))
+        {
+            w.Write(new[] { 'R', 'I', 'F', 'F' }); w.Write(36 + n * 2); w.Write(new[] { 'W', 'A', 'V', 'E' });
+            w.Write(new[] { 'f', 'm', 't', ' ' }); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
+            w.Write(new[] { 'd', 'a', 't', 'a' }); w.Write(n * 2);
+            foreach (short v in s) w.Write(v);
+        }
+    }
+
     /// <summary>(2.55.0) The window of the data of the sensor right after the stop, drawn for a fictional attempt (its videos coming down).</summary>
     public static void Page(SynthAttempt s, string file)
     {
@@ -538,6 +571,64 @@ public static class SynthSwim
       [SynthSwim]::Page($pg, $file)
       Check ([System.IO.File]::Exists($file) -and (Get-Item $file).Length -gt 50000) ('the window of the data of the sensor right after the stop, drawn: ' + [System.IO.Path]::GetFileName($file) + ' (' + [Math]::Round((Get-Item $file).Length / 1024) + ' kB)')
     } catch { Check $false ('the window of the data of the sensor: ' + (Cause $_.Exception)) }
+  }
+
+  # ---- (2.55.0) «Όλα μαζί»: three fictional cameras that heard the horn of the computer (2 s into the scene, the sensor's horn too),
+  # started 0, 0.8 and 0.4 s into it; the sensor on their time by the horn, the video made (1920 × 1080, the part all of them have).
+  if ($out) {
+    try {
+      $ff = [System.IO.Path]::Combine($bin, 'ffmpeg.exe')
+      $none = [System.Threading.CancellationToken]::None
+      $ci = [System.Globalization.CultureInfo]::InvariantCulture
+      function Native($argList) {
+        $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        try { return (& $ff @argList 2>&1 | ForEach-Object { "$_" }) } finally { $ErrorActionPreference = $old }
+      }
+      $videos = [System.IO.Path]::Combine($work, 'videos')
+      New-Item -ItemType Directory -Force -Path $videos | Out-Null
+      $wav = [System.IO.Path]::Combine($work, 'pool.wav')
+      [SynthSwim]::HornWav($wav, 16.0, 2.0, 5)
+      $scene = [System.IO.Path]::Combine($work, 'scene.mp4')
+      Native @('-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'mandelbrot=size=640x360:rate=30', '-i', $wav, '-t', '16', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-strict', '-2', '-b:a', '128k', '-y', $scene) | ForEach-Object { Write-Output ('  ffmpeg: ' + $_) }
+      $clips = @()
+      foreach ($cut in @(@('Πάνω', 0.0), @('Κοντάρι', 0.8), @('Μπροστά', 0.4))) {
+        $path = [System.IO.Path]::Combine($videos, 'K' + $clips.Count + '.mp4')
+        Native @('-nostdin', '-v', 'error', '-i', $scene, '-ss', ([double]$cut[1]).ToString('0.000', $ci), '-t', '14', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-strict', '-2', '-b:a', '128k', '-y', $path) | ForEach-Object { Write-Output ('  ffmpeg: ' + $_) }
+        $clips += ,@($cut[0], $path)
+      }
+      $takesT = $a.GetType('Kinovea.ScreenManager.SwimGoProTakes', $true)
+      $d = [Activator]::CreateInstance($a.GetType('Kinovea.ScreenManager.SwimTakeDetails', $true))
+      $d.Kind = 'start'; $d.Athlete = 'Αθλητής Δείγμα'; $d.Club = 'Όμιλος Δείγμα'; $d.Style = 'fs'; $d.Distance = 25
+      $takesT::SetNext($d)
+      $t0 = [DateTime]::Today.AddHours(11)
+      foreach ($c in $clips) { $takesT::Started($c[0], 'C0000000000009', 'HERO12 Black', $t0) }
+      $takesT::AddSignal($t0.AddSeconds(2))
+      foreach ($c in $clips) { $takesT::Stopped($c[0], $t0.AddSeconds(14)) }
+      $tk = @($takesT::Takes | Where-Object { $_.Start -eq $t0 })[0]
+      foreach ($c in $clips) { $l = New-Object 'System.Collections.Generic.List[string]'; $l.Add($c[1]); $takesT::MarkDone($tk.Id, $c[0], 'GX01000' + $clips.IndexOf($c) + '.MP4', $l) }
+      $tk = @($takesT::Takes | Where-Object { $_.Start -eq $t0 })[0]
+      $compT = $a.GetType('Kinovea.ScreenManager.SwimTakeComposite', $true)
+      $views = $compT::Views($tk.psobject.BaseObject)
+      foreach ($v in $views) { $e = $null; $null = $compT::Probe($ff, $v, [ref]$e) }
+      $compT::LineUp($ff, $views, $none, $tk.psobject.BaseObject)
+      $sw = [SynthSwim]::Make($false, 4, 0.7, [double[]]@(0.0, 0.0, 0.0), [double[]]@(0.03, -0.02, 0.04), 0.025, 0.02, 0.10)
+      $rec = [SynthSwim]::Recording($sw)
+      $togT = $a.GetType('Kinovea.ScreenManager.SwimTakeTogether', $true)
+      $way = ''
+      $start = $togT::SensorAtFirst($ff, $tk.psobject.BaseObject, $views, $rec, $sw.Signal, $none, [ref]$way)
+      Check ($way -eq 'horn' -and [Math]::Abs($start) -lt 0.03) ('«όλα μαζί»: the cameras lined up by their sound (' + (($views | ForEach-Object { $_.Camera + ' ' + (R2 $_.Offset) + ' s' }) -join ', ') + '), the sensor on them by the horn (' + $way + ', ' + (R2 $start) + ' s off)')
+      $output = [System.IO.Path]::Combine($videos, 'together.mp4')
+      $watch = [System.Diagnostics.Stopwatch]::StartNew()
+      $err = $togT::MakeFrom($ff, $tk.psobject.BaseObject, $views, $rec, $sw.Signal, 'fs', $output, $null, $none)
+      $watch.Stop()
+      $info = (Native @('-hide_banner', '-nostdin', '-i', $output)) -join "`n"
+      $dur = if ($info -match 'Duration: (\d+):(\d+):(\d+(?:\.\d+)?)') { [double]$Matches[3] + 60 * [double]$Matches[2] } else { 0 }
+      Check ($null -eq $err -and [System.IO.File]::Exists($output) -and $info -like '*1920x1080*' -and [Math]::Abs($dur - 13.2) -lt 0.3) ('«όλα μαζί» made in ' + [Math]::Round($watch.Elapsed.TotalSeconds) + ' s: 1920 × 1080, ' + (R2 $dur) + ' s (the part all the cameras have: 13.2)' + $(if ($err) { ' · ' + $err } else { '' }))
+      foreach ($at in @(1.0, 4.0, 9.0)) {
+        Native @('-nostdin', '-v', 'error', '-ss', $at.ToString('0.000', $ci), '-i', $output, '-frames:v', '1', '-y', [System.IO.Path]::Combine($out, 'together-' + $at.ToString('0', $ci) + 's.png')) | ForEach-Object { Write-Output ('  ffmpeg: ' + $_) }
+      }
+      Check ([System.IO.File]::Exists([System.IO.Path]::Combine($out, 'together-4s.png'))) '«όλα μαζί»: its pictures at 1, 4 and 9 s'
+    } catch { Check $false ('«όλα μαζί»: ' + (Cause $_.Exception)) }
   }
 
   $c = [SynthSwim]::Make($false, 4, 0.7, [double[]]@(0.0, 0.0, 0.0))

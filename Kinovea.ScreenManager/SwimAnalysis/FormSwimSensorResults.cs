@@ -16,6 +16,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using static Kinovea.ScreenManager.SwimSensorPaint;
 
 namespace Kinovea.ScreenManager
 {
@@ -32,7 +33,6 @@ namespace Kinovea.ScreenManager
         private const float PageWidth = 1920f;
         private const float PageHeight = 1020f;
         private static readonly log4net.ILog log = log4net.LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
-        private static readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
         private static FormSwimSensorResults open;
         private static Control ui;
         private static bool installed;
@@ -41,7 +41,7 @@ namespace Kinovea.ScreenManager
         private Model model;
         private string loading = "";
         private volatile bool dirty;
-        private RectangleF folderLink = RectangleF.Empty;
+        private readonly List<KeyValuePair<RectangleF, Action>> links = new List<KeyValuePair<RectangleF, Action>>();
         private float scale = 1f;
         private PointF shift = PointF.Empty;
 
@@ -54,6 +54,26 @@ namespace Kinovea.ScreenManager
                 return;
 
             installed = true;
+
+            // (2.55.0) «All together» made by itself after the videos, opened by the player of videos of Windows when made.
+            SwimTogetherAuto.Install();
+            SwimTogetherAuto.Made += (takeId, path) =>
+            {
+                Control c = ui;
+                if (c == null || !SwimSensorAttempts.Settings.AutoResults)
+                    return;
+
+                try
+                {
+                    if (c.IsHandleCreated && !c.IsDisposed)
+                        c.BeginInvoke(new Action(() => OpenVideo(path)));
+                }
+                catch (InvalidOperationException)
+                {
+                    // The screens are closing.
+                }
+            };
+
             SwimSensorAttempts.Saved += (takeId, path) =>
             {
                 Control c = ui;
@@ -70,6 +90,20 @@ namespace Kinovea.ScreenManager
                     // The screens are closing.
                 }
             };
+        }
+
+        /// <summary>(2.55.0) A video in the player of videos of Windows (it keeps the screens of Kinovea as they are).</summary>
+        public static void OpenVideo(string path)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(path) && File.Exists(path))
+                    Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            }
+            catch (Exception e)
+            {
+                log.Error("Could not open the video «all together».", e);
+            }
         }
 
         /// <summary>The data of a log (its recording found by its path).</summary>
@@ -132,6 +166,7 @@ namespace Kinovea.ScreenManager
             };
             timer.Start();
             SwimTakeAutoVideos.Changed += Downloads_Changed;
+            SwimTogetherAuto.Changed += Downloads_Changed;
             SwimGoProTakes.Changed += Takes_Changed;
         }
 
@@ -147,6 +182,7 @@ namespace Kinovea.ScreenManager
             if (disposing)
             {
                 SwimTakeAutoVideos.Changed -= Downloads_Changed;
+                SwimTogetherAuto.Changed -= Downloads_Changed;
                 SwimGoProTakes.Changed -= Takes_Changed;
                 timer.Dispose();
             }
@@ -210,18 +246,14 @@ namespace Kinovea.ScreenManager
         {
             base.OnMouseClick(e);
             PointF p = new PointF((e.X - shift.X) / scale, (e.Y - shift.Y) / scale);
-            if (!folderLink.IsEmpty && folderLink.Contains(p) && model != null)
+            foreach (KeyValuePair<RectangleF, Action> link in links.ToList())
             {
-                string target = model.VideoFolder();
-                try
-                {
-                    if (!string.IsNullOrEmpty(target))
-                        Process.Start("explorer.exe", "\"" + target + "\"");
-                }
-                catch (Exception ex)
-                {
-                    log.Error("Could not open the folder of the videos.", ex);
-                }
+                if (!link.Key.Contains(p))
+                    continue;
+
+                try { link.Value(); }
+                catch (Exception ex) { log.Error("A link of the window of the sensor.", ex); }
+                break;
             }
         }
 
@@ -229,7 +261,15 @@ namespace Kinovea.ScreenManager
         {
             base.OnMouseMove(e);
             PointF p = new PointF((e.X - shift.X) / scale, (e.Y - shift.Y) / scale);
-            Cursor = !folderLink.IsEmpty && folderLink.Contains(p) ? Cursors.Hand : Cursors.Default;
+            Cursor = links.Any(l => l.Key.Contains(p)) ? Cursors.Hand : Cursors.Default;
+        }
+
+        /// <summary>A text that can be clicked (the page's place of it kept for the mouse).</summary>
+        private void Link(Graphics g, string text, Font font, Color color, float x, float y, Action action)
+        {
+            SizeF s = g.MeasureString(text, font);
+            Say(g, text, font, color, x, y);
+            links.Add(new KeyValuePair<RectangleF, Action>(new RectangleF(x, y, s.Width, s.Height), action));
         }
 
         #region Drawing
@@ -268,7 +308,7 @@ namespace Kinovea.ScreenManager
             shift = new PointF((size.Width - PageWidth * scale) / 2f, (size.Height - PageHeight * scale) / 2f);
             g.TranslateTransform(shift.X, shift.Y);
             g.ScaleTransform(scale, scale);
-            folderLink = RectangleF.Empty;
+            links.Clear();
 
             if (m == null)
             {
@@ -406,7 +446,7 @@ namespace Kinovea.ScreenManager
             SwimImuAnalysis a = m.A;
             string unit = "m/s  ·  " + SwimLang.T("η σκιά: η ακρίβεια") + (!double.IsNaN(a.SpeedError) ? " (" + SwimLang.T("μόνο αισθητήρας") + " ± " + a.SpeedError.ToString("0.00", CultureInfo.InvariantCulture) + ")" : "");
             double top = Math.Max(3, Math.Ceiling(Max(a.Speed, m.Origin, m.End) + 0.5));
-            Plot p = Chart(g, new RectangleF(24, 206, 1198, 342), SwimLang.T("Ταχύτητα"), unit, null, m, 0, top, 1, v => v.ToString("0", CultureInfo.InvariantCulture), false);
+            SwimPlot p = Chart(g, new RectangleF(24, 206, 1198, 342), SwimLang.T("Ταχύτητα"), unit, null, m, 0, top, 1, v => v.ToString("0", CultureInfo.InvariantCulture), false);
 
             // ≈ The distances (the head), then the events.
             foreach (KeyValuePair<int, double> d in m.Splits)
@@ -491,7 +531,7 @@ namespace Kinovea.ScreenManager
         private void DistanceChart(Graphics g, Model m)
         {
             SwimImuAnalysis a = m.A;
-            Plot p = Chart(g, new RectangleF(24, 560, 1198, 234), SwimLang.T("Απόσταση"), "m  ·  " + SwimLang.T("από τον τοίχο της εκκίνησης (το κεφάλι)"), null, m, 0, 25, 5,
+            SwimPlot p = Chart(g, new RectangleF(24, 560, 1198, 234), SwimLang.T("Απόσταση"), "m  ·  " + SwimLang.T("από τον τοίχο της εκκίνησης (το κεφάλι)"), null, m, 0, 25, 5,
                 v => v.ToString("0", CultureInfo.InvariantCulture), false);
             List<PointF> curve = new List<PointF>();
             for (int i = 0; i < a.T.Length; i += 2)
@@ -526,7 +566,7 @@ namespace Kinovea.ScreenManager
             SwimImuAnalysis a = m.A;
             string right = !double.IsNaN(a.RollLeft) && !double.IsNaN(a.RollRight) ?
                 SwimLang.T("αριστερά") + " " + Math.Round(a.RollLeft).ToString(CultureInfo.InvariantCulture) + "°  ·  " + SwimLang.T("δεξιά") + " " + Math.Round(a.RollRight).ToString(CultureInfo.InvariantCulture) + "°" : null;
-            Plot p = Chart(g, new RectangleF(1238, 206, 658, 212), SwimLang.T("Ρολάρισμα λεκάνης"), "°", right, m, -50, 50, 25,
+            SwimPlot p = Chart(g, new RectangleF(1238, 206, 658, 212), SwimLang.T("Ρολάρισμα λεκάνης"), "°", right, m, -50, 50, 25,
                 v => v > 0 ? "+" + v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0", CultureInfo.InvariantCulture), true);
             List<PointF> curve = new List<PointF>();
             for (int i = 0; i < a.T.Length; i += 2)
@@ -669,11 +709,33 @@ namespace Kinovea.ScreenManager
             // After: all together.
             RectangleF after = new RectangleF(x, y, box.Right - 20 - x, h);
             bool all = take != null && take.AllDone;
+            string together = take != null && !string.IsNullOrEmpty(take.Together) && File.Exists(take.Together) ? take.Together : null;
+            double makingShare = take != null ? SwimTogetherAuto.ProgressOf(take.Id) : -1;
+            string problem = take != null ? SwimTogetherAuto.ProblemOf(take.Id) : "";
             Card(g, after, Color.FromArgb(6, 30, 44), all ? SwimTheme.Green : SwimTheme.Accent, 2);
             using (SolidBrush b = new SolidBrush(all ? SwimTheme.Green : SwimTheme.Accent))
-                SwimTheme.Tracked(g, SwimLang.Upper(all ? SwimLang.T("Ήρθαν όλα") : SwimLang.T("Μετά: όλα μαζί")), Px(12.5f, FontStyle.Bold), b, after.X + 18, after.Y + 14, 0.16f);
+                SwimTheme.Tracked(g, SwimLang.Upper(together != null ? SwimLang.T("Όλα μαζί") + " ✓" : all ? SwimLang.T("Ήρθαν όλα") : SwimLang.T("Μετά: όλα μαζί")), Px(12.5f, FontStyle.Bold), b, after.X + 18, after.Y + 14, 0.16f);
             List<KeyValuePair<string, Color>> lines = new List<KeyValuePair<string, Color>>();
-            if (all)
+            if (together != null)
+            {
+                lines.Add(new KeyValuePair<string, Color>(SwimLang.T("Το βίντεο «όλα μαζί» έγινε: οι κάμερες συγχρονισμένες"), SwimTheme.Text));
+                lines.Add(new KeyValuePair<string, Color>(SwimLang.T("με τον αισθητήρα. Παίζει σε κάθε πρόγραμμα βίντεο."), SwimTheme.Text));
+                Link(g, "▶ " + SwimLang.T("Άνοιξε «όλα μαζί»"), Px(13.5f, FontStyle.Bold), SwimTheme.Accent, after.X + 18, after.Bottom - 34, () => OpenVideo(together));
+            }
+            else if (makingShare >= 0)
+            {
+                lines.Add(new KeyValuePair<string, Color>(SwimLang.T("Φτιάχνεται το «όλα μαζί»: οι κάμερες συγχρονισμένες,"), SwimTheme.Text));
+                lines.Add(new KeyValuePair<string, Color>(SwimLang.T("ο αισθητήρας πάνω τους. Ανοίγει μόνο του μόλις γίνει."), SwimTheme.Text));
+                Bar(g, new RectangleF(after.X + 18, after.Bottom - 30, after.Width - 90, 10), makingShare, SwimTheme.Accent);
+                string pct = ((int)Math.Round(makingShare * 100)).ToString(CultureInfo.InvariantCulture) + " %";
+                Say(g, pct, Px(12.5f, FontStyle.Bold), SwimTheme.Accent, after.Right - 62, after.Bottom - 36);
+            }
+            else if (all && problem.Length > 0)
+            {
+                lines.Add(new KeyValuePair<string, Color>(SwimLang.T("Το «όλα μαζί» δεν έγινε:"), SwimTheme.Warn));
+                lines.Add(new KeyValuePair<string, Color>(problem, SwimTheme.Warn));
+            }
+            else if (all)
             {
                 lines.Add(new KeyValuePair<string, Color>(SwimLang.T("Όλα τα βίντεο της εγγραφής είναι στον υπολογιστή."), SwimTheme.Text));
                 lines.Add(new KeyValuePair<string, Color>(SwimLang.T("Οι κάμερες συγχρονισμένες με τον αισθητήρα: «όλα μαζί»."), SwimTheme.Text));
@@ -698,13 +760,13 @@ namespace Kinovea.ScreenManager
                 ly += 21;
             }
 
-            if (all && !string.IsNullOrEmpty(m.VideoFolder()))
+            string folder = all ? m.VideoFolder() : "";
+            if (!string.IsNullOrEmpty(folder) && makingShare < 0)
             {
-                string link = "▶ " + SwimLang.T("Ο φάκελος των βίντεο");
+                string text = "📂 " + SwimLang.T("Ο φάκελος των βίντεο");
                 Font lf = Px(13.5f, FontStyle.Bold);
-                SizeF ls = g.MeasureString(link, lf);
-                folderLink = new RectangleF(after.X + 18, after.Bottom - 34, ls.Width, ls.Height);
-                Say(g, link, lf, SwimTheme.Accent, folderLink.X, folderLink.Y);
+                float lx = together != null ? after.Right - 18 - g.MeasureString(text, lf).Width : after.X + 18;
+                Link(g, text, lf, SwimTheme.Accent, lx, after.Bottom - 34, () => Process.Start("explorer.exe", "\"" + folder + "\""));
             }
         }
 
@@ -751,7 +813,7 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>A chart on the time of the attempt (0: the horn, else the first movement): its box, its title, its scale.</summary>
-        private Plot Chart(Graphics g, RectangleF box, string title, string unit, string right, Model m, double v0, double v1, double step, Func<double, string> format, bool zero)
+        private SwimPlot Chart(Graphics g, RectangleF box, string title, string unit, string right, Model m, double v0, double v1, double step, Func<double, string> format, bool zero)
         {
             Card(g, box, Color.FromArgb(9, 17, 29), Color.FromArgb(30, 60, 80));
             string caps = SwimLang.Upper(title);
@@ -766,7 +828,7 @@ namespace Kinovea.ScreenManager
                 Say(g, right, rf, SwimTheme.Text, box.Right - 18 - g.MeasureString(right, rf).Width, box.Y + 10);
             }
 
-            Plot p = new Plot
+            SwimPlot p = new SwimPlot
             {
                 Area = new RectangleF(box.X + 52, box.Y + 40, box.Width - 70, box.Height - 70),
                 T0 = 0,
@@ -803,7 +865,7 @@ namespace Kinovea.ScreenManager
             return p;
         }
 
-        private void Event(Graphics g, Plot p, Model m, double sensorTime, string label, int row)
+        private void Event(Graphics g, SwimPlot p, Model m, double sensorTime, string label, int row)
         {
             if (double.IsNaN(sensorTime))
                 return;
@@ -822,172 +884,7 @@ namespace Kinovea.ScreenManager
             Say(g, text, font, color, (PageWidth - s.Width) / 2, (PageHeight - s.Height) / 2);
         }
 
-        private static void Say(Graphics g, string text, Font font, Color color, float x, float y)
-        {
-            if (string.IsNullOrEmpty(text))
-                return;
-
-            using (SolidBrush b = new SolidBrush(color))
-                g.DrawString(text, font, b, x, y);
-        }
-
-        private static void Card(Graphics g, RectangleF r, Color fill, Color border, float width = 1f)
-        {
-            using (GraphicsPath path = RoundRect(r, 10))
-            using (SolidBrush b = new SolidBrush(fill))
-            using (Pen p = new Pen(border, width))
-            {
-                g.FillPath(b, path);
-                g.DrawPath(p, path);
-            }
-        }
-
-        private static GraphicsPath RoundRect(RectangleF r, float radius)
-        {
-            GraphicsPath path = new GraphicsPath();
-            float d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
-            path.AddArc(r.X, r.Y, d, d, 180, 90);
-            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-            path.CloseFigure();
-            return path;
-        }
-
-        private static void Bar(Graphics g, RectangleF r, double share, Color color)
-        {
-            Card(g, r, SwimTheme.Input, SwimTheme.GridLine);
-            if (share <= 0)
-                return;
-
-            RectangleF f = new RectangleF(r.X, r.Y, (float)(r.Width * Math.Min(1, share)), r.Height);
-            using (GraphicsPath path = RoundRect(f, r.Height / 2))
-            using (SolidBrush b = new SolidBrush(color))
-                g.FillPath(b, path);
-        }
-
-        private static void Dashed(Graphics g, float x, float y0, float y1, Color color)
-        {
-            using (Pen p = new Pen(color) { DashStyle = DashStyle.Dash })
-                g.DrawLine(p, x, y0, x, y1);
-        }
-
-        private static void Band(Graphics g, List<PointF> hi, List<PointF> lo, Color color)
-        {
-            List<PointF> poly = new List<PointF>(hi);
-            for (int i = lo.Count - 1; i >= 0; i--)
-                poly.Add(lo[i]);
-            using (SolidBrush b = new SolidBrush(color))
-                g.FillPolygon(b, poly.ToArray());
-        }
-
-        /// <summary>A line with a soft glow (and the area under it, when asked).</summary>
-        private static void Curve(Graphics g, List<PointF> pts, Color color, float width, bool under, float bottom)
-        {
-            if (pts.Count < 2)
-                return;
-
-            if (under)
-            {
-                List<PointF> poly = new List<PointF>(pts) { new PointF(pts[pts.Count - 1].X, bottom), new PointF(pts[0].X, bottom) };
-                using (SolidBrush b = new SolidBrush(Color.FromArgb(34, SwimTheme.Accent)))
-                    g.FillPolygon(b, poly.ToArray());
-            }
-
-            PointF[] a = pts.ToArray();
-            using (Pen glow = new Pen(Color.FromArgb(60, color), width + 6) { LineJoin = LineJoin.Round })
-                g.DrawLines(glow, a);
-            using (Pen p = new Pen(color, width) { LineJoin = LineJoin.Round })
-                g.DrawLines(p, a);
-        }
-
-        private static void Check(Graphics g, float x, float y, float s, Color color)
-        {
-            using (Pen p = new Pen(color, 3) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
-                g.DrawLines(p, new[] { new PointF(x, y + s * 0.55f), new PointF(x + s * 0.38f, y + s * 0.9f), new PointF(x + s, y + s * 0.15f) });
-        }
-
-        private static void Arrow(Graphics g, float x, float y, float s, Color color)
-        {
-            using (Pen p = new Pen(color, 3) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
-            {
-                g.DrawLine(p, x + s / 2, y, x + s / 2, y + s * 0.8f);
-                g.DrawLines(p, new[] { new PointF(x + s * 0.15f, y + s * 0.45f), new PointF(x + s / 2, y + s * 0.82f), new PointF(x + s * 0.85f, y + s * 0.45f) });
-                g.DrawLine(p, x, y + s, x + s, y + s);
-            }
-        }
-
-        private static void Hourglass(Graphics g, float x, float y, float s, Color color)
-        {
-            using (Pen p = new Pen(color, 2))
-            {
-                g.DrawLine(p, x, y, x + s, y);
-                g.DrawLine(p, x, y + s, x + s, y + s);
-                g.DrawLine(p, x + s * 0.15f, y, x + s * 0.85f, y + s);
-                g.DrawLine(p, x + s * 0.85f, y, x + s * 0.15f, y + s);
-            }
-        }
-
-        private static string Num(double v, string format)
-        {
-            return double.IsNaN(v) || double.IsInfinity(v) ? "–" : v.ToString(format, CultureInfo.InvariantCulture);
-        }
-
-        private static double Max(double[] y, double from, double to)
-        {
-            return y.Length == 0 ? 0 : y.Max();
-        }
-
-        /// <summary>Segoe UI in pixels of the page.</summary>
-        private static Font Px(float size, FontStyle style = FontStyle.Regular)
-        {
-            return Cached("Segoe UI", size, style);
-        }
-
-        private static Font Light(float size)
-        {
-            return Cached(SwimTheme.LightFamily, size, FontStyle.Regular);
-        }
-
-        private static Font Display(float size)
-        {
-            return Cached(SwimTheme.DisplayFamily, size, FontStyle.Regular);
-        }
-
-        private static Font Cached(string family, float size, FontStyle style)
-        {
-            string key = family + "|" + size.ToString(CultureInfo.InvariantCulture) + "|" + (int)style;
-            lock (fonts)
-            {
-                Font f;
-                if (!fonts.TryGetValue(key, out f))
-                {
-                    try { f = new Font(family, size, style, GraphicsUnit.Pixel); }
-                    catch (ArgumentException) { f = new Font(FontFamily.GenericSansSerif, size, style, GraphicsUnit.Pixel); }
-                    fonts[key] = f;
-                }
-
-                return f;
-            }
-        }
         #endregion
-
-        private sealed class Plot
-        {
-            public RectangleF Area;
-            public double T0, T1, V0, V1;
-
-            public float X(double t)
-            {
-                return Area.Left + (float)((t - T0) / (T1 - T0)) * Area.Width;
-            }
-
-            public float Y(double v)
-            {
-                v = Math.Max(V0, Math.Min(V1, v));
-                return Area.Bottom - (float)((v - V0) / (V1 - V0)) * Area.Height;
-            }
-        }
 
         private sealed class Tile
         {

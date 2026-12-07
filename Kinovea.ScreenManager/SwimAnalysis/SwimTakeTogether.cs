@@ -1,0 +1,1086 @@
+﻿#region License
+/*
+Copyright © Kinovea contributors. Swim race analysis module.
+This file is part of Kinovea and is distributed under the terms of the GNU General Public License v2.
+*/
+#endregion
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using static Kinovea.ScreenManager.SwimSensorPaint;
+
+namespace Kinovea.ScreenManager
+{
+    /// <summary>
+    /// (2.55.0) «Όλα μαζί»: one video of a recording with its cameras lined up (as the video of all the cameras: by their sound, else by
+    /// the starts of the cameras) and the motion sensor on them, in the place of the window of its data: the first camera big, the
+    /// others under it, the values of the moment over the first (time, distance, speed, roll, hips) and the line of the time under
+    /// them; at the right the speed with its band, the roll, the hips, the values and the distances, a line at the moment on each
+    /// chart. The sensor on the time of the videos by the horn of the start signal (its time of day on the sensor, its sound in the
+    /// videos), else by the starts of the cameras (a tenth of a second). The sensor alone gives the speed and the distances (≈: an
+    /// estimate) until the distances of the video are marked in the analysis. The drawing goes to ffmpeg image by image (25 a second)
+    /// over the videos, written under a temporary name and renamed when whole, beside the video of the first camera; it plays anywhere
+    /// and can be sent to the athlete.
+    /// </summary>
+    public static class SwimTakeTogether
+    {
+        private static readonly log4net.ILog log = log4net.LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
+
+        public const int Width = 1920;
+        public const int Height = 1080;
+
+        /// <summary>The images of the drawing a second (the videos keep theirs).</summary>
+        public const double DrawFps = 25;
+
+        /// <summary>The camera label of the video «all together» in the names of the files.</summary>
+        public const string FileLabel = "Όλα μαζί";
+
+        /// <summary>Where the video goes: beside the video of the first camera, named as its videos with the camera «Όλα μαζί».</summary>
+        public static string OutputPath(SwimTake take)
+        {
+            SwimCompositeView first = SwimTakeComposite.Views(take).FirstOrDefault();
+            if (first == null)
+                return null;
+
+            string folder = Path.GetDirectoryName(first.Path);
+            string root = SwimGoProTakes.Root.Length > 0 ? SwimGoProTakes.Root : folder;
+            string name = Path.GetFileName(SwimGoProTakes.TargetPath(root, take, FileLabel, 1));
+            return SwimGoProTakes.FreePath(Path.Combine(folder, name), null);
+        }
+
+        /// <summary>
+        /// The video of a recording with its cameras and its sensor (its log in the recording; without one, the cameras only). Null when
+        /// made, else what went wrong (in the language of the interface). progress: the part done (0 – 1).
+        /// </summary>
+        public static string Make(string ffmpeg, SwimTake take, string output, Action<double> progress, CancellationToken token)
+        {
+            List<SwimCompositeView> views = SwimTakeComposite.Views(take);
+            if (views.Count == 0)
+                return SwimLang.T("δεν είναι στον υπολογιστή κανένα βίντεο της εγγραφής");
+
+            if (string.IsNullOrEmpty(ffmpeg) || !File.Exists(ffmpeg))
+                return SwimLang.T("λείπει το ffmpeg του προγράμματος");
+
+            foreach (SwimCompositeView v in views)
+            {
+                string error;
+                if (!SwimTakeComposite.Probe(ffmpeg, v, out error))
+                    return v.Camera + ": " + error;
+            }
+
+            if (views.Count > 1)
+                SwimTakeComposite.LineUp(ffmpeg, views, token, take);
+
+            SwimSensorTrack track = null;
+            if (take.Sensor != null && !string.IsNullOrEmpty(take.Sensor.Path) && File.Exists(take.Sensor.Path))
+            {
+                try { track = SwimSensorTrack.Load(take.Sensor.Path); }
+                catch (Exception e) { log.Error("«All together»: the log of the sensor could not be read.", e); }
+            }
+
+            string style = track != null && !string.IsNullOrEmpty(track.Style) ? track.Style : (take.Details != null && !string.IsNullOrEmpty(take.Details.Style) ? take.Details.Style : "fs");
+            double horn = track != null && track.Horns.Count > 0 ? track.Horns[track.Horns.Count - 1] : double.NaN;
+            return MakeFrom(ffmpeg, take, views, track != null ? track.Recording : null, horn, style, output, progress, token);
+        }
+
+        /// <summary>
+        /// The video from views read and lined up (Offset from the first view) and a recording of the sensor (null: none) whose horn is at
+        /// `sensorHorn` on its clock (NaN: none).
+        /// </summary>
+        public static string MakeFrom(string ffmpeg, SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, double sensorHorn, string style,
+            string output, Action<double> progress, CancellationToken token)
+        {
+            double from, to;
+            if (views.Count == 1)
+            {
+                from = 0;
+                to = views[0].Duration;
+            }
+            else if (!SwimTakeComposite.Common(views, out from, out to))
+            {
+                return SwimLang.T("τα βίντεο των καμερών δεν έχουν κοινό κομμάτι (τουλάχιστον 1 s)");
+            }
+
+            double length = to - from;
+            if (length < 1)
+                return SwimLang.T("τα βίντεο των καμερών δεν έχουν κοινό κομμάτι (τουλάχιστον 1 s)");
+
+            if (progress != null)
+                progress(0.03);
+
+            // The sensor on the time of the first view.
+            TogetherPage page = new TogetherPage(take, views, from, length);
+            if (recording != null)
+            {
+                string way;
+                double start = SensorAtFirst(ffmpeg, take, views, recording, sensorHorn, token, out way);
+                if (!double.IsNaN(start))
+                    page.SetSensor(recording, style, sensorHorn, start, way);
+            }
+
+            string folder = Path.GetDirectoryName(output);
+            if (!string.IsNullOrEmpty(folder))
+                Directory.CreateDirectory(folder);
+
+            string partial = output + ".part";
+            try
+            {
+                double fps = SwimTakeComposite.OutputFps(views);
+                string arguments = Arguments(views, page.Layout, from, length, fps, partial);
+                log.DebugFormat("«All together»: {0} cameras ({1}), the sensor {2}.", views.Count,
+                    string.Join(", ", views.Select(v => string.Format(CultureInfo.InvariantCulture, "{0} {1:0.000} s ({2})", v.Camera, v.Offset, v.Way))), page.Way);
+                string error = Run(ffmpeg, arguments, page, length, partial, progress, token);
+                if (error != null)
+                {
+                    TryDelete(partial);
+                    return error;
+                }
+
+                if (!File.Exists(partial) || new FileInfo(partial).Length == 0)
+                {
+                    TryDelete(partial);
+                    return SwimLang.T("το ffmpeg δεν έγραψε το βίντεο");
+                }
+
+                TryDelete(output);
+                File.Move(partial, output);
+                return null;
+            }
+            catch (OperationCanceledException)
+            {
+                TryDelete(partial);
+                throw;
+            }
+            finally
+            {
+                page.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// The time of the sensor at second 0 of the first view: by the horn of the start signal (its time on the sensor and its sound in a
+        /// view: the clearest signal of the two tones of the computer's horn), else by the measured start of the first camera (its command,
+        /// the time of day of the computer and of the sensor). NaN: neither.
+        /// </summary>
+        public static double SensorAtFirst(string ffmpeg, SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, double sensorHorn, CancellationToken token, out string way)
+        {
+            way = "";
+            if (!double.IsNaN(sensorHorn))
+            {
+                foreach (SwimCompositeView v in views.Where(x => x.Sound))
+                {
+                    token.ThrowIfCancellationRequested();
+                    string error;
+                    float[] samples = SwimStartSound.Read(ffmpeg, v.Path, 0, Math.Min(v.Duration, 120), token, out error);
+                    SwimBeep beep = samples == null ? null : SwimStartSound.Find(samples)
+                        .Where(b => !b.Single && Math.Abs(b.Low - SwimStartSignal.LowTone) < 40 && Math.Abs(b.High - SwimStartSignal.HighTone) < 40)
+                        .FirstOrDefault();
+                    if (beep == null)
+                        continue;
+
+                    way = "horn";
+                    return sensorHorn - (beep.Onset - v.Offset);
+                }
+            }
+
+            SwimCompositeView first = views[0];
+            if (take != null && !double.IsNaN(first.StartOffset))
+            {
+                DateTime utc = take.Start.AddSeconds(first.StartOffset).ToUniversalTime();
+                long micros = (utc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).Ticks / 10;
+                double? s = recording.SecondsOfUtc(micros);
+                if (s.HasValue)
+                {
+                    way = "start";
+                    return s.Value;
+                }
+            }
+
+            return double.NaN;
+        }
+
+        /// <summary>
+        /// The arguments of ffmpeg: each video from its image nearest to the start of the common part (as the video of all the cameras),
+        /// in its place, the drawing of each moment over all (from its standard input, BGRA, DrawFps a second).
+        /// </summary>
+        public static string Arguments(List<SwimCompositeView> views, TogetherLayout layout, double from, double length, double fps, string output)
+        {
+            CultureInfo ci = CultureInfo.InvariantCulture;
+            StringBuilder a = new StringBuilder("-hide_banner -nostats -loglevel error -y ");
+            foreach (SwimCompositeView v in views)
+            {
+                double wanted = Math.Max(0, from + v.Offset);
+                double seek = wanted - 0.5 / v.Fps;
+                a.AppendFormat(ci, "-seek_timestamp 1 -ss {0:0.0000} -t {1:0.000} -i \"{2}\" ", seek, length + 1 / v.Fps, v.Path);
+            }
+
+            a.AppendFormat(ci, "-thread_queue_size 64 -f rawvideo -pix_fmt bgra -s {0}x{1} -framerate {2:0.###} -i pipe:0 ", Width, Height, DrawFps);
+
+            StringBuilder f = new StringBuilder();
+            f.AppendFormat(ci, "color=c=0x030E17:s={0}x{1}:r={2:0.###}:d={3:0.000}[bg];", Width, Height, fps, length);
+            for (int i = 0; i < views.Count; i++)
+            {
+                Rectangle r = layout.Cameras[i];
+                f.AppendFormat(ci, "[{0}:v]setpts=PTS-STARTPTS,scale={1}:{2}:force_original_aspect_ratio=decrease,pad={1}:{2}:(ow-iw)/2:(oh-ih)/2,setsar=1[c{0}];",
+                    i, r.Width, r.Height);
+            }
+
+            string last = "bg";
+            for (int i = 0; i < views.Count; i++)
+            {
+                Rectangle r = layout.Cameras[i];
+                f.AppendFormat(ci, "[{0}][c{1}]overlay={2}:{3}:shortest=1[o{1}];", last, i, r.X, r.Y);
+                last = "o" + i.ToString(ci);
+            }
+
+            f.AppendFormat(ci, "[{0}:v]setpts=PTS-STARTPTS,format=bgra[draw];[{1}][draw]overlay=0:0:eof_action=repeat:format=auto[out]", views.Count, last);
+            a.Append("-filter_complex \"" + f + "\" -map \"[out]\" ");
+
+            int sound = views.FindIndex(v => v.Sound);
+            if (sound >= 0)
+                a.AppendFormat(ci, "-map {0}:a:0 -c:a aac -strict -2 -b:a 128k -ac 2 ", sound);
+
+            a.AppendFormat(ci, "-t {0:0.000} -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p -r {1:0.###} -g {2} ", length, fps, Math.Max(1, (int)Math.Round(fps)));
+            a.Append("-movflags +faststart -f mp4 \"" + output + "\"");
+            return a.ToString();
+        }
+
+        /// <summary>ffmpeg with the drawing of each moment on its standard input; null when it went, else its last error lines.</summary>
+        private static string Run(string ffmpeg, string arguments, TogetherPage page, double length, string partial, Action<double> progress, CancellationToken token)
+        {
+            ProcessStartInfo info = new ProcessStartInfo(ffmpeg, arguments)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardError = true,
+                StandardErrorEncoding = Encoding.UTF8
+            };
+
+            StringBuilder errors = new StringBuilder();
+            int frames = Math.Max(1, (int)Math.Ceiling(length * DrawFps));
+            using (Process p = new Process { StartInfo = info })
+            {
+                p.ErrorDataReceived += (s, e) =>
+                {
+                    if (e.Data == null)
+                        return;
+
+                    lock (errors)
+                        errors.AppendLine(e.Data);
+                };
+
+                p.Start();
+                try { p.PriorityClass = ProcessPriorityClass.BelowNormal; }
+                catch (Exception) { }
+
+                p.BeginErrorReadLine();
+                Stream input = p.StandardInput.BaseStream;
+                byte[] buffer = new byte[Width * Height * 4];
+                bool broken = false;
+                try
+                {
+                    using (Bitmap frame = new Bitmap(Width, Height, PixelFormat.Format32bppArgb))
+                    {
+                        for (int k = 0; k < frames; k++)
+                        {
+                            if (token.IsCancellationRequested)
+                                break;
+
+                            page.Draw(frame, k / DrawFps);
+                            BitmapData data = frame.LockBits(new Rectangle(0, 0, Width, Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                            try
+                            {
+                                for (int y = 0; y < Height; y++)
+                                    Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), buffer, y * Width * 4, Width * 4);
+                            }
+                            finally
+                            {
+                                frame.UnlockBits(data);
+                            }
+
+                            try
+                            {
+                                input.Write(buffer, 0, buffer.Length);
+                            }
+                            catch (IOException)
+                            {
+                                broken = true;
+                                break;
+                            }
+
+                            if (progress != null && k % 10 == 0)
+                                progress(Math.Max(0.05, Math.Min(0.98, 0.05 + 0.93 * k / frames)));
+                        }
+                    }
+                }
+                finally
+                {
+                    try { input.Close(); }
+                    catch (IOException) { }
+                }
+
+                while (!p.WaitForExit(200))
+                {
+                    if (token.IsCancellationRequested)
+                    {
+                        try { p.Kill(); } catch (Exception) { }
+                        p.WaitForExit(5000);
+                        token.ThrowIfCancellationRequested();
+                    }
+                }
+
+                p.WaitForExit();
+                token.ThrowIfCancellationRequested();
+                if (p.ExitCode == 0 && !broken)
+                    return null;
+
+                string text;
+                lock (errors)
+                    text = errors.ToString();
+
+                string[] lines = text.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+                log.ErrorFormat("ffmpeg failed for «all together» ({0}): {1}", p.ExitCode, text);
+                return "ffmpeg: " + (lines.Length > 0 ? string.Join(" ", lines.Skip(Math.Max(0, lines.Length - 2))) : p.ExitCode.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+
+        private static void TryDelete(string path)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(path) && File.Exists(path))
+                    File.Delete(path);
+            }
+            catch (Exception) { }
+        }
+    }
+
+    /// <summary>
+    /// (2.55.0) «All together» made by itself when all the videos of a recording came down after its stop (SwimTakeAutoVideos.Ready),
+    /// one recording at a time, then said (Made) so that the screens open it.
+    /// </summary>
+    public static class SwimTogetherAuto
+    {
+        private static readonly log4net.ILog log = log4net.LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
+        private static readonly object locker = new object();
+        private static readonly Queue<string> queue = new Queue<string>();
+        private static readonly Dictionary<string, double> making = new Dictionary<string, double>();
+        private static readonly Dictionary<string, string> problems = new Dictionary<string, string>();
+        private static bool working;
+        private static bool installed;
+
+        /// <summary>Where the making is changed (any thread).</summary>
+        public static event Action Changed;
+
+        /// <summary>«All together» of a recording is made (its id, its path; any thread).</summary>
+        public static event Action<string, string> Made;
+
+        /// <summary>Made by itself after the downloads of the videos (once).</summary>
+        public static void Install()
+        {
+            lock (locker)
+            {
+                if (installed)
+                    return;
+
+                installed = true;
+            }
+
+            SwimTakeAutoVideos.Ready += Enqueue;
+        }
+
+        /// <summary>How far the video of a recording is made (0 – 1), -1 when it is not being made.</summary>
+        public static double ProgressOf(string takeId)
+        {
+            lock (locker)
+            {
+                double p;
+                return takeId != null && making.TryGetValue(takeId, out p) ? p : -1;
+            }
+        }
+
+        /// <summary>What went wrong with the video of a recording ("" when nothing).</summary>
+        public static string ProblemOf(string takeId)
+        {
+            lock (locker)
+            {
+                string p;
+                return takeId != null && problems.TryGetValue(takeId, out p) ? p : "";
+            }
+        }
+
+        /// <summary>The video of a recording, made after the ones in line.</summary>
+        public static void Enqueue(string takeId)
+        {
+            bool start;
+            lock (locker)
+            {
+                if (string.IsNullOrEmpty(takeId) || queue.Contains(takeId) || making.ContainsKey(takeId))
+                    return;
+
+                queue.Enqueue(takeId);
+                making[takeId] = 0;
+                problems.Remove(takeId);
+                start = !working;
+                working = true;
+            }
+
+            Raise();
+            if (start)
+                System.Threading.Tasks.Task.Run(() => Work());
+        }
+
+        private static void Work()
+        {
+            while (true)
+            {
+                string id;
+                lock (locker)
+                {
+                    if (queue.Count == 0)
+                    {
+                        working = false;
+                        return;
+                    }
+
+                    id = queue.Dequeue();
+                }
+
+                string made = null;
+                try
+                {
+                    SwimTake take = SwimGoProTakes.Find(id);
+                    if (take != null && !string.IsNullOrEmpty(take.Together) && File.Exists(take.Together))
+                    {
+                        made = take.Together;
+                    }
+                    else if (take != null)
+                    {
+                        string output = SwimTakeTogether.OutputPath(take);
+                        string error = output == null ? SwimLang.T("δεν είναι στον υπολογιστή κανένα βίντεο της εγγραφής") :
+                            SwimTakeTogether.Make(SwimTakeComposite.Ffmpeg, take, output, p =>
+                            {
+                                lock (locker)
+                                    making[id] = p;
+                                Raise();
+                            }, CancellationToken.None);
+
+                        if (error == null)
+                        {
+                            SwimGoProTakes.SetTogether(id, output);
+                            made = output;
+                        }
+                        else
+                        {
+                            lock (locker)
+                                problems[id] = error;
+                            log.ErrorFormat("«All together» of the recording {0} was not made: {1}", id, error);
+                        }
+                    }
+                }
+                catch (Exception e)
+                {
+                    log.Error("«All together» stopped on an error.", e);
+                    lock (locker)
+                        problems[id] = SwimLang.T("σταμάτησε από λάθος");
+                }
+                finally
+                {
+                    lock (locker)
+                        making.Remove(id);
+                }
+
+                Raise();
+                if (made != null)
+                {
+                    Action<string, string> handler = Made;
+                    if (handler != null)
+                    {
+                        try { handler(id, made); }
+                        catch (Exception e) { log.Error("Error in a listener of «all together».", e); }
+                    }
+                }
+            }
+        }
+
+        private static void Raise()
+        {
+            Action changed = Changed;
+            if (changed == null)
+                return;
+
+            try { changed(); }
+            catch (Exception e) { log.Error("Error in a listener of «all together».", e); }
+        }
+    }
+
+    /// <summary>(2.55.0) The places of the video «all together»: the cameras (the first big), the values of the moment, the line of the time, the page of the sensor.</summary>
+    public sealed class TogetherLayout
+    {
+        public List<Rectangle> Cameras = new List<Rectangle>();
+        public Rectangle Values;
+        public Rectangle Timeline;
+        public Rectangle Panel;
+
+        public static TogetherLayout For(int cameras)
+        {
+            TogetherLayout l = new TogetherLayout();
+            Rectangle main = new Rectangle(0, 0, 1152, 648);
+            l.Cameras.Add(main);
+            int others = Math.Max(0, Math.Min(3, cameras - 1));
+            int small = others > 0 ? 1152 / Math.Max(2, others) : 0;
+            int smallHeight = small * 9 / 16;
+            for (int i = 0; i < others; i++)
+                l.Cameras.Add(new Rectangle(i * small, 648, small, smallHeight));
+
+            int top = 648 + (others > 0 ? smallHeight : 0);
+            l.Values = new Rectangle(16, 648 - 16 - 126, 720, 126);
+            l.Timeline = new Rectangle(0, top, 1152, SwimTakeTogether.Height - top);
+            l.Panel = new Rectangle(1152, 0, SwimTakeTogether.Width - 1152, SwimTakeTogether.Height);
+            return l;
+        }
+    }
+
+    /// <summary>(2.55.0) The drawing of the video «all together» at each moment: what does not move drawn once, the moment over it.</summary>
+    internal sealed class TogetherPage : IDisposable
+    {
+        private readonly SwimTake take;
+        private readonly List<SwimCompositeView> views;
+        private readonly double from;
+        private readonly double length;
+        private Bitmap still;
+
+        // The sensor: its analysis (the sensor alone), its time at second 0 of the first view, its zero (the horn, else the first movement).
+        private SwimImuAnalysis a;
+        private double sensorAtFirst = double.NaN;
+        private double zero = double.NaN;
+        private bool fromHorn;
+        private double headOffset = 1.0;
+        private readonly List<KeyValuePair<int, double>> splits = new List<KeyValuePair<int, double>>();
+        private SwimPlot speed, roll, hips;
+
+        public TogetherLayout Layout { get; private set; }
+
+        /// <summary>How the sensor is on the time of the videos: "horn", "start", "" (no sensor).</summary>
+        public string Way { get; private set; }
+
+        public TogetherPage(SwimTake take, List<SwimCompositeView> views, double from, double length)
+        {
+            this.take = take;
+            this.views = views;
+            this.from = from;
+            this.length = length;
+            Layout = TogetherLayout.For(views.Count);
+            Way = "";
+        }
+
+        public void SetSensor(SwimImuRecording recording, string style, double horn, double sensorAtFirstView, string way)
+        {
+            SwimImuAnalysis analysis = SwimImuAnalysis.Analyze(recording, style, horn, null, double.NaN);
+            if (analysis.T.Length == 0 || double.IsNaN(analysis.Motion) || analysis.Speed.Length != analysis.T.Length || analysis.Roll.Length != analysis.T.Length)
+                return;
+
+            a = analysis;
+            sensorAtFirst = sensorAtFirstView;
+            fromHorn = !double.IsNaN(horn) && horn <= a.Motion + 0.5;
+            zero = fromHorn ? horn : a.Motion;
+            headOffset = !double.IsNaN(a.HeadOffset) ? a.HeadOffset : 1.0;
+            Way = way ?? "";
+            foreach (int d in new[] { 5, 10, 15, 20, 25 })
+            {
+                double at = double.NaN;
+                for (int i = 1; i < a.T.Length; i++)
+                {
+                    if (a.T[i] < a.Motion)
+                        continue;
+
+                    double h0 = a.Distance[i - 1] + headOffset, h1 = a.Distance[i] + headOffset;
+                    if (h0 < d && h1 >= d)
+                    {
+                        at = a.T[i - 1] + (d - h0) / Math.Max(1e-9, h1 - h0) * (a.T[i] - a.T[i - 1]);
+                        break;
+                    }
+                }
+
+                if (d == 25 && !double.IsNaN(a.Touch))
+                    at = a.Touch;
+                splits.Add(new KeyValuePair<int, double>(d, at));
+            }
+        }
+
+        /// <summary>The time of the sensor at a second of the video.</summary>
+        private double SensorAt(double t)
+        {
+            return sensorAtFirst + from + t;
+        }
+
+        /// <summary>The second of the video of a time of the sensor.</summary>
+        private double VideoAt(double sensorTime)
+        {
+            return sensorTime - sensorAtFirst - from;
+        }
+
+        public void Draw(Bitmap frame, double t)
+        {
+            if (still == null)
+            {
+                still = new Bitmap(SwimTakeTogether.Width, SwimTakeTogether.Height, PixelFormat.Format32bppPArgb);
+                using (Graphics g = Graphics.FromImage(still))
+                {
+                    Prepare(g);
+                    DrawStill(g);
+                }
+            }
+
+            using (Graphics g = Graphics.FromImage(frame))
+            {
+                g.CompositingMode = CompositingMode.SourceCopy;
+                g.DrawImageUnscaled(still, 0, 0);
+                g.CompositingMode = CompositingMode.SourceOver;
+                Prepare(g);
+                DrawMoment(g, t);
+            }
+        }
+
+        private static void Prepare(Graphics g)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+        }
+
+        public void Dispose()
+        {
+            if (still != null)
+            {
+                still.Dispose();
+                still = null;
+            }
+        }
+
+        #region What does not move
+        private void DrawStill(Graphics g)
+        {
+            g.Clear(Color.Transparent);
+            TogetherLayout l = Layout;
+
+            // The names of the cameras over their pictures.
+            for (int i = 0; i < views.Count && i < l.Cameras.Count; i++)
+            {
+                Rectangle r = l.Cameras[i];
+                string name = views[i].Camera;
+                Font f = Px(i == 0 ? 17 : 15, FontStyle.Bold);
+                SizeF s = g.MeasureString(name, f);
+                RectangleF chip = new RectangleF(r.X + 10, r.Y + 10, s.Width + 16, s.Height + 6);
+                Card(g, chip, Color.FromArgb(205, 3, 14, 23), Color.FromArgb(160, SwimTheme.Border));
+                Say(g, name, f, SwimTheme.Text, chip.X + 8, chip.Y + 3);
+            }
+
+            if (Way.Length > 0)
+            {
+                Rectangle r = l.Cameras[0];
+                string text = Way == "horn" ? SwimLang.T("συγχρονισμένα · κάμερες και αισθητήρας από την κόρνα") : SwimLang.T("συγχρονισμένα · αισθητήρας από την έναρξη των καμερών (±0.1 s)");
+                Font f = Px(13);
+                SizeF s = g.MeasureString(text, f);
+                RectangleF chip = new RectangleF(r.Right - 10 - s.Width - 16, r.Y + 10, s.Width + 16, s.Height + 6);
+                Card(g, chip, Color.FromArgb(205, 3, 14, 23), Color.FromArgb(160, SwimTheme.Border));
+                Say(g, text, f, SwimTheme.Dim, chip.X + 8, chip.Y + 3);
+            }
+
+            // The strip of the time.
+            using (SolidBrush strip = new SolidBrush(SwimTheme.Surface))
+                g.FillRectangle(strip, l.Timeline);
+            if (l.Timeline.Height >= 40)
+                DrawTimelineStill(g, l.Timeline);
+
+            // The page of the sensor.
+            using (SolidBrush back = new SolidBrush(SwimTheme.Back))
+                g.FillRectangle(back, l.Panel);
+            DrawPanelStill(g, l.Panel);
+
+            if (a != null)
+            {
+                RectangleF hud = l.Values;
+                Card(g, hud, Color.FromArgb(210, 3, 14, 23), SwimTheme.Border);
+            }
+        }
+
+        private float TimeX(RectangleF track, double t)
+        {
+            return track.Left + (float)(Math.Max(0, Math.Min(length, t)) / length) * track.Width;
+        }
+
+        private RectangleF Track(Rectangle strip)
+        {
+            return new RectangleF(strip.X + 150, strip.Y + strip.Height / 2f - 3, strip.Width - 180, 6);
+        }
+
+        private void DrawTimelineStill(Graphics g, Rectangle strip)
+        {
+            RectangleF track = Track(strip);
+            Card(g, track, SwimTheme.Input, SwimTheme.GridLine);
+            if (a == null)
+                return;
+
+            Font f = Px(11, FontStyle.Bold);
+            using (Pen amber = new Pen(SwimTheme.Amber, 2))
+            using (Pen dim = new Pen(SwimTheme.Dim, 2))
+            {
+                foreach (KeyValuePair<double, string> e in new[]
+                {
+                    new KeyValuePair<double, string>(fromHorn ? zero : double.NaN, SwimLang.T("ΣΗΜΑ")),
+                    new KeyValuePair<double, string>(a.Entry, SwimLang.T("ΕΙΣΟΔΟΣ")),
+                    new KeyValuePair<double, string>(a.Breakout, SwimLang.T("ΕΞΟΔΟΣ")),
+                    new KeyValuePair<double, string>(a.Touch, SwimLang.T("ΑΓΓΙΓΜΑ"))
+                })
+                {
+                    if (double.IsNaN(e.Key))
+                        continue;
+
+                    double t = VideoAt(e.Key);
+                    if (t < 0 || t > length)
+                        continue;
+
+                    float x = TimeX(track, t);
+                    g.DrawLine(amber, x, track.Top - 9, x, track.Bottom + 4);
+                    SizeF s = g.MeasureString(e.Value, f);
+                    Say(g, e.Value, f, SwimTheme.Amber, Math.Max(track.Left - 4, Math.Min(track.Right - s.Width + 4, x - s.Width / 2)), track.Top - 26);
+                }
+
+                foreach (KeyValuePair<int, double> d in splits)
+                {
+                    if (d.Key >= 25 || double.IsNaN(d.Value))
+                        continue;
+
+                    double t = VideoAt(d.Value);
+                    if (t < 0 || t > length)
+                        continue;
+
+                    float x = TimeX(track, t);
+                    g.DrawLine(dim, x, track.Top - 4, x, track.Bottom + 9);
+                    string s = "≈" + d.Key.ToString(CultureInfo.InvariantCulture) + " m";
+                    Say(g, s, Px(11, FontStyle.Bold), SwimTheme.Dim, x - g.MeasureString(s, Px(11, FontStyle.Bold)).Width / 2, track.Bottom + 10);
+                }
+            }
+        }
+
+        private void DrawPanelStill(Graphics g, Rectangle panel)
+        {
+            RectangleF P = new RectangleF(panel.X + 14, panel.Y + 14, panel.Width - 28, panel.Height - 28);
+            Card(g, P, SwimTheme.Surface, SwimTheme.Border);
+            using (SolidBrush dim = new SolidBrush(SwimTheme.Dim))
+                SwimTheme.Tracked(g, "SWIM ANALYTICS", Px(13), dim, P.X + 22, P.Y + 16, 0.2f);
+            SwimTakeDetails d = take != null ? take.Details : null;
+            string who = d != null && !string.IsNullOrWhiteSpace(d.Athlete) ? d.Athlete.Trim() : SwimLang.T("Όλα μαζί");
+            Say(g, who, Display(28), SwimTheme.Amber, P.X + 22, P.Y + 36);
+            List<string> parts = new List<string>();
+            if (d != null)
+                parts.Add(d.Kind == SwimTakeDetails.KindStart ? SwimLang.T("με εκκίνηση") : d.Kind == SwimTakeDetails.KindTurn ? SwimLang.T("με στροφή") : "");
+            if (take != null)
+                parts.Add(take.Start.ToString("d/M/yyyy HH:mm", CultureInfo.InvariantCulture));
+            Say(g, string.Join("  ·  ", parts.Where(x => !string.IsNullOrEmpty(x))), Px(14), SwimTheme.Dim, P.X + 22, P.Y + 74);
+
+            if (a == null)
+            {
+                string none = SwimLang.T("χωρίς αισθητήρα σε αυτή την εγγραφή");
+                Say(g, none, Px(18), SwimTheme.Faint, P.X + 22, P.Y + 140);
+                return;
+            }
+
+            if (!double.IsNaN(a.Touch))
+            {
+                string big = (a.Touch - zero).ToString("0.0", CultureInfo.InvariantCulture) + " s";
+                Font bf = Light(50);
+                SizeF bs = g.MeasureString(big, bf);
+                Say(g, big, bf, SwimTheme.Text, P.Right - 22 - bs.Width, P.Y + 8);
+                Font af = Light(34);
+                Say(g, "≈", af, SwimTheme.Warn, P.Right - 22 - bs.Width - g.MeasureString("≈", af).Width + 6, P.Y + 20);
+                string label = SwimLang.Upper(fromHorn ? SwimLang.T("Από το σήμα ως το άγγιγμα") : SwimLang.T("Από την πρώτη κίνηση ως το άγγιγμα"));
+                Font lf = Px(10.5f, FontStyle.Bold);
+                using (SolidBrush dim = new SolidBrush(SwimTheme.Dim))
+                    SwimTheme.Tracked(g, label, lf, dim, P.Right - 22 - SwimTheme.TrackedWidth(g, label, lf, 0.12f), P.Y + 74, 0.12f);
+            }
+
+            // What the numbers are.
+            RectangleF note = new RectangleF(P.X + 22, P.Y + 100, P.Width - 44, 34);
+            Card(g, note, Color.FromArgb(40, 30, 8), SwimTheme.Warn);
+            Say(g, "≈  " + SwimLang.T("ταχύτητα και αποστάσεις από τον αισθητήρα · ακριβείς με τα 5 μ. της ανάλυσης"), Px(13), SwimTheme.Warn, note.X + 12, note.Y + 8);
+
+            // The values.
+            float y0 = P.Y + 148, cw = (P.Width - 44) / 6f;
+            double strokes = !double.IsNaN(a.Breakout) ? a.Strokes.Count(s => s >= a.Breakout - 0.05 && s <= (double.IsNaN(a.Touch) ? double.MaxValue : a.Touch)) : 0;
+            string[][] values =
+            {
+                new[] { SwimLang.T("Αντίδραση"), fromHorn ? Num(a.Motion - zero, "0.00") : "–", "s", "" },
+                new[] { SwimLang.T("Έξοδος"), Num(a.Breakout - zero, "0.00"), "s", "" },
+                new[] { SwimLang.T("Χεριές"), strokes > 0 ? strokes.ToString("0", CultureInfo.InvariantCulture) : "–", "", "" },
+                new[] { SwimLang.T("Συχνότητα"), Num(a.StrokeRate, "0.0"), SwimLang.T("κ/λ"), "" },
+                new[] { SwimLang.T("Μήκος κύκλου"), Num(a.CycleLength, "0.00"), "m", "≈" },
+                new[] { SwimLang.T("Διακύμ. ταχ."), Num(a.SpeedVariation, "0"), "%", "" }
+            };
+
+            for (int k = 0; k < values.Length; k++)
+            {
+                float x = P.X + 22 + k * cw;
+                using (SolidBrush dim = new SolidBrush(SwimTheme.Dim))
+                    SwimTheme.Tracked(g, SwimLang.Upper(values[k][0]), Px(10.5f, FontStyle.Bold), dim, x, y0, 0.1f);
+                float xx = x - 3;
+                if (values[k][3].Length > 0 && values[k][1] != "–")
+                {
+                    Say(g, "≈", Light(22), SwimTheme.Warn, xx, y0 + 20);
+                    xx += g.MeasureString("≈", Light(22)).Width - 6;
+                }
+
+                Font vf = Light(28);
+                Say(g, values[k][1], vf, SwimTheme.Text, xx, y0 + 15);
+                if (values[k][2].Length > 0)
+                    Say(g, values[k][2], Px(11.5f), SwimTheme.Dim, xx - 4 + g.MeasureString(values[k][1], vf).Width, y0 + 35);
+            }
+
+            // The speed with its band, the roll, the hips: on the time of the video.
+            speed = ChartStill(g, new RectangleF(P.X + 22, P.Y + 216, P.Width - 44, 300), SwimLang.T("Ταχύτητα"), "m/s  ·  " + SwimLang.T("η σκιά: η ακρίβεια") + " ± " + Num(a.SpeedError, "0.00"),
+                null, 0, Math.Max(3, Math.Ceiling(Max(a.Speed, 0, 0) + 0.5)), 1, v => v.ToString("0", CultureInfo.InvariantCulture), false);
+            List<PointF> hi = new List<PointF>(), lo = new List<PointF>(), curve = new List<PointF>();
+            for (int i = 0; i < a.T.Length; i += 2)
+            {
+                double t = VideoAt(a.T[i]);
+                if (t < 0 || t > length)
+                    continue;
+
+                PointF p = new PointF(speed.X(t), speed.Y(a.Speed[i]));
+                curve.Add(p);
+                if (a.SpeedSigma.Length == a.T.Length && a.SpeedSigma[i] > 0)
+                {
+                    hi.Add(new PointF(p.X, speed.Y(a.Speed[i] + a.SpeedSigma[i])));
+                    lo.Add(new PointF(p.X, speed.Y(a.Speed[i] - a.SpeedSigma[i])));
+                }
+            }
+
+            if (hi.Count > 2)
+                Band(g, hi, lo, Color.FromArgb(70, SwimTheme.Accent));
+            Curve(g, curve, SwimTheme.AccentPale, 2, true, speed.Area.Bottom);
+            using (Pen stroke = new Pen(SwimTheme.Amber, 2))
+            {
+                foreach (double s in a.Strokes)
+                {
+                    double t = VideoAt(s);
+                    if (t >= 0 && t <= length)
+                        g.DrawLine(stroke, speed.X(t), speed.Area.Bottom - 6, speed.X(t), speed.Area.Bottom);
+                }
+            }
+
+            roll = ChartStill(g, new RectangleF(P.X + 22, P.Y + 528, P.Width - 44, 150), SwimLang.T("Ρολάρισμα λεκάνης"), "°",
+                !double.IsNaN(a.RollLeft) && !double.IsNaN(a.RollRight) ? SwimLang.T("αριστερά") + " " + Math.Round(a.RollLeft).ToString(CultureInfo.InvariantCulture) + "°  ·  " + SwimLang.T("δεξιά") + " " + Math.Round(a.RollRight).ToString(CultureInfo.InvariantCulture) + "°" : null,
+                -50, 50, 50, v => v > 0 ? "+" + v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0", CultureInfo.InvariantCulture), true);
+            Curve(g, Points(roll, a.Roll), SwimTheme.AccentPale, 2, false, 0);
+
+            string legend = SwimLang.T("πάνω - κάτω") + " " + Num(a.HeaveSwim * 100, "0.0") + "  ·  " + SwimLang.T("πλάγια") + " " + Num(a.SwaySwim * 100, "0.0") + " cm";
+            hips = ChartStill(g, new RectangleF(P.X + 22, P.Y + 690, P.Width - 44, 150), SwimLang.T("Μετατόπιση ισχίου"), "cm", legend,
+                -6, 6, 6, v => v > 0 ? "+" + v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0", CultureInfo.InvariantCulture), true);
+            if (a.Sway.Length == a.T.Length)
+                Lines(g, hips, a.Sway, 100, SwimTheme.Amber, 1.5f);
+            if (a.Heave.Length == a.T.Length)
+                Lines(g, hips, a.Heave, 100, SwimTheme.AccentPale, 2f);
+
+            // ≈ The distances.
+            RectangleF table = new RectangleF(P.X + 22, P.Y + 852, P.Width - 44, 92);
+            Card(g, table, Color.FromArgb(9, 17, 29), Color.FromArgb(30, 60, 80));
+            using (SolidBrush amber = new SolidBrush(SwimTheme.Amber))
+                SwimTheme.Tracked(g, SwimLang.Upper(SwimLang.T("Αποστάσεις")) + "  ≈", Px(13, FontStyle.Bold), amber, table.X + 18, table.Y + 10, 0.14f);
+            float tw = (table.Width - 36) / 5f;
+            double previous = fromHorn ? zero : a.Motion;
+            for (int k = 0; k < splits.Count; k++)
+            {
+                float x = table.X + 18 + k * tw;
+                double at = splits[k].Value;
+                Say(g, splits[k].Key.ToString(CultureInfo.InvariantCulture) + " m", Px(12, FontStyle.Bold), SwimTheme.Dim, x, table.Y + 40);
+                Say(g, double.IsNaN(at) ? "–" : (at - zero).ToString("0.0", CultureInfo.InvariantCulture), Light(24), SwimTheme.Text, x + 38, table.Y + 32);
+                if (!double.IsNaN(at) && !double.IsNaN(previous) && at > previous)
+                    Say(g, (5 / (at - previous)).ToString("0.00", CultureInfo.InvariantCulture) + " m/s", Px(11.5f), SwimTheme.Amber, x, table.Y + 64);
+                previous = at;
+            }
+
+            Say(g, SwimLang.T("Ταχύτητα, ρολάρισμα, ισχίο, χεριές: αισθητήρας") + (a.Recording != null && a.Recording.Rate > 0 ? " (" + Math.Round(a.Recording.Rate).ToString(CultureInfo.InvariantCulture) + " Hz)" : ""),
+                Px(12), SwimTheme.Faint, P.X + 22, P.Y + 956);
+        }
+
+        private List<PointF> Points(SwimPlot p, double[] y)
+        {
+            List<PointF> pts = new List<PointF>();
+            for (int i = 0; i < a.T.Length && i < y.Length; i += 2)
+            {
+                double t = VideoAt(a.T[i]);
+                if (t >= 0 && t <= length && !double.IsNaN(y[i]))
+                    pts.Add(new PointF(p.X(t), p.Y(y[i])));
+            }
+
+            return pts;
+        }
+
+        /// <summary>A series with gaps (NaN): one line for each part.</summary>
+        private void Lines(Graphics g, SwimPlot p, double[] y, double factor, Color color, float width)
+        {
+            List<PointF> part = new List<PointF>();
+            using (Pen pen = new Pen(color, width) { LineJoin = LineJoin.Round })
+            {
+                for (int i = 0; i < a.T.Length && i < y.Length; i += 2)
+                {
+                    double t = VideoAt(a.T[i]);
+                    bool inside = t >= 0 && t <= length && !double.IsNaN(y[i]);
+                    if (inside)
+                        part.Add(new PointF(p.X(t), p.Y(y[i] * factor)));
+                    if ((!inside || i + 2 >= a.T.Length) && part.Count > 1)
+                        g.DrawLines(pen, part.ToArray());
+                    if (!inside)
+                        part.Clear();
+                }
+            }
+        }
+
+        private SwimPlot ChartStill(Graphics g, RectangleF box, string title, string unit, string right, double v0, double v1, double step, Func<double, string> format, bool zeroLine)
+        {
+            Card(g, box, Color.FromArgb(9, 17, 29), Color.FromArgb(30, 60, 80));
+            string caps = SwimLang.Upper(title);
+            Font tf = Px(13, FontStyle.Bold);
+            using (SolidBrush amber = new SolidBrush(SwimTheme.Amber))
+                SwimTheme.Tracked(g, caps, tf, amber, box.X + 16, box.Y + 10, 0.14f);
+            Say(g, unit, Px(12.5f), SwimTheme.Dim, box.X + 16 + SwimTheme.TrackedWidth(g, caps, tf, 0.14f) + 10, box.Y + 8);
+            if (!string.IsNullOrEmpty(right))
+            {
+                Font rf = Px(12.5f, FontStyle.Bold);
+                Say(g, right, rf, SwimTheme.Text, box.Right - 16 - g.MeasureString(right, rf).Width, box.Y + 8);
+            }
+
+            SwimPlot p = new SwimPlot { Area = new RectangleF(box.X + 44, box.Y + 34, box.Width - 58, box.Height - 52), T0 = 0, T1 = length, V0 = v0, V1 = v1 };
+            Font sf = Px(10.5f);
+            using (Pen grid = new Pen(SwimTheme.GridLine))
+            using (Pen zero0 = new Pen(Color.FromArgb(40, 90, 110)))
+            {
+                for (double v = v0; v <= v1 + 1e-9; v += step)
+                {
+                    float y = p.Y(v);
+                    g.DrawLine(zeroLine && Math.Abs(v) < 1e-9 ? zero0 : grid, p.Area.Left, y, p.Area.Right, y);
+                    string s = format(v);
+                    Say(g, s, sf, SwimTheme.Dim, p.Area.Left - 6 - g.MeasureString(s, sf).Width, y - 7);
+                }
+            }
+
+            // The distances of the swim under the chart (≈), the events as dashed lines.
+            foreach (KeyValuePair<int, double> d in splits)
+            {
+                if (double.IsNaN(d.Value))
+                    continue;
+
+                double t = VideoAt(d.Value);
+                if (t < 0 || t > length)
+                    continue;
+
+                float x = p.X(t);
+                Dashed(g, x, p.Area.Top, p.Area.Bottom, Color.FromArgb(40, 80, 100));
+                string s = "≈" + d.Key.ToString(CultureInfo.InvariantCulture) + " m";
+                Font f = Px(10.5f, FontStyle.Bold);
+                Say(g, s, f, SwimTheme.Dim, x - g.MeasureString(s, f).Width / 2, p.Area.Bottom + 3);
+            }
+
+            return p;
+        }
+        #endregion
+
+        #region The moment
+        private void DrawMoment(Graphics g, double t)
+        {
+            TogetherLayout l = Layout;
+            if (l.Timeline.Height >= 40)
+            {
+                RectangleF track = Track(l.Timeline);
+                float x = TimeX(track, t);
+                RectangleF done = new RectangleF(track.X, track.Y, Math.Max(0, x - track.X), track.Height);
+                using (SolidBrush accent = new SolidBrush(SwimTheme.Accent))
+                    g.FillRectangle(accent, done);
+                using (SolidBrush white = new SolidBrush(SwimTheme.Text))
+                using (Pen ring = new Pen(SwimTheme.Accent, 2))
+                {
+                    g.FillEllipse(white, x - 8, track.Y + track.Height / 2 - 8, 16, 16);
+                    g.DrawEllipse(ring, x - 8, track.Y + track.Height / 2 - 8, 16, 16);
+                }
+
+                string now = a != null ? (SensorAt(t) - zero).ToString("0.00", CultureInfo.InvariantCulture) + " s" : t.ToString("0.00", CultureInfo.InvariantCulture) + " s";
+                Say(g, now, Px(16), SwimTheme.Dim, l.Timeline.X + 20, track.Y - 10);
+            }
+
+            if (a == null)
+                return;
+
+            double s = SensorAt(t);
+            double v = a.SpeedAt(s), r = a.RollAt(s), h = a.HeaveAt(s), dist = SwimImuAnalysis.Interp(a.T, a.Distance, s) + headOffset;
+            bool moving = s >= a.Motion;
+
+            // The values of the moment over the first camera.
+            RectangleF hud = l.Values;
+            string[][] items =
+            {
+                new[] { SwimLang.T("ΧΡΟΝΟΣ"), (s - zero).ToString("0.00", CultureInfo.InvariantCulture), "s" },
+                new[] { SwimLang.T("ΑΠΟΣΤΑΣΗ") + " ≈", moving ? Math.Max(0, Math.Min(25, dist)).ToString("0.0", CultureInfo.InvariantCulture) : "0.0", "m" },
+                new[] { SwimLang.T("ΤΑΧΥΤΗΤΑ"), moving ? Math.Max(0, v).ToString("0.00", CultureInfo.InvariantCulture) : "0.00", "m/s" },
+                new[] { SwimLang.T("ΡΟΛΑΡΙΣΜΑ"), double.IsNaN(r) ? "–" : Math.Abs(r).ToString("0", CultureInfo.InvariantCulture) + "°", r > 2 ? SwimLang.T("αριστερά") : r < -2 ? SwimLang.T("δεξιά") : "" },
+                new[] { SwimLang.T("ΙΣΧΙΟ"), double.IsNaN(h) ? "–" : (h * 100).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture), double.IsNaN(h) ? "" : "cm" }
+            };
+
+            float x0 = hud.X + 18, w = (hud.Width - 36) / items.Length;
+            for (int k = 0; k < items.Length; k++)
+            {
+                float x = x0 + k * w;
+                using (SolidBrush dim = new SolidBrush(SwimTheme.Dim))
+                    SwimTheme.Tracked(g, items[k][0], Px(11, FontStyle.Bold), dim, x, hud.Y + 14, 0.12f);
+                Font vf = Light(36);
+                Say(g, items[k][1], vf, SwimTheme.Text, x - 3, hud.Y + 36);
+                if (items[k][2].Length > 0)
+                    Say(g, items[k][2], Px(13), SwimTheme.Dim, x - 4 + g.MeasureString(items[k][1], vf).Width, hud.Y + 66);
+            }
+
+            // A line at the moment on each chart, the value of the speed beside it.
+            Cursor(g, speed, t, moving ? v : 0, true);
+            Cursor(g, roll, t, r, false);
+            Cursor(g, hips, t, double.IsNaN(h) ? double.NaN : h * 100, false);
+        }
+
+        private void Cursor(Graphics g, SwimPlot p, double t, double value, bool label)
+        {
+            if (p == null || t < 0 || t > length)
+                return;
+
+            float x = p.X(t);
+            using (Pen line = new Pen(Color.FromArgb(230, 255, 255, 255), 1.5f))
+                g.DrawLine(line, x, p.Area.Top, x, p.Area.Bottom);
+            if (double.IsNaN(value))
+                return;
+
+            float y = p.Y(value);
+            using (SolidBrush dot = new SolidBrush(SwimTheme.Text))
+            using (Pen ring = new Pen(SwimTheme.Accent, 2))
+            {
+                g.FillEllipse(dot, x - 5, y - 5, 10, 10);
+                g.DrawEllipse(ring, x - 5, y - 5, 10, 10);
+            }
+
+            if (!label)
+                return;
+
+            string s = value.ToString("0.00", CultureInfo.InvariantCulture);
+            Font f = Light(30);
+            float lx = x + 10 + g.MeasureString(s, f).Width > p.Area.Right ? x - 10 - g.MeasureString(s, f).Width : x + 10;
+            Say(g, s, f, SwimTheme.Text, lx, Math.Max(p.Area.Top, y - 46));
+        }
+        #endregion
+    }
+}

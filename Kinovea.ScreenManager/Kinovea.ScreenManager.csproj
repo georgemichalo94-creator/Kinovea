@@ -1167,6 +1167,8 @@
     <Compile Include="SwimAnalysis\SwimImuCalibration.cs" />
     <Compile Include="SwimAnalysis\SwimSensorTrack.cs" />
     <Compile Include="SwimAnalysis\SwimTakeAutoVideos.cs" />
+    <Compile Include="SwimAnalysis\SwimTakeTogether.cs" />
+    <Compile Include="SwimAnalysis\SwimSensorPaint.cs" />
     <Compile Include="SwimAnalysis\FormSwimSensorResults.cs">
       <SubType>Form</SubType>
     </Compile>

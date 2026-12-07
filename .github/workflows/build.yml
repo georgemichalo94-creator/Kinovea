@@ -463,7 +463,7 @@ jobs:
     - name: Swim motion sensor
       continue-on-error: true
       shell: pwsh
-      timeout-minutes: 6
+      timeout-minutes: 12
       run: |
         # (2.55.0) The motion sensor (Movesense Flash): its recordings (SBEM) read from the real test files of Movesense's tools as their
         # sbem2json reads them, a log cut in the middle, the time of day of its clock; the conversation with a fictional sensor over GSP
