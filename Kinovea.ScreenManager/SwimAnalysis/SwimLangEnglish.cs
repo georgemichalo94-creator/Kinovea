@@ -3546,6 +3546,12 @@ namespace Kinovea.ScreenManager
             { "2. Ακούμπησέ τον σε ένα τραπέζι και άφησέ τον ακίνητο 3 δευτερόλεπτα σε κάθε μία από τις 6 πλευρές του: πάνω, κάτω και τις 4 πλάγιες.", "2. Put it on a table and leave it still for 3 seconds on each of its 6 sides: top, bottom and the 4 edges." },
             { "3. Πάτα «Τέλος»: η καταγραφή κατεβαίνει και βγαίνει η διόρθωση.", "3. Click \"End\": the recording comes down and the correction comes out." },
             { "Ξεκίνα", "Start" },
+            { "ΑΙΣΘΗΤΗΡΑΣ", "SENSOR" },
+            { "ΜΕΓΙΣΤΗ", "HIGHEST" },
+            { "ΔΙΑΚΥΜΑΝΣΗ", "VARIATION" },
+            { "ΡΟΛΑΡΙΣΜΑ Α/Δ", "ROLL L/R" },
+            { "ΑΚΡΙΒΕΙΑ ±", "ACCURACY ±" },
+            { "αισθητήρας", "sensor" },
             { "Όχι τώρα: ο αισθητήρας γράφει μια εγγραφή των καμερών ή βαθμονομείται ήδη.", "Not now: the sensor is recording a recording of the cameras or is being calibrated already." },
         };
     }

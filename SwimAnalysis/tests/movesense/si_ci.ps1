@@ -34,7 +34,7 @@ public class SynthAttempt
 {
     public double[] T, V, X, Roll;
     public float[] Acc, Gyro;
-    public double Signal = double.NaN, Reaction, Release = double.NaN, Entry = double.NaN, Breakout, Touch;
+    public double Signal = double.NaN, Reaction, Release = double.NaN, Entry = double.NaN, Breakout, Touch, PushOff = double.NaN;
     public List<KeyValuePair<double, double>> Splits = new List<KeyValuePair<double, double>>();
     public int TrueStrokes;
 }
@@ -108,6 +108,7 @@ public static class SynthSwim
         {
             double PUSH = 2.0, OFF = 2.35; brk = 4.6;
             r.Reaction = PUSH;
+            r.PushOff = OFF;
             for (int i = 0; i < n; i++)
             {
                 double x = t[i];
@@ -206,6 +207,41 @@ public static class SynthSwim
             splits.Add(new KeyValuePair<double, double>(s.Touch, 24.3));
         }
         return SwimImuAnalysis.Analyze(rec, "fs", s.Signal, splits, double.NaN);
+    }
+
+    /// <summary>
+    /// The sensor on the swim of a video (SwimSensorTrack): the video starts its time at the horn (a dive) or at the end of the push (from
+    /// the water), its entry and its distances marked there; the clock of the sensor is set on the swim by itself.
+    /// </summary>
+    public static SwimSensorSwim OnVideo(SynthAttempt s, bool push, double entryLate, out double origin)
+    {
+        origin = push ? s.PushOff : s.Signal;
+        SwimImuRecording rec = new SwimImuRecording { Time = s.T, Acc = (float[])s.Acc.Clone(), Gyro = s.Gyro, Stream = "MeasIMU6" };
+        SwimSensorTrack track = new SwimSensorTrack { Recording = rec, Style = "fs" };
+        SwimTechPhase p = new SwimTechPhase { Id = "swim-1", SwimTest = true };
+        if (!push)
+            p.Entry = s.Entry - origin + entryLate;
+        SwimTest25 swim = new SwimTest25 { Push = push, Pool = 25, Computed = new SwimComputed() };
+        foreach (KeyValuePair<double, double> k in s.Splits)
+            swim.Computed.Rows.Add(new SwimRow { D = (int)k.Value, T = k.Key - origin });
+        swim.Computed.Rows.Add(new SwimRow { D = 25, T = s.Touch - origin });
+        p.Swim = swim;
+        return track.Swim(p, "fs");
+    }
+
+    /// <summary>The speed of the sensor on the time of the video against the truth (rms, from the entry or the push to the touch).</summary>
+    public static double RmsOnVideo(SynthAttempt s, SwimSensorSwim v, double origin)
+    {
+        double from = !double.IsNaN(s.Entry) ? s.Entry : s.Reaction + 0.4, sum = 0;
+        int c = 0;
+        for (int i = 0; i < s.T.Length; i++)
+        {
+            if (s.T[i] < from || s.T[i] > s.Touch) continue;
+            double d = v.SpeedAt(s.T[i] - origin) - s.V[i];
+            sum += d * d;
+            c++;
+        }
+        return c > 0 ? Math.Sqrt(sum / c) : double.NaN;
     }
 
     /// <summary>The analysis with the distances of the video of a recording whose accelerometer was calibrated (its zero taken out).</summary>
@@ -370,6 +406,20 @@ public static class SynthSwim
   $few = [object[]]@([System.Collections.Generic.List[double[]]]::new(), $null)
   $none = $tCal.GetMethod('Fit').Invoke($null, $few)
   Check ($null -eq $none -and "$($few[1])" -like '*6 are needed*') ('without six sides no calibration: «' + $few[1] + '»')
+  # ---- (2.55.0) The sensor on the time of the video: a dive set by its entry, a push from the water set by the end of its push; the
+  # speed on the time of the video against the truth. The entry marked one frame late (50 fps): how much a frame costs at the entry.
+  foreach ($case in @(@{ push = $false; late = 0.0; max = 0.06 }, @{ push = $false; late = 0.02; max = 0.12 }, @{ push = $true; late = 0.0; max = 0.06 })) {
+    $push = $case.push
+    $sv = [SynthSwim]::Make($push, $(if ($push) { 6 } else { 4 }), $(if ($push) { -0.4 } else { 0.7 }), [double[]]@(0.0, 0.0, 0.0))
+    $origin = 0.0
+    $on = [SynthSwim]::OnVideo($sv, $push, [double]$case.late, [ref]$origin)
+    $what = if ($push) { 'a push from the water' } elseif ($case.late -gt 0) { 'a dive, its entry marked one frame late' } else { 'a dive' }
+    if ($null -eq $on) { Check $false ('the sensor on the time of the video, ' + $what + ': none'); continue }
+    $rmsV = [SynthSwim]::RmsOnVideo($sv, $on, $origin)
+    $want = if ($push) { 'push-off' } else { 'entry' }
+    Check ($on.AlignedBy -eq $want -and [Math]::Abs($on.Offset - $origin) -lt (0.02 + $case.late) -and $rmsV -lt $case.max -and $on.Distances -eq 5 -and $on.SigmaAt(5.0) -gt 0) ('the sensor on the time of the video, ' + $what + ': set by its ' + $on.AlignedBy + ' (' + (R2 ($on.Offset - $origin)) + ' s off), the speed within ' + (R2 $rmsV) + ' m/s, ' + $on.Distances + ' distances')
+  }
+
   $c = [SynthSwim]::Make($false, 4, 0.7, [double[]]@(0.0, 0.0, 0.0))
   $an0 = [SynthSwim]::Run($c, $true)
   [SynthSwim]::Clip($c, 2.2 * 9.80665)

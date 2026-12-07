@@ -662,6 +662,28 @@ namespace Kinovea.ScreenManager
             RaiseChanged();
         }
 
+        /// <summary>(2.55.0) The log of the motion sensor of the recording whose camera made this video ("" when none).</summary>
+        public static string SensorLogOf(string videoPath)
+        {
+            if (string.IsNullOrEmpty(videoPath))
+                return "";
+
+            lock (locker)
+            {
+                for (int i = Data.Takes.Count - 1; i >= 0; i--)
+                {
+                    SwimTake take = Data.Takes[i];
+                    if (take.Sensor == null || string.IsNullOrEmpty(take.Sensor.Path))
+                        continue;
+
+                    if (take.Cameras.Any(c => c.Targets != null && c.Targets.Any(x => string.Equals(x, videoPath, StringComparison.OrdinalIgnoreCase))))
+                        return take.Sensor.Path;
+                }
+            }
+
+            return "";
+        }
+
         /// <summary>(2.55.0) A copy of a recording (null: gone).</summary>
         public static SwimTake Find(string takeId)
         {

@@ -98,6 +98,13 @@ namespace Kinovea.ScreenManager
 
             /// <summary>(2.54.1) A swim of 25 m compared with another one: the name of that one (beside its dashes on the chart).</summary>
             public string CompareLabel;
+
+            /// <summary>
+            /// (2.55.0) The line of the speed is the motion sensor's: its uncertainty at a time (1 σ, m/s) and its typical value (the «±»
+            /// beside the title of the chart). Null without a sensor.
+            /// </summary>
+            public Func<double, double> SpeedBand;
+            public double SpeedBandTypical;
         }
 
         /// <summary>
@@ -495,6 +502,7 @@ namespace Kinovea.ScreenManager
             {
                 SwimPanel(d, p, k, u, marks);
                 CompareSwim(d, p);
+                SensorPanel(d, p);
             }
 
             // The part drawn: from a little before the first event to a little after the last one, inside the window of the phase (the
@@ -639,6 +647,60 @@ namespace Kinovea.ScreenManager
             Monotone tail = SegmentLine(mx, my, first, Math.Max(0, before(first)));
             d.Speed = t => t <= first ? before(t) : tail.At(t);
             d.SpeedTo = Math.Max(d.SpeedTo, tail.Last);
+        }
+
+        /// <summary>
+        /// (2.55.0) A swim with the motion sensor (its log next to the video, SwimSensorTrack): the line of the speed is the sensor's — the
+        /// speed of the hips at each moment, through the distances of the video — with its band (1 σ); a group of its values: the highest
+        /// speed, the variation of the speed in the clean swimming, the roll of the hips to each side, the «±» of the speed. The means of
+        /// the segments stay the video's. Without a log nothing changes.
+        /// </summary>
+        private void SensorPanel(PanelData d, SwimTechPhase p)
+        {
+            SwimSensorSwim s = SwimSensorTrack.SwimOf(videoPath, p, Race != null ? Race.Style : null);
+            if (s == null)
+                return;
+
+            SwimImuAnalysis a = s.Analysis;
+            double from = s.From, to = p.Swim.Final.HasValue ? Math.Min(s.To, p.Swim.Final.Value) : s.To;
+            if (to <= from + 0.5)
+                return;
+
+            d.Speed = t => t < from ? 0 : Math.Max(0, s.SpeedAt(t));
+            d.SpeedFrom = Math.Min(0, from);
+            d.SpeedTo = to;
+            d.SpeedBand = t => t < from ? 0 : s.SigmaAt(t);
+            d.SpeedBandTypical = a.SpeedError;
+
+            PanelGroup g = new PanelGroup { Title = SwimLang.T("ΑΙΣΘΗΤΗΡΑΣ") };
+            double best = 0, bestAt = from;
+            for (int i = 0; i < a.T.Length; i++)
+            {
+                double t = s.OnSwim(a.T[i]);
+                if (t >= from && t <= to && a.Speed[i] > best)
+                {
+                    best = a.Speed[i];
+                    bestAt = t;
+                }
+            }
+
+            AddValue(g, SwimLang.T("ΜΕΓΙΣΤΗ"), best > 0 ? best : (double?)null, "0.00", "m/s", bestAt, 0);
+            AddValue(g, SwimLang.T("ΔΙΑΚΥΜΑΝΣΗ"), a.SpeedVariation, "0", "%", to, 0);
+            if (!double.IsNaN(a.RollLeft) && !double.IsNaN(a.RollRight))
+            {
+                double rollAt = a.Strokes.Count > 2 ? s.OnSwim(a.Strokes[2]) : to;
+                g.Values.Add(new PanelValue
+                {
+                    Label = SwimLang.T("ΡΟΛΑΡΙΣΜΑ Α/Δ"),
+                    Text = a.RollLeft.ToString("0", CultureInfo.InvariantCulture) + "/" + a.RollRight.ToString("0", CultureInfo.InvariantCulture),
+                    Unit = "°",
+                    At = rollAt
+                });
+            }
+
+            AddValue(g, SwimLang.T("ΑΚΡΙΒΕΙΑ ±"), a.SpeedError, "0.00", "m/s", from, 0);
+            if (g.Values.Count > 0)
+                d.Groups.Add(g);
         }
 
         /// <summary>
@@ -1118,7 +1180,11 @@ namespace Kinovea.ScreenManager
             float tw = SwimTheme.TrackedWidth(g, SwimLang.T("ΤΑΧΥΤΗΤΑ"), titleFont, 0.16f);
             SwimTheme.CapsIn(g, SwimLang.T("ΤΑΧΥΤΗΤΑ"), titleFont, SwimTheme.Amber, new RectangleF(box.X + 20, box.Y + 10, tw + 8, 26), StringAlignment.Near, 0.16f);
             using (SolidBrush dim = new SolidBrush(SwimTheme.Dim))
-                g.DrawString("m/s", SwimTheme.Ui(13f, FontStyle.Regular), dim, box.X + 20 + tw + 16, box.Y + 11);
+            {
+                // (2.55.0) The line of the motion sensor: said beside the unit, with its «±».
+                string unit = d.SpeedBand != null ? "m/s · " + SwimLang.T("αισθητήρας") + (d.SpeedBandTypical > 0 ? " ±" + d.SpeedBandTypical.ToString("0.00", CultureInfo.InvariantCulture) : "") : "m/s";
+                g.DrawString(unit, SwimTheme.Ui(13f, FontStyle.Regular), dim, box.X + 20 + tw + 16, box.Y + 11);
+            }
 
             RectangleF plot = RectangleF.FromLTRB(box.X + 56, box.Y + 56, box.Right - 24, box.Bottom - 40);
             double top = Math.Max(1.0, d.SpeedTop);
@@ -1312,7 +1378,8 @@ namespace Kinovea.ScreenManager
                 double lo = Math.Max(d.T0, d.SpeedFrom), hi = Math.Min(d.ChartTo, d.SpeedTo), end = Math.Min(now, hi);
                 List<PointF> pts = new List<PointF>();
                 double best = -1, bestT = lo;
-                const int samples = 240;
+                // (2.55.0) The line of a sensor has the cycles in it: more points.
+                int samples = d.SpeedBand != null ? 600 : 240;
                 for (int i = 0; i <= samples; i++)
                 {
                     double t = lo + (hi - lo) * i / samples;
@@ -1329,6 +1396,31 @@ namespace Kinovea.ScreenManager
 
                 if (end > lo && (pts.Count == 0 || px(end) > pts[pts.Count - 1].X + 0.5f))
                     pts.Add(new PointF(px(end), py(Math.Abs(d.Speed(end)))));
+
+                if (pts.Count >= 2 && d.SpeedBand != null)
+                {
+                    // (2.55.0) The band of the sensor (1 σ) around its line, as far as now.
+                    List<PointF> upper = new List<PointF>(), lower = new List<PointF>();
+                    for (int i = 0; i <= samples; i++)
+                    {
+                        double t = lo + (hi - lo) * i / samples;
+                        if (t > end)
+                            t = end;
+                        double v = Math.Abs(d.Speed(t)), b = Math.Max(0, d.SpeedBand(t));
+                        upper.Add(new PointF(px(t), py(v + b)));
+                        lower.Add(new PointF(px(t), py(Math.Max(0, v - b))));
+                        if (t >= end)
+                            break;
+                    }
+
+                    lower.Reverse();
+                    upper.AddRange(lower);
+                    if (upper.Count >= 4)
+                    {
+                        using (SolidBrush band = new SolidBrush(Color.FromArgb(52, SwimTheme.Accent)))
+                            g.FillPolygon(band, upper.ToArray());
+                    }
+                }
 
                 if (pts.Count >= 2)
                 {
