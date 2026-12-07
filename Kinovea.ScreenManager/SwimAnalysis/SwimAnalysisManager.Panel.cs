@@ -57,6 +57,9 @@ namespace Kinovea.ScreenManager
         private sealed class PanelSegment
         {
             public double From, To, Speed;
+
+            /// <summary>(2.54.1) A swim of 25 m: the speed of the same 5 m of its comparison (dashed on its chart, as in the report).</summary>
+            public double? Compare;
         }
 
         private sealed class PanelData
@@ -92,6 +95,9 @@ namespace Kinovea.ScreenManager
 
             /// <summary>The time of the last thing of the phase (its end: all the values shown).</summary>
             public double Last;
+
+            /// <summary>(2.54.1) A swim of 25 m compared with another one: the name of that one (beside its dashes on the chart).</summary>
+            public string CompareLabel;
         }
 
         /// <summary>
@@ -486,7 +492,10 @@ namespace Kinovea.ScreenManager
             // (2.54.0) A swim of 25 m: its 25 m as the report has them (the segments of 5 m of its race, the 20, the touch, the rate, the length,
             // the ΔΑΚ) and the line of the speed on to the touch.
             if (p.SwimTest && p.Swim != null && p.Swim.Computed != null)
+            {
                 SwimPanel(d, p, k, u, marks);
+                CompareSwim(d, p);
+            }
 
             // The part drawn: from a little before the first event to a little after the last one, inside the window of the phase (the
             // window of a training attempt lasts 25 s after its origin: its events would be squeezed into a corner).
@@ -512,7 +521,7 @@ namespace Kinovea.ScreenManager
 
             d.Last = Math.Max(d.T1, lastEvent);
 
-            d.SpeedTop = d.Segments.Count > 0 ? d.Segments.Max(s => s.Speed) : 0;
+            d.SpeedTop = d.Segments.Count > 0 ? d.Segments.Max(s => Math.Max(s.Speed, s.Compare ?? 0)) : 0;
             if (d.Speed != null)
             {
                 for (int i = 0; i <= 200; i++)
@@ -630,6 +639,34 @@ namespace Kinovea.ScreenManager
             Monotone tail = SegmentLine(mx, my, first, Math.Max(0, before(first)));
             d.Speed = t => t <= first ? before(t) : tail.At(t);
             d.SpeedTo = Math.Max(d.SpeedTo, tail.Last);
+        }
+
+        /// <summary>
+        /// (2.54.1) The comparison of a swim (SwimRace.SwimTestCompare) on its chart of the speed, as the report has it: the speed of each
+        /// 5 m of the other swim dashed on the segment of the same 5 m of this one, and the name of the other swim. Nothing without one.
+        /// </summary>
+        private void CompareSwim(PanelData d, SwimTechPhase p)
+        {
+            SwimTestSnapshot other;
+            if (Race == null || Race.SwimTestCompare == null || !Race.SwimTestCompare.TryGetValue(p.Id, out other) || other == null)
+                return;
+
+            bool any = false;
+            foreach (SwimRow row in p.Swim.Computed.Rows)
+            {
+                double v;
+                double? from = row.PrevD == 0 ? 0 : p.Swim.TimeAt(row.PrevD);
+                if (!row.T.HasValue || !from.HasValue || !other.Speeds.TryGetValue(row.D, out v) || !(v > 0))
+                    continue;
+                PanelSegment s = d.Segments.FirstOrDefault(q => Math.Abs(q.From - from.Value) < 1e-9 && Math.Abs(q.To - row.T.Value) < 1e-9);
+                if (s == null)
+                    continue;
+                s.Compare = v;
+                any = true;
+            }
+
+            if (any)
+                d.CompareLabel = other.Label(Race);
         }
 
         /// <summary>
@@ -1151,6 +1188,53 @@ namespace Kinovea.ScreenManager
                     float tx = (a + b) / 2 - ts.Width / 2;
                     g.DrawString(text, segFont, amber, tx, ty);
                     segmentLabels.Add(new RectangleF(tx, ty, ts.Width, ts.Height));
+                }
+            }
+
+            // (2.54.1) A swim compared with another one, as the report has it: the speed of each 5 m of the other swim dashed on the same
+            // segment, its value on the side away from the value of this swim (none where it would cover one), the name of the other swim at
+            // the top right of the chart.
+            if (d.Segments.Any(q => q.Compare.HasValue))
+            {
+                Color grey = Color.FromArgb(138, 151, 166);
+                Font cmpFont = SwimTheme.Ui(11.5f, FontStyle.Regular);
+                using (Pen dashed = new Pen(grey, 2.2f) { DashStyle = DashStyle.Dash })
+                using (SolidBrush greyBrush = new SolidBrush(grey))
+                {
+                    foreach (PanelSegment s in d.Segments.Where(q => q.Compare.HasValue && q.To <= now + 1e-6 && q.From < d.ChartTo))
+                    {
+                        float a = px(Math.Max(d.T0, s.From)), b = px(Math.Min(d.ChartTo, s.To)), y = py(s.Compare.Value);
+                        if (b - a < 4)
+                            continue;
+                        g.DrawLine(dashed, a + 2, y, b - 2, y);
+                        string text = s.Compare.Value.ToString("0.00", CultureInfo.InvariantCulture);
+                        SizeF ts = g.MeasureString(text, cmpFont);
+                        float tx = (a + b) / 2 - ts.Width / 2;
+                        float under = Math.Min(plot.Bottom - ts.Height, y + 3), over = Math.Max(plot.Top + 2, y - ts.Height - 1);
+                        bool below = s.Compare.Value <= s.Speed;
+                        RectangleF first = new RectangleF(tx, below ? under : over, ts.Width, ts.Height);
+                        RectangleF second = new RectangleF(tx, below ? over : under, ts.Width, ts.Height);
+                        RectangleF? at = !segmentLabels.Any(q => q.IntersectsWith(first)) ? first
+                            : !segmentLabels.Any(q => q.IntersectsWith(second)) ? second : (RectangleF?)null;
+                        if (!at.HasValue)
+                            continue;
+                        g.DrawString(text, cmpFont, greyBrush, at.Value.X, at.Value.Y);
+                        segmentLabels.Add(at.Value);
+                    }
+
+                    if (!string.IsNullOrEmpty(d.CompareLabel))
+                    {
+                        float right = box.Right - 20, left = box.X + 20 + tw + 70;
+                        SizeF ls = g.MeasureString(d.CompareLabel, cmpFont);
+                        float lw = Math.Min(ls.Width + 2, right - left - 30);
+                        if (lw > 30)
+                        {
+                            float lx = right - lw, ly = box.Y + 14;
+                            g.DrawLine(dashed, lx - 30, ly + ls.Height / 2, lx - 6, ly + ls.Height / 2);
+                            using (StringFormat trim = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+                                g.DrawString(d.CompareLabel, cmpFont, greyBrush, new RectangleF(lx, ly, lw, ls.Height + 2), trim);
+                        }
+                    }
                 }
             }
 

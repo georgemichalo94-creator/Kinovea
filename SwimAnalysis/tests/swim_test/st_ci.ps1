@@ -135,11 +135,11 @@ function Panel($p) {
   $d = $mt.GetMethod('BuildPanel', $all).Invoke($m, [object[]]@((B $p)))
   $vals = @()
   foreach ($g in (F $d 'Groups')) { foreach ($v in (F $g 'Values')) { $vals += [ordered]@{ g = [string](F $g 'Title'); l = [string](F $v 'Label'); t = [string](F $v 'Text') } } }
-  $segs = @(); foreach ($sg in (F $d 'Segments')) { $segs += [ordered]@{ from = (F $sg 'From'); to = (F $sg 'To'); v = (F $sg 'Speed') } }
+  $segs = @(); foreach ($sg in (F $d 'Segments')) { $segs += [ordered]@{ from = (F $sg 'From'); to = (F $sg 'To'); v = (F $sg 'Speed'); cmp = (F $sg 'Compare') } }
   $events = @(); foreach ($e in (F $d 'Events')) { $events += [string]$e.GetType().GetField('Label', $all).GetValue($e) }
   $lines = @(); foreach ($e in (F $d 'Lines')) { $lines += [string]$e.GetType().GetField('Label', $all).GetValue($e) }
   $measured = @(); foreach ($e in (F $d 'Measured')) { $measured += [string]$e.GetType().GetField('Label', $all).GetValue($e) }
-  return [ordered]@{ values = $vals; segments = $segs; main = (F $d 'MainTime'); mainLabel = [string](F $d 'MainLabel'); events = $events; lines = $lines; measured = $measured }
+  return [ordered]@{ values = $vals; segments = $segs; main = (F $d 'MainTime'); mainLabel = [string](F $d 'MainLabel'); events = $events; lines = $lines; measured = $measured; cmpLabel = [string](F $d 'CompareLabel') }
 }
 function PanelValue($panel, $group, $label) { foreach ($v in $panel.values) { if ($v.g -eq $group -and $v.l -eq $label) { return $v.t } }; return $null }
 function Pictures($name, $p, $moments) {
@@ -320,6 +320,13 @@ try {
   $best = $mt.GetMethod('BestPhase', $all).Invoke($m, [object[]]@([Enum]::Parse($tKind, 'Start')))
   Check ($null -ne $best -and $best.Id -eq $ps2[0].Id) 'the best swim is the fastest (its panel at the end of the video, its slides)'
   $panel2 = Panel $ps2[1]
+  # (2.54.1) The comparison on the chart of the speed of the video, as in the report: the speed of each 5 m of the first swim dashed
+  # on the same 5 m of the second, its name; nothing on the first (no comparison).
+  $segs2 = @($panel2.segments); $badCmp = @()
+  for ($i = 0; $i -lt $segs2.Count; $i++) { $want = $snap.Speeds[5 * ($i + 1)]; if (-not (Near $segs2[$i].cmp $want 1e-9)) { $badCmp += ('' + (5 * ($i + 1)) + ': ' + $segs2[$i].cmp + ' / ' + $want) } }
+  $panel1 = Panel $ps2[0]
+  Check ($segs2.Count -eq 5 -and $badCmp.Count -eq 0 -and $panel2.cmpLabel -eq 'Κολύμβηση 1' -and @($panel1.segments | Where-Object { $null -ne $_.cmp }).Count -eq 0 -and [string]::IsNullOrEmpty($panel1.cmpLabel)) ('the comparison on the chart of the speed of the video: ' + $segs2.Count + ' segments, ' + $panel2.cmpLabel + $(if ($badCmp.Count) { ', ' + ($badCmp -join '; ') } else { '' }))
+  Pictures 'two25' $ps2[1] @(6000, 13500)
   $eq2 = EqRace $race2 $ps2[1]; $eqc2 = $tCalc.GetMethod('Compute').Invoke($null, [object[]]@((B $eq2), (B $timing), $rounding))
   SameAsRace 'two25' $ps2[1].Swim $eqc2
   Save 'two25' $race2 $c2 $ps2[1] $eq2 $eqc2 $panel2
