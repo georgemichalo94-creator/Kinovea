@@ -288,6 +288,42 @@ namespace Kinovea.ScreenManager
         {
             get { return Cameras.Count > 0 && Cameras.All(c => c.Done); }
         }
+
+        /// <summary>(2.55.0) The motion sensor of the recording (null: none).</summary>
+        public SwimTakeSensor Sensor;
+    }
+
+    /// <summary>
+    /// (Swim 2.55.0) The motion sensor (Movesense) of a recording: which one, when it recorded, its log on the sensor and the file of
+    /// the log once downloaded (next to the videos of the recording).
+    /// </summary>
+    public class SwimTakeSensor
+    {
+        /// <summary>Its Bluetooth name ("Movesense 233830000123") and its serial number.</summary>
+        public string Name = "";
+        public string Serial = "";
+        public int Rate;
+
+        /// <summary>When it started and stopped recording (the clock of the computer).</summary>
+        public DateTime Start = DateTime.MinValue;
+        public DateTime Stop = DateTime.MinValue;
+
+        /// <summary>The log of the recording on the sensor (0 while not known) and its size.</summary>
+        public uint LogId;
+        public long Size;
+
+        /// <summary>The file of the log (SBEM) once downloaded, "" before.</summary>
+        public string Path = "";
+
+        /// <summary>Why there is no log, "" when all went well or it is still to come.</summary>
+        public string Problem = "";
+
+        /// <summary>The log is on the sensor and not downloaded yet.</summary>
+        [JsonIgnore]
+        public bool Pending
+        {
+            get { return LogId > 0 && string.IsNullOrEmpty(Path) && string.IsNullOrEmpty(Problem); }
+        }
     }
 
     /// <summary>(Swim 2.21.0) What is kept between the sessions: the details of the next recordings, the folder, the recordings.</summary>
@@ -469,6 +505,7 @@ namespace Kinovea.ScreenManager
         /// </summary>
         public static void Started(string alias, string serial, string model, DateTime commandTime)
         {
+            string startedId;
             lock (locker)
             {
                 SwimTakeLog d = Data;
@@ -481,6 +518,7 @@ namespace Kinovea.ScreenManager
                 }
 
                 take.Cameras.Add(new SwimTakeCamera { Alias = alias ?? "", Serial = serial ?? "", Model = model ?? "" });
+                startedId = created ? take.Id : null;
 
                 // (2.22.0) A continuous recording: its parts (the first athlete of the order from now), with all its cameras.
                 if (take.IsContinuous)
@@ -499,6 +537,10 @@ namespace Kinovea.ScreenManager
             log.DebugFormat("Recording of the camera \"{0}\" kept.", alias);
             Save();
             RaiseChanged();
+
+            // (2.55.0) A new recording: the motion sensor records with it (when it is on).
+            if (startedId != null)
+                SwimSensorAttempts.TakeStarted(startedId);
         }
 
         /// <summary>
@@ -577,6 +619,7 @@ namespace Kinovea.ScreenManager
         /// <summary>A camera stopped: the end of its recording.</summary>
         public static void Stopped(string alias, DateTime time)
         {
+            string stoppedId;
             lock (locker)
             {
                 SwimTake take = Data.Takes.LastOrDefault(t => !t.IsPart && t.Cameras.Any(c => c.Alias == alias));
@@ -585,6 +628,7 @@ namespace Kinovea.ScreenManager
 
                 bool first = take.Stop == DateTime.MinValue;
                 take.Stop = time;
+                stoppedId = first ? take.Id : null;
 
                 // (2.22.0) The part of the athlete of the end: it ends with the first camera that stops (it is cut to the end of the files).
                 if (first && take.IsContinuous)
@@ -593,6 +637,39 @@ namespace Kinovea.ScreenManager
 
             Save();
             RaiseChanged();
+
+            // (2.55.0) The first camera that stops ends the recording of the motion sensor (it closes its log and comes down).
+            if (stoppedId != null)
+                SwimSensorAttempts.TakeStopped(stoppedId);
+        }
+
+        /// <summary>(2.55.0) The motion sensor of a recording, changed and saved (a recording that is gone: nothing).</summary>
+        public static void SetSensor(string takeId, Action<SwimTakeSensor> change)
+        {
+            lock (locker)
+            {
+                SwimTake take = Data.Takes.FirstOrDefault(t => t.Id == takeId);
+                if (take == null || change == null)
+                    return;
+
+                if (take.Sensor == null)
+                    take.Sensor = new SwimTakeSensor();
+
+                change(take.Sensor);
+            }
+
+            Save();
+            RaiseChanged();
+        }
+
+        /// <summary>(2.55.0) A copy of a recording (null: gone).</summary>
+        public static SwimTake Find(string takeId)
+        {
+            lock (locker)
+            {
+                SwimTake take = Data.Takes.FirstOrDefault(t => t.Id == takeId);
+                return take == null ? null : JsonConvert.DeserializeObject<SwimTake>(JsonConvert.SerializeObject(take));
+            }
         }
 
         /// <summary>The details of a recording changed afterwards (a wrong athlete): the names of the videos not found yet follow.</summary>

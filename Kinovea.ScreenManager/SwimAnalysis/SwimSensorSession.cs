@@ -22,6 +22,9 @@ namespace Kinovea.ScreenManager
         Connecting,
         Ready,
         Recording,
+
+        /// <summary>The stop waits for the sensor: the swimmer is still in the water (Bluetooth does not go through water).</summary>
+        OutOfReach,
         Closing,
         Downloading,
         Done,
@@ -38,6 +41,9 @@ namespace Kinovea.ScreenManager
 
         /// <summary>Why there is no log (for the screen); null when there is one.</summary>
         public string Problem;
+
+        /// <summary>The download was stopped by the next attempt: the log stays on the sensor.</summary>
+        public bool Cancelled;
     }
 
     /// <summary>
@@ -57,6 +63,7 @@ namespace Kinovea.ScreenManager
         private long downloaded;
         private long toDownload;
         private DateTime lastProgress = DateTime.MinValue;
+        private volatile bool logging;
 
         /// <summary>The rate of the recording (Hz): 104 or 208 (acc and gyro).</summary>
         public int Rate = 208;
@@ -69,6 +76,9 @@ namespace Kinovea.ScreenManager
 
         /// <summary>A pause of the data of the log this long ends its download (then it is fetched again once).</summary>
         public TimeSpan FetchStall = TimeSpan.FromSeconds(5);
+
+        /// <summary>How long the stop waits for a sensor out of reach (the swimmer still in the water).</summary>
+        public TimeSpan StopWait = TimeSpan.FromMinutes(4);
 
         public SwimSensorHello Hello { get; private set; }
         public int Battery { get; private set; }
@@ -105,6 +115,17 @@ namespace Kinovea.ScreenManager
             get { lock (sync) return stage; }
         }
 
+        /// <summary>The sensor records a recording started here and not closed yet.</summary>
+        public bool Logging
+        {
+            get { return logging; }
+        }
+
+        public bool IsConnected
+        {
+            get { return device.IsConnected; }
+        }
+
         /// <summary>Where it is, in the language of the analysis ("καταγράφει 208 Hz").</summary>
         public string Status
         {
@@ -128,11 +149,11 @@ namespace Kinovea.ScreenManager
             get { lock (sync) return notes.ToList(); }
         }
 
-        /// <summary>Connects, asks who it is and its battery; a recording left on by an earlier attempt is stopped (its log stays).</summary>
+        /// <summary>Connects, asks who it is and its battery; a recording left on by an earlier attempt is closed (its log stays).</summary>
         public async Task<bool> ConnectAsync(CancellationToken token)
         {
             Set(SwimSensorStage.Connecting, SwimLang.T("σύνδεση…"));
-            string why = await ReachAsync(token).ConfigureAwait(false);
+            string why = await ReachAsync(ConnectWait, token).ConfigureAwait(false);
             if (why != null)
             {
                 Set(SwimSensorStage.Failed, SwimLang.T("δεν συνδέθηκε"));
@@ -153,10 +174,17 @@ namespace Kinovea.ScreenManager
             int state = await talk.StateAsync(token).ConfigureAwait(false);
             if (state == SwimGsp.StateLogging)
             {
-                string stop = await talk.StopAsync(false, token).ConfigureAwait(false);
-                Note("a recording left on was stopped" + (stop != null ? ": " + stop : ""));
+                Set(SwimSensorStage.Connecting, SwimLang.T("κλείνει μια παλιά καταγραφή…"));
+                string closed = await CloseLeftOnAsync(token).ConfigureAwait(false);
+                Note("a recording left on was closed" + (closed != null ? ": " + closed : ""));
+                if (closed != null)
+                {
+                    Set(SwimSensorStage.Failed, SwimLang.T("δεν συνδέθηκε"));
+                    return false;
+                }
             }
 
+            logging = false;
             Set(SwimSensorStage.Ready, Battery >= 0 ? SwimLang.F($"έτοιμος · μπαταρία {Battery} %") : SwimLang.T("έτοιμος"));
             return true;
         }
@@ -169,6 +197,17 @@ namespace Kinovea.ScreenManager
                 if (!await ConnectAsync(token).ConfigureAwait(false))
                     return false;
             }
+            else if (logging)
+            {
+                // A recording of before that was not ended here (its recording of the cameras went): its log is closed first.
+                string closed = await CloseLeftOnAsync(token).ConfigureAwait(false);
+                Note("the recording of before was closed first" + (closed != null ? ": " + closed : ""));
+                if (closed != null)
+                {
+                    Set(SwimSensorStage.Failed, SwimLang.T("δεν ξεκίνησε η καταγραφή"));
+                    return false;
+                }
+            }
 
             DateTime now = DateTime.UtcNow;
             string why = await talk.StartAsync(Rate, now, token).ConfigureAwait(false);
@@ -180,18 +219,29 @@ namespace Kinovea.ScreenManager
             }
 
             StartedUtc = now;
+            logging = true;
             Note(string.Format(CultureInfo.InvariantCulture, "recording at {0} Hz from {1:HH:mm:ss.fff} UTC", Rate, now));
             Set(SwimSensorStage.Recording, SwimLang.F($"καταγράφει {Rate} Hz"));
             return true;
         }
 
-        /// <summary>
-        /// Stops the recording and closes its log (a restart), connects again and saves the last log at `path`. The sensor that
-        /// cannot be reached at the stop (the link lost in the water) is asked again: it records on meanwhile.
-        /// </summary>
+        /// <summary>Stops the recording, closes its log (a restart), connects again and saves the last log at `path`.</summary>
         public async Task<SwimSensorResult> StopAsync(string path, CancellationToken token)
         {
-            SwimSensorResult result = new SwimSensorResult { Path = path };
+            List<SwimSensorLogEntry> entries = await CloseAsync(token).ConfigureAwait(false);
+            if (entries == null)
+                return new SwimSensorResult { Path = path, Problem = Status };
+
+            return await SaveAsync(entries.OrderBy(e => e.Id).Last(), path, token).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Stops the recording and closes its log: a restart, then connected again. The logbook after it (its last log is the one of
+        /// this recording); null when it went wrong (Status says why). A sensor that cannot be reached at the stop (the swimmer is
+        /// still in the water: Bluetooth does not go through water) is waited for, StopWait at most: it records on meanwhile.
+        /// </summary>
+        public async Task<List<SwimSensorLogEntry>> CloseAsync(CancellationToken token)
+        {
             StoppedUtc = DateTime.UtcNow;
             Set(SwimSensorStage.Closing, SwimLang.T("κλείνει την καταγραφή…"));
 
@@ -199,11 +249,15 @@ namespace Kinovea.ScreenManager
             if (why != null)
             {
                 Note("stop: " + why);
-                if (await ReachAsync(token).ConfigureAwait(false) == null)
+                Set(SwimSensorStage.OutOfReach, SwimLang.T("περιμένει να βγει από το νερό…"));
+                if (await ReachAsync(StopWait, token).ConfigureAwait(false) == null)
                     why = await talk.StopAsync(true, token).ConfigureAwait(false);
 
                 if (why != null)
-                    return Fail(result, "stop: " + why, SwimLang.T("δεν σταμάτησε η καταγραφή"));
+                {
+                    Fail("stop: " + why, SwimLang.T("δεν σταμάτησε η καταγραφή"));
+                    return null;
+                }
             }
 
             // The restart drops the link; the sensor is back in about 4 s, its log closed.
@@ -211,30 +265,75 @@ namespace Kinovea.ScreenManager
             device.Disconnect();
             await Task.Delay(RestartPause, token).ConfigureAwait(false);
             Set(SwimSensorStage.Closing, SwimLang.T("ξανασυνδέεται…"));
-            why = await ReachAsync(token).ConfigureAwait(false);
+            why = await ReachAsync(ConnectWait, token).ConfigureAwait(false);
             if (why != null)
-                return Fail(result, "after the restart: " + why, SwimLang.T("δεν ξαναβρέθηκε μετά την επανεκκίνηση"));
+            {
+                Fail("after the restart: " + why, SwimLang.T("δεν ξαναβρέθηκε μετά την επανεκκίνηση"));
+                return null;
+            }
 
             List<SwimSensorLogEntry> entries = await talk.EntriesAsync(token).ConfigureAwait(false);
             if (entries == null || entries.Count == 0)
-                return Fail(result, "no logbook", SwimLang.T("δεν έδωσε τις καταγραφές του"));
+            {
+                Fail("no logbook", SwimLang.T("δεν έδωσε τις καταγραφές του"));
+                return null;
+            }
 
+            logging = false;
             SwimSensorLogEntry last = entries.OrderBy(e => e.Id).Last();
-            result.Entry = last;
             Note(string.Format(CultureInfo.InvariantCulture, "{0} logs, the last {1} of {2} bytes", entries.Count, last.Id, last.Size));
+            return entries;
+        }
+
+        /// <summary>A recording left on is stopped and its log closed (a restart), then connected again. Null when done.</summary>
+        private async Task<string> CloseLeftOnAsync(CancellationToken token)
+        {
+            string why = await talk.StopAsync(true, token).ConfigureAwait(false);
+            if (why != null)
+                return why;
+
+            await WaitLostAsync(TimeSpan.FromSeconds(2), token).ConfigureAwait(false);
+            device.Disconnect();
+            await Task.Delay(RestartPause, token).ConfigureAwait(false);
+            why = await ReachAsync(ConnectWait, token).ConfigureAwait(false);
+            if (why != null)
+                return why;
+
+            logging = false;
+            return null;
+        }
+
+        /// <summary>
+        /// Fetches a log of the sensor whole (a second time when the first one had a hole) and saves it at `path`. A cancelled fetch
+        /// (the next attempt starts) leaves the log on the sensor: Cancelled.
+        /// </summary>
+        public async Task<SwimSensorResult> SaveAsync(SwimSensorLogEntry entry, string path, CancellationToken token)
+        {
+            SwimSensorResult result = new SwimSensorResult { Path = path, Entry = entry };
             lock (sync)
             {
-                toDownload = (long)last.Size;
+                toDownload = (long)entry.Size;
                 downloaded = 0;
             }
 
             Set(SwimSensorStage.Downloading, SwimLang.T("κατεβαίνει…"));
             byte[] bytes = null;
-            for (int i = 0; i < 2 && bytes == null; i++)
+            for (int i = 0; i < 2 && bytes == null && !token.IsCancellationRequested; i++)
             {
                 if (i > 0)
                     Note("fetched again");
-                bytes = await talk.FetchAsync(last.Id, new Counter(this), FetchStall, token).ConfigureAwait(false);
+                bytes = await talk.FetchAsync(entry.Id, new Counter(this), FetchStall, token).ConfigureAwait(false);
+            }
+
+            if (bytes == null && token.IsCancellationRequested)
+            {
+                // The sensor goes on sending the log: the link is let go (the next connection starts clean).
+                device.Disconnect();
+                result.Cancelled = true;
+                result.Problem = SwimLang.T("διακόπηκε: θα κατέβει μετά την επόμενη");
+                Note(string.Format(CultureInfo.InvariantCulture, "fetch of log {0} cancelled", entry.Id));
+                Set(SwimSensorStage.Idle, result.Problem);
+                return result;
             }
 
             if (bytes == null)
@@ -259,7 +358,7 @@ namespace Kinovea.ScreenManager
 
             result.Bytes = bytes;
             result.Ok = true;
-            Note(string.Format(CultureInfo.InvariantCulture, "saved {0} bytes", bytes.Length));
+            Note(string.Format(CultureInfo.InvariantCulture, "log {0}: saved {1} bytes", entry.Id, bytes.Length));
             Set(SwimSensorStage.Done, SwimLang.F($"κατέβηκε · {Math.Max(1, (bytes.Length + 512) / 1024)} kB"));
             return result;
         }
@@ -271,10 +370,10 @@ namespace Kinovea.ScreenManager
             Set(SwimSensorStage.Idle, "");
         }
 
-        /// <summary>Connects, again and again for ConnectWait. Null when connected, else the last reason.</summary>
-        private async Task<string> ReachAsync(CancellationToken token)
+        /// <summary>Connects, again and again for `wait`. Null when connected, else the last reason.</summary>
+        private async Task<string> ReachAsync(TimeSpan wait, CancellationToken token)
         {
-            DateTime until = DateTime.UtcNow + ConnectWait;
+            DateTime until = DateTime.UtcNow + wait;
             for (int attempt = 1; ; attempt++)
             {
                 string why = await device.ConnectAsync(token).ConfigureAwait(false);
@@ -303,10 +402,15 @@ namespace Kinovea.ScreenManager
 
         private SwimSensorResult Fail(SwimSensorResult result, string note, string problem)
         {
-            Note(note);
+            Fail(note, problem);
             result.Problem = problem;
-            Set(SwimSensorStage.Failed, problem);
             return result;
+        }
+
+        private void Fail(string note, string problem)
+        {
+            Note(note);
+            Set(SwimSensorStage.Failed, problem);
         }
 
         private void Set(SwimSensorStage to, string text)

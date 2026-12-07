@@ -605,7 +605,10 @@ namespace Kinovea.ScreenManager
     public sealed class SwimCaptureBar : Control
     {
         public const int PartRecord = 0, PartGrab = 1, PartSnapshot = 2, PartSwap = 3, PartWall = 4, PartFolder = 5, PartSignal = 6, PartReport = 7,
-            PartAutoStop = 8, PartCount = 9;
+            PartAutoStop = 8, PartSensor = 9, PartCount = 10;
+
+        /// <summary>(2.55.0) The motion sensor can be reached (the Bluetooth of Windows): its button, with its state.</summary>
+        public bool SensorAvailable;
 
         /// <summary>(2.28.0) The report of the attempts can be shown (there is one) and is shown; the recording stops by itself after the last line.</summary>
         public bool ReportAvailable, ReportOn, AutoStopOn = true;
@@ -642,6 +645,20 @@ namespace Kinovea.ScreenManager
             BackColor = SwimTheme.Surface;
             timer.Interval = 100;
             timer.Tick += (s, e) => Invalidate();
+            SwimSensorAttempts.Changed += Sensor_Changed;
+        }
+
+        /// <summary>(2.55.0) The sensor moved on (from its own thread): the row shows it.</summary>
+        private void Sensor_Changed()
+        {
+            try
+            {
+                if (SensorAvailable && IsHandleCreated && !IsDisposed)
+                    BeginInvoke(new Action(Invalidate));
+            }
+            catch (InvalidOperationException)
+            {
+            }
         }
 
         public bool Recording
@@ -719,6 +736,7 @@ namespace Kinovea.ScreenManager
         {
             if (disposing)
             {
+                SwimSensorAttempts.Changed -= Sensor_Changed;
                 timer.Stop();
                 timer.Dispose();
                 toolTip.Dispose();
@@ -753,6 +771,7 @@ namespace Kinovea.ScreenManager
                 case PartSwap: return SwapAvailable;
                 case PartWall: return WallAvailable;
                 case PartReport: return ReportAvailable;
+                case PartSensor: return SensorAvailable;
                 default: return true;
             }
         }
@@ -766,6 +785,8 @@ namespace Kinovea.ScreenManager
                 case PartSnapshot: return SwimLang.T("Στιγμιότυπο από όλες τις κάμερες.");
                 case PartFolder: return SwimLang.T("Ο φάκελος όπου γράφουν όλες οι κάμερες. Πάτησε για να τον αλλάξεις.");
                 case PartSignal: return SwimLang.T("«Take your marks», 1 s, κόρνα: ξεκινά την εγγραφή όλων των καμερών (αν δεν γράφουν) και η κόρνα γίνεται το 0 του χρόνου των βίντεο.");
+                case PartSensor: return SwimSensorAttempts.On ? SwimSensorAttempts.Status :
+                    SwimLang.T("Αισθητήρας κίνησης (Movesense) στον κολυμβητή: γράφει με τις κάμερες και κατεβαίνει μόλις βγει από το νερό. Πάτησε για να τον ενεργοποιήσεις και να διαλέξεις ποιον.");
                 case PartSwap: return SwimLang.T("Οι δύο οθόνες αλλάζουν θέση.");
                 case PartReport: return ReportOn ? SwimLang.T("Η αναφορά των προσπαθειών. Πάτησε για τις κάμερες.") :
                     SwimLang.T("Η αναφορά των προσπαθειών: η ταχύτητα κατά μήκος της πισίνας και οι χρόνοι των τελευταίων 5.");
@@ -811,7 +832,18 @@ namespace Kinovea.ScreenManager
                 string reportText = SwimLang.Upper(SwimLang.T("Αναφορά"));
                 float autoWidth = wallParts ? g.MeasureString(autoText, font).Width + 46 * s : 0;
                 float reportWidth = wallParts ? SwimTheme.TrackedWidth(g, reportText, font, 0.08f) + 48 * s : 0;
-                float fixedWidth = 14 * s + (SwimTheme.TrackedWidth(g, "TAKE YOUR MARKS", font, 0.08f) + 50 * s) + (SwimTheme.TrackedWidth(g, SwimLang.Upper(SwimLang.T("Στοπ")) + "  00:00.0", font, 0.08f) + 52 * s) +
+
+                // (2.55.0) The motion sensor: wide enough for its longest state.
+                string sensorName = SwimLang.Upper(SwimLang.T("Αισθητήρας"));
+                float sensorWidth = 0;
+                if (SensorAvailable)
+                {
+                    foreach (string state in new[] { SwimLang.T("ΣΥΝΔΕΣΗ"), SwimLang.T("ΓΡΑΦΕΙ"), SwimLang.T("ΣΤΟ ΝΕΡΟ"), SwimLang.T("ΚΛΕΙΝΕΙ"), SwimLang.T("ΑΝΑΜΟΝΗ"), "100 %" })
+                        sensorWidth = Math.Max(sensorWidth, SwimTheme.TrackedWidth(g, sensorName + "  " + state, font, 0.08f));
+                    sensorWidth += 48 * s;
+                }
+
+                float fixedWidth = (SensorAvailable ? sensorWidth + 12 * s : 0) + 14 * s + (SwimTheme.TrackedWidth(g, "TAKE YOUR MARKS", font, 0.08f) + 50 * s) + (SwimTheme.TrackedWidth(g, SwimLang.Upper(SwimLang.T("Στοπ")) + "  00:00.0", font, 0.08f) + 52 * s) +
                     (SwimTheme.TrackedWidth(g, SwimLang.Upper(SwimLang.T("Έναρξη")), font, 0.08f) + 48 * s) + (SwimTheme.TrackedWidth(g, SwimLang.Upper(SwimLang.T("Στιγμιότυπο")), font, 0.08f) + 48 * s) +
                     (wallParts ? autoWidth + reportWidth + 20 * s : 0) + (WallAvailable ? SwimTheme.TrackedWidth(g, SwimLang.Upper(SwimLang.T("Τοίχος καμερών")), font, 0.08f) + 48 * s : 0) + 60 * s;
                 if (r.Width > 700 * s && r.Width - fixedWidth - 200 * s > captionWidth + 16 * s)
@@ -869,6 +901,16 @@ namespace Kinovea.ScreenManager
                     float autoLeft = Math.Max(x + 8 * s, wallLeft - 12 * s - autoWidth);
                     next[PartAutoStop] = new RectangleF(autoLeft, top, autoWidth, height);
                     wallLeft = autoLeft;
+                }
+
+                // (2.55.0) The motion sensor, left of the parts of the right.
+                string sensorShort = SensorAvailable ? SwimSensorAttempts.Short : "";
+                string sensorText = sensorName + (sensorShort.Length > 0 ? "  " + sensorShort : "");
+                if (SensorAvailable)
+                {
+                    float sensorLeft = Math.Max(x + 8 * s, wallLeft - 12 * s - sensorWidth);
+                    next[PartSensor] = new RectangleF(sensorLeft, top, sensorWidth, height);
+                    wallLeft = sensorLeft;
                 }
 
                 // The capture folder of all the cameras, after the buttons (its name cut if the row is short).
@@ -944,6 +986,9 @@ namespace Kinovea.ScreenManager
 
                 if (!next[PartFolder].IsEmpty)
                     DrawFolder(g, next[PartFolder], folderText, folderMissing, folderFont, hover == PartFolder, s);
+
+                if (!next[PartSensor].IsEmpty)
+                    DrawSensor(g, next[PartSensor], sensorText, font, hover == PartSensor, s);
 
                 if (wallParts)
                 {
@@ -1046,6 +1091,68 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>A button of the bar: its shape with the corners cut, an icon on the left and its text in spaced capitals.</summary>
+        /// <summary>
+        /// (2.55.0) The motion sensor: its color says where it is — off, ready (its battery), recording, in the water (the stop waits
+        /// for it), closing, coming down (a thin bar under it), down, a problem.
+        /// </summary>
+        private static void DrawSensor(Graphics g, RectangleF r, string text, Font font, bool hot, float s)
+        {
+            SwimSensorStage stage = SwimSensorAttempts.Stage;
+            bool on = SwimSensorAttempts.On || stage != SwimSensorStage.Idle;
+            Color fill = SwimTheme.Raised, border = SwimTheme.Border, ink = on ? SwimTheme.Text : SwimTheme.Faint;
+            switch (stage)
+            {
+                case SwimSensorStage.Ready:
+                case SwimSensorStage.Done:
+                    fill = Color.FromArgb(46, SwimTheme.Green);
+                    border = SwimTheme.Green;
+                    ink = Color.FromArgb(200, 255, 228);
+                    break;
+                case SwimSensorStage.Recording:
+                    fill = Color.FromArgb(70, 120, 20, 28);
+                    border = SwimTheme.Red;
+                    ink = SwimTheme.Text;
+                    break;
+                case SwimSensorStage.Connecting:
+                case SwimSensorStage.OutOfReach:
+                case SwimSensorStage.Closing:
+                    fill = Color.FromArgb(60, SwimTheme.AmberDark);
+                    border = SwimTheme.Amber;
+                    ink = SwimTheme.Amber;
+                    break;
+                case SwimSensorStage.Downloading:
+                    fill = SwimTheme.AccentDark;
+                    border = SwimTheme.Accent;
+                    ink = SwimTheme.AccentPale;
+                    break;
+                case SwimSensorStage.Failed:
+                    fill = Color.FromArgb(60, SwimTheme.AmberDark);
+                    border = SwimTheme.Warn;
+                    ink = SwimTheme.Warn;
+                    break;
+            }
+
+            DrawButton(g, r, fill, border, ink, text, font, s, (gg, icon, color) =>
+            {
+                // A pod with its signal: a dot and two arcs.
+                using (SolidBrush b = new SolidBrush(color))
+                    gg.FillEllipse(b, icon.Left, icon.Top + icon.Height * 0.5f, icon.Width * 0.42f, icon.Height * 0.42f);
+                using (Pen p = new Pen(color, Math.Max(1.2f, 1.4f * s)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                {
+                    // Around the centre of the dot (0.21, 0.71 of the icon), towards the top right.
+                    gg.DrawArc(p, icon.Left - icon.Width * 0.24f, icon.Top + icon.Height * 0.26f, icon.Width * 0.9f, icon.Height * 0.9f, -75, 60);
+                    gg.DrawArc(p, icon.Left - icon.Width * 0.54f, icon.Top - icon.Height * 0.04f, icon.Width * 1.5f, icon.Height * 1.5f, -72, 54);
+                }
+            }, hot);
+
+            double progress = SwimSensorAttempts.Progress;
+            if (progress >= 0)
+            {
+                using (SolidBrush b = new SolidBrush(SwimTheme.Accent))
+                    g.FillRectangle(b, r.Left + 8 * s, r.Bottom - 4 * s, (r.Width - 16 * s) * (float)progress, 2 * s);
+            }
+        }
+
         private static void DrawButton(Graphics g, RectangleF r, Color fill, Color border, Color ink, string text, Font font, float s, Action<Graphics, RectangleF, Color> icon, bool hot)
         {
             if (r.IsEmpty)

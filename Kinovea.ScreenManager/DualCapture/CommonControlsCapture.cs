@@ -84,6 +84,7 @@ namespace Kinovea.ScreenManager
 
             bar = new SwimCaptureBar();
             bar.Dock = DockStyle.Fill;
+            bar.SensorAvailable = SwimSensorAttempts.Available;
             bar.PartClicked += Bar_PartClicked;
             Controls.Add(bar);
             bar.BringToFront();
@@ -220,7 +221,19 @@ namespace Kinovea.ScreenManager
                     if (AutoStopAsked != null)
                         AutoStopAsked(this, EventArgs.Empty);
                     break;
+                case SwimCaptureBar.PartSensor:
+                    ShowSensorMenu();
+                    break;
             }
+        }
+
+        /// <summary>(Swim 2.55.0) The menu of the motion sensor, above its button.</summary>
+        private void ShowSensorMenu()
+        {
+            ContextMenuStrip menu = SwimSensorAttempts.Menu(FindForm());
+            menu.Closed += (s, e) => BeginInvoke(new Action(menu.Dispose));
+            RectangleF place = bar.PartPlace(SwimCaptureBar.PartSensor);
+            menu.Show(bar, new Point((int)place.Right, (int)place.Top), ToolStripDropDownDirection.AboveLeft);
         }
 
         #region Commands

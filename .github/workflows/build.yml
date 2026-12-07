@@ -463,15 +463,20 @@ jobs:
     - name: Swim motion sensor
       continue-on-error: true
       shell: pwsh
-      timeout-minutes: 4
+      timeout-minutes: 6
       run: |
         # (2.55.0) The motion sensor (Movesense Flash): its recordings (SBEM) read from the real test files of Movesense's tools as their
         # sbem2json reads them, a log cut in the middle, the time of day of its clock; the conversation with a fictional sensor over GSP
-        # (who it is, a recording started and stopped, its logbook, a log fetched out of order, a lost packet refused).
+        # (who it is, a recording started and stopped, its logbook, a log fetched out of order, a lost packet refused, an attempt
+        # from its start to its saved log).
         $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File .\SwimAnalysis\tests\movesense\mv_ci.ps1 -sm Kinovea\bin\x64\Release\Kinovea.ScreenManager.dll -bin Kinovea\bin\x64\Release -fx .\SwimAnalysis\tests\movesense\fixtures 2>&1)
         $code = $LASTEXITCODE
         # What the sensor gives of fictional attempts whose truth is known (a dive, a drifting gyroscope, a push from the wall).
         $out += @(& powershell -NoProfile -ExecutionPolicy Bypass -File .\SwimAnalysis\tests\movesense\si_ci.ps1 -sm Kinovea\bin\x64\Release\Kinovea.ScreenManager.dll -bin Kinovea\bin\x64\Release 2>&1)
+        if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
+        # The sensor with the recordings of the cameras, through a fictional Bluetooth: started by a recording, its stop waiting for
+        # the swimmer out of the water, its log saved next to the videos, a download stopped by the next recording and resumed.
+        $out += @(& powershell -NoProfile -ExecutionPolicy Bypass -File .\SwimAnalysis\tests\movesense\sa_ci.ps1 -sm Kinovea\bin\x64\Release\Kinovea.ScreenManager.dll -bin Kinovea\bin\x64\Release -fx .\SwimAnalysis\tests\movesense\fixtures 2>&1)
         if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
         $out | ForEach-Object { Write-Output $_ }
         $bad = @($out | Where-Object { "$_" -like 'FAIL *' })
