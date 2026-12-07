@@ -98,6 +98,8 @@ namespace Kinovea.ScreenManager
         private static SwimSensorStage localStage = SwimSensorStage.Idle;
         private static string localStatus = "";
         private static string lastPath = "";
+        private static bool calibrating;
+        private static string calibrationText = "";
         private static readonly log4net.ILog log = log4net.LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
 
         /// <summary>Where the sensor is changed (on any thread).</summary>
@@ -203,6 +205,18 @@ namespace Kinovea.ScreenManager
             }
         }
 
+        /// <summary>(2.55.0) The calibration of the sensor goes on (it records still poses).</summary>
+        public static bool Calibrating
+        {
+            get { lock (locker) return calibrating; }
+        }
+
+        /// <summary>Where the calibration is, or how it went (in the language of the analysis).</summary>
+        public static string CalibrationText
+        {
+            get { lock (locker) return calibrationText; }
+        }
+
         /// <summary>The last log saved ("" when none yet).</summary>
         public static string LastPath
         {
@@ -269,12 +283,132 @@ namespace Kinovea.ScreenManager
         }
         #endregion
 
+        #region The calibration of the sensor
+        /// <summary>
+        /// Starts the calibration: the sensor records (104 Hz) while it is laid still on each of its six sides. False while it records
+        /// a recording of the cameras or calibrates already.
+        /// </summary>
+        public static bool StartCalibration()
+        {
+            lock (locker)
+            {
+                if (recordingTake != null || calibrating)
+                    return false;
+                calibrating = true;
+                calibrationText = SwimLang.T("σύνδεση…");
+            }
+
+            Run("calibration", async () =>
+            {
+                SwimSensorSession s = await EnsureSessionAsync().ConfigureAwait(false);
+                if (s == null)
+                {
+                    EndCalibrationWith(Status);
+                    return;
+                }
+
+                s.Rate = 104;
+                bool ok = await s.StartAsync(CancellationToken.None).ConfigureAwait(false);
+                if (!ok)
+                {
+                    EndCalibrationWith(SwimLang.T("δεν ξεκίνησε") + ": " + s.Status);
+                    return;
+                }
+
+                SetCalibrationText(SwimLang.T("γράφει: άφησέ τον ακίνητο 3 δευτερόλεπτα σε κάθε πλευρά του, και μετά «Τέλος»"));
+            });
+
+            Raise();
+            return true;
+        }
+
+        /// <summary>Ends the calibration: the log comes down, its still poses give the zero and the scale of the accelerometer, kept by its serial.</summary>
+        public static void EndCalibration()
+        {
+            Run("calibration end", async () =>
+            {
+                SwimSensorSession s = Current;
+                if (s == null || !Calibrating || !s.Logging)
+                    return;
+
+                SetCalibrationText(SwimLang.T("κλείνει και κατεβαίνει η καταγραφή…"));
+                List<SwimSensorLogEntry> entries = await s.CloseAsync(CancellationToken.None).ConfigureAwait(false);
+                if (entries == null)
+                {
+                    EndCalibrationWith(s.Status);
+                    return;
+                }
+
+                string path = Path.Combine(Software.SettingsDirectory, "SwimSensorCalibration.sbem");
+                SwimSensorResult result = await s.SaveAsync(entries.OrderBy(e => e.Id).Last(), path, CancellationToken.None).ConfigureAwait(false);
+                if (!result.Ok)
+                {
+                    EndCalibrationWith(result.Problem ?? s.Status);
+                    return;
+                }
+
+                SwimImuRecording rec = SwimSbem.Decode(result.Bytes);
+                List<double[]> poses = SwimImuCalibration.StillPoses(rec);
+                string problem;
+                SwimImuCalibration c = SwimImuCalibration.Fit(poses, out problem);
+                if (c == null)
+                {
+                    log.DebugFormat("Motion sensor: no calibration ({0}).", problem);
+                    string why = poses.Count < 6 ? SwimLang.F($"βρέθηκαν {poses.Count} ακίνητες πλευρές από τις 6: άφησέ τον περισσότερο ακίνητο σε κάθε πλευρά") :
+                        problem != null && problem.Contains("not seen") ? SwimLang.T("δεν γύρισε σε όλες τις πλευρές του (κάθε άξονας πάνω και κάτω)") :
+                        SwimLang.T("δεν ήταν αρκετά ακίνητος: ξαναδοκίμασε πάνω σε τραπέζι");
+                    EndCalibrationWith("⚠ " + why);
+                    return;
+                }
+
+                SwimSensorHello hello = s.Hello;
+                c.Serial = hello != null && !string.IsNullOrEmpty(hello.Serial) ? hello.Serial : s.Name;
+                SwimImuCalibrations.Keep(c);
+                log.DebugFormat("Motion sensor {0} calibrated: zero {1:0.000} {2:0.000} {3:0.000} m/s², scale {4:0.0000} {5:0.0000} {6:0.0000}, left {7:0.000} m/s².",
+                    c.Serial, c.Bias[0], c.Bias[1], c.Bias[2], c.Scale[0], c.Scale[1], c.Scale[2], c.Residual);
+                EndCalibrationWith("✓ " + SwimLang.F($"βαθμονομήθηκε: μηδέν {c.Bias[0]:0.000} / {c.Bias[1]:0.000} / {c.Bias[2]:0.000} m/s², κλίμακα {c.Scale[0]:0.000} / {c.Scale[1]:0.000} / {c.Scale[2]:0.000}· το σφάλμα από {c.ResidualBefore:0.000} έγινε {c.Residual:0.000} m/s²"));
+            });
+        }
+
+        /// <summary>The calibration of a sensor, by its serial (null: none yet).</summary>
+        public static SwimImuCalibration CalibrationOf(string serial)
+        {
+            return SwimImuCalibrations.Of(serial);
+        }
+
+        private static void SetCalibrationText(string text)
+        {
+            lock (locker)
+                calibrationText = text ?? "";
+
+            Raise();
+        }
+
+        private static void EndCalibrationWith(string text)
+        {
+            lock (locker)
+            {
+                calibrating = false;
+                calibrationText = text ?? "";
+            }
+
+            Raise();
+        }
+        #endregion
+
         #region The recordings of the cameras
         /// <summary>A recording of the cameras started (SwimGoProTakes): the sensor records with it.</summary>
         internal static void TakeStarted(string takeId)
         {
             if (!Available || !On)
                 return;
+
+            // Not during its calibration (it records its still poses).
+            if (Calibrating)
+            {
+                log.Debug("Motion sensor: a recording of the cameras during its calibration; the sensor does not record it.");
+                return;
+            }
 
             // A download going on stops: the log stays on the sensor and comes down after this recording.
             Interlocked.Increment(ref startsWaiting);
@@ -580,6 +714,11 @@ namespace Kinovea.ScreenManager
                 o["distance"] = d.Distance;
                 o["log"] = entry.Id;
                 o["bytes"] = bytes.Length;
+
+                // The calibration of its accelerometer (the analysis on another computer finds it here).
+                SwimImuCalibration calibration = SwimImuCalibrations.Of(sensor.Serial);
+                if (calibration != null)
+                    o["calibration"] = JObject.FromObject(calibration);
                 File.WriteAllText(Path.ChangeExtension(path, ".json"), o.ToString(Formatting.Indented), new UTF8Encoding(false));
             }
             catch (Exception e)
@@ -649,6 +788,14 @@ namespace Kinovea.ScreenManager
             ToolStripMenuItem connect = new ToolStripMenuItem(SwimLang.T("Σύνδεση τώρα (μπαταρία)")) { Enabled = Stage != SwimSensorStage.Recording };
             connect.Click += (s, e) => ConnectNow();
             menu.Items.Add(connect);
+
+            // (2.55.0) The calibration of its accelerometer, once for each sensor.
+            SwimSensorSession current = Current;
+            SwimImuCalibration known = current != null && current.Hello != null ? CalibrationOf(current.Hello.Serial) : null;
+            string calibrateText = SwimLang.T("Βαθμονόμηση του αισθητήρα…") + (known != null ? "   ✓ " + known.When.ToString("d/M/yyyy", CultureInfo.InvariantCulture) : "");
+            ToolStripMenuItem calibrate = new ToolStripMenuItem(calibrateText) { Enabled = Stage != SwimSensorStage.Recording };
+            calibrate.Click += (s, e) => FormSwimSensorCalibration.ShowWindow(owner);
+            menu.Items.Add(calibrate);
 
             string last = LastPath;
             if (!string.IsNullOrEmpty(last) && File.Exists(last))

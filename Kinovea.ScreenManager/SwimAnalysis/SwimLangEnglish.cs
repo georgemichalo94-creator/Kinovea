@@ -3532,6 +3532,21 @@ namespace Kinovea.ScreenManager
             { "Ο φάκελος της τελευταίας καταγραφής", "The folder of the last recording" },
             { "Αισθητήρας κίνησης (Movesense) στον κολυμβητή: γράφει με τις κάμερες και κατεβαίνει μόλις βγει από το νερό. Πάτησε για να τον ενεργοποιήσεις και να διαλέξεις ποιον.", "Motion sensor (Movesense) on the swimmer: it records with the cameras and comes down as soon as the swimmer is out of the water. Click to turn it on and choose which one." },
             { "Αισθητήρας", "Sensor" },
+            { "δεν ξεκίνησε", "did not start" },
+            { "γράφει: άφησέ τον ακίνητο 3 δευτερόλεπτα σε κάθε πλευρά του, και μετά «Τέλος»", "recording: leave it still for 3 seconds on each of its sides, then \"End\"" },
+            { "κλείνει και κατεβαίνει η καταγραφή…", "the recording closes and comes down…" },
+            { "δεν γύρισε σε όλες τις πλευρές του (κάθε άξονας πάνω και κάτω)", "it was not turned on all its sides (each axis up and down)" },
+            { "δεν ήταν αρκετά ακίνητος: ξαναδοκίμασε πάνω σε τραπέζι", "it was not still enough: try again on a table" },
+            { "Βαθμονόμηση του αισθητήρα…", "Calibrate the sensor…" },
+            { "βρέθηκαν {0} ακίνητες πλευρές από τις 6: άφησέ τον περισσότερο ακίνητο σε κάθε πλευρά", "{0} still sides of the 6 were found: leave it still longer on each side" },
+            { "βαθμονομήθηκε: μηδέν {0:0.000} / {1:0.000} / {2:0.000} m/s², κλίμακα {3:0.000} / {4:0.000} / {5:0.000}· το σφάλμα από {6:0.000} έγινε {7:0.000} m/s²", "calibrated: zero {0:0.000} / {1:0.000} / {2:0.000} m/s², scale {3:0.000} / {4:0.000} / {5:0.000}; the error went from {6:0.000} to {7:0.000} m/s²" },
+            { "Βαθμονόμηση του αισθητήρα", "Calibration of the sensor" },
+            { "Μία φορά για κάθε αισθητήρα: διορθώνει το μηδέν και την κλίμακα του επιταχυνσιόμετρου, για πιο ακριβή ταχύτητα.", "Once for each sensor: it corrects the zero and the scale of the accelerometer, for a more accurate speed." },
+            { "1. Πάτα «Ξεκίνα» (ο αισθητήρας ανοιχτός, κοντά στον υπολογιστή).", "1. Click \"Start\" (the sensor on, near the computer)." },
+            { "2. Ακούμπησέ τον σε ένα τραπέζι και άφησέ τον ακίνητο 3 δευτερόλεπτα σε κάθε μία από τις 6 πλευρές του: πάνω, κάτω και τις 4 πλάγιες.", "2. Put it on a table and leave it still for 3 seconds on each of its 6 sides: top, bottom and the 4 edges." },
+            { "3. Πάτα «Τέλος»: η καταγραφή κατεβαίνει και βγαίνει η διόρθωση.", "3. Click \"End\": the recording comes down and the correction comes out." },
+            { "Ξεκίνα", "Start" },
+            { "Όχι τώρα: ο αισθητήρας γράφει μια εγγραφή των καμερών ή βαθμονομείται ήδη.", "Not now: the sensor is recording a recording of the cameras or is being calibrated already." },
         };
     }
 }

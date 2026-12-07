@@ -2,7 +2,9 @@
 # FICTIONAL attempts of 25 m whose truth is known: the sensor turned on the body, a bias of its gyroscope (and a drift of it), noise;
 # a dive (on the block, the push, the flight at 0 g, the entry, the glide, five kicks, freestyle at 48 cycles a minute, the hips
 # rolling 38° and 33°, the touch) and a push from the wall. With the distances of the video (the head at 5/10/15/20, the touch) the
-# speed of the hips within a few cm/s of the truth; with the sensor alone an estimate; the events, the strokes, the kicks, the roll.
+# speed of the hips within a few cm/s of the truth; with the sensor alone an estimate; the events, the strokes, the kicks, the roll;
+# (2.55.0) the band of the speed (the truth inside it), an uncalibrated accelerometer and its calibration from its six sides, a
+# signal clipped at the end of the range of the sensor.
 # Windows PowerShell 5.1 (.NET Framework, as Kinovea). Exit code 1 when a check fails.
 #   powershell -File si_ci.ps1 -sm <Kinovea.ScreenManager.dll> -bin <folder of the other dlls>
 param([string]$sm, [string]$bin)
@@ -65,6 +67,12 @@ public static class SynthSwim
     static double D(double deg) { return deg * Math.PI / 180; }
 
     public static SynthAttempt Make(bool push, int seed, double yaw, double[] drift)
+    {
+        return Make(push, seed, yaw, drift, new[] { 0.03, -0.02, 0.04 });
+    }
+
+    /// <summary>With a zero of the accelerometer of its own (m/s²): an uncalibrated sensor has a few tenths.</summary>
+    public static SynthAttempt Make(bool push, int seed, double yaw, double[] drift, double[] accBias)
     {
         double fs = 208.0;
         int n = (int)(18.0 * fs);
@@ -144,7 +152,7 @@ public static class SynthSwim
         Random rng = new Random(seed);
         r.Acc = new float[3 * n];
         r.Gyro = new float[3 * n];
-        double[] gb = { 0.6, -0.4, 0.3 }, ab = { 0.03, -0.02, 0.04 };
+        double[] gb = { 0.6, -0.4, 0.3 }, ab = accBias;
         for (int i = 0; i < n; i++)
         {
             int ip = Math.Min(n - 1, i + 1), im = Math.Max(0, i - 1);
@@ -198,6 +206,77 @@ public static class SynthSwim
             splits.Add(new KeyValuePair<double, double>(s.Touch, 24.3));
         }
         return SwimImuAnalysis.Analyze(rec, "fs", s.Signal, splits, double.NaN);
+    }
+
+    /// <summary>The analysis with the distances of the video of a recording whose accelerometer was calibrated (its zero taken out).</summary>
+    public static SwimImuAnalysis RunCalibrated(SynthAttempt s, double[] bias)
+    {
+        SwimImuRecording rec = new SwimImuRecording { Time = s.T, Acc = (float[])s.Acc.Clone(), Gyro = s.Gyro, Stream = "MeasIMU6" };
+        new SwimImuCalibration { Bias = bias, Scale = new[] { 1.0, 1.0, 1.0 } }.Apply(rec);
+        List<KeyValuePair<double, double>> splits = new List<KeyValuePair<double, double>>(s.Splits);
+        splits.Add(new KeyValuePair<double, double>(s.Touch, 24.3));
+        return SwimImuAnalysis.Analyze(rec, "fs", s.Signal, splits, double.NaN);
+    }
+
+    /// <summary>The share of the samples from the entry (the push) to the touch whose error is within the band (2 σ) of the analysis.</summary>
+    public static double Coverage(SynthAttempt s, SwimImuAnalysis a)
+    {
+        double from = !double.IsNaN(s.Entry) ? s.Entry : s.Reaction + 0.4;
+        int c = 0, inside = 0;
+        for (int i = 0; i < s.T.Length; i++)
+        {
+            if (s.T[i] < from || s.T[i] > s.Touch) continue;
+            c++;
+            if (Math.Abs(a.Speed[i] - s.V[i]) <= 2 * a.SpeedSigma[i]) inside++;
+        }
+        return c > 0 ? (double)inside / c : 0;
+    }
+
+    /// <summary>The accelerometer clipped at a limit (m/s²), as a sensor at the end of its range.</summary>
+    public static void Clip(SynthAttempt s, double limit)
+    {
+        for (int i = 0; i < s.Acc.Length; i++)
+            s.Acc[i] = (float)Math.Max(-limit, Math.Min(limit, s.Acc[i]));
+    }
+
+    /// <summary>
+    /// A sensor laid still on its six sides (3 s each, a little crooked, moved 1 s between them) with a zero and a scale of its own:
+    /// what its calibration records.
+    /// </summary>
+    public static SwimImuRecording Sides(int seed, double[] bias, double[] scale)
+    {
+        Random rng = new Random(seed);
+        double fs = 104.0;
+        List<double> t = new List<double>();
+        List<float> acc = new List<float>(), gyro = new List<float>();
+        double[][] ups = { new[] { 0, 0, 1.0 }, new[] { 0, 0, -1.0 }, new[] { 1.0, 0, 0 }, new[] { -1.0, 0, 0 }, new[] { 0, 1.0, 0 }, new[] { 0, -1.0, 0 } };
+        int k = 0;
+        foreach (double[] u in ups)
+        {
+            // A little crooked: the up turned a few degrees.
+            double ex = D(3 * Gauss(rng)), ey = D(3 * Gauss(rng));
+            double[] up = Mul(Mul(Rx(ex), Ry(ey)), u);
+            for (int i = 0; i < (int)(3 * fs); i++, k++)
+            {
+                t.Add(k / fs);
+                for (int a = 0; a < 3; a++)
+                {
+                    double real = G * up[a];
+                    acc.Add((float)(real / scale[a] + bias[a] + 0.02 * Gauss(rng)));
+                    gyro.Add((float)(0.4 + 0.15 * Gauss(rng)));
+                }
+            }
+            for (int i = 0; i < (int)(1 * fs); i++, k++)
+            {
+                t.Add(k / fs);
+                for (int a = 0; a < 3; a++)
+                {
+                    acc.Add((float)(G * (rng.NextDouble() - 0.5) + 2 * Gauss(rng)));
+                    gyro.Add((float)(120 * Gauss(rng)));
+                }
+            }
+        }
+        return new SwimImuRecording { Time = t.ToArray(), Acc = acc.ToArray(), Gyro = gyro.ToArray(), Stream = "MeasIMU6" };
     }
 
     /// <summary>The root of the mean square of the speed against the truth, from the entry (the push) to the touch.</summary>
@@ -261,11 +340,41 @@ public static class SynthSwim
     if (-not $case.push) {
       Check ($an.Kicks.Count -ge 4 -and $an.Kicks.Count -le 6) ('  the kicks under the water: ' + $an.Kicks.Count + ' (truth 5)')
     }
+    $cov = [SynthSwim]::Coverage($s, $an)
+    Check ($cov -ge 0.9 -and $an.SpeedError -gt 0 -and $an.SpeedError -lt 0.2) ('  the band of the speed: ±' + (R2 $an.SpeedError) + ' m/s (1 σ), the truth within 2 σ in ' + [Math]::Round($cov * 100) + ' % of the samples; the head ' + (R2 $an.HeadOffset) + ' m ahead (truth 1)')
     $alone = [SynthSwim]::Run($s, $false)
     $rmsA = [SynthSwim]::SpeedRms($s, $alone)
     $gap = [SynthSwim]::SplitGap($s, $alone)
     Check ($rmsA -lt 0.2 -and $gap -lt 0.6) ('  with the sensor alone: the speed within ' + (R2 $rmsA) + ' m/s, the head at 5–20 m within ' + (R2 $gap) + ' s (an estimate)')
   }
+
+  # ---- (2.55.0) An accelerometer with the zero of an uncalibrated sensor (0.3 m/s² an axis): the smoother follows it; calibrated
+  # (its zero out) better still. Its calibration from its six sides. A strong entry beyond the range of the accelerometer: marked.
+  $ab = [double[]]@(0.3, -0.25, 0.35)
+  $u = [SynthSwim]::Make($false, 4, 0.7, [double[]]@(0.0, 0.0, 0.0), $ab)
+  $anU = [SynthSwim]::Run($u, $true)
+  $rmsU = [SynthSwim]::SpeedRms($u, $anU)
+  $anK = [SynthSwim]::RunCalibrated($u, $ab)
+  $rmsK = [SynthSwim]::SpeedRms($u, $anK)
+  $noted = @($anU.Notes | Where-Object { "$_" -like '*not calibrated*' }).Count -eq 1 -and @($anK.Notes | Where-Object { "$_" -like '*not calibrated*' }).Count -eq 0
+  Check ($rmsU -lt 0.06 -and $rmsK -lt 0.05 -and $rmsK -le $rmsU + 0.002 -and $noted) ('an uncalibrated accelerometer (a zero of 0.3 m/s²) with the distances of the video: the speed within ' + (R2 $rmsU) + ' m/s; calibrated ' + (R2 $rmsK) + ' m/s')
+  $tCal = $a.GetType('Kinovea.ScreenManager.SwimImuCalibration', $true)
+  $scale = [double[]]@(1.004, 0.997, 1.002)
+  $sides = [SynthSwim]::Sides(11, $ab, $scale)
+  $poses = $tCal.GetMethod('StillPoses').Invoke($null, [object[]]@($sides.psobject.BaseObject))
+  $fitArgs = [object[]]@($poses.psobject.BaseObject, $null)
+  $cal = $tCal.GetMethod('Fit').Invoke($null, $fitArgs)
+  $good = $null -ne $cal
+  if ($good) { for ($k = 0; $k -lt 3; $k++) { $good = $good -and [Math]::Abs($cal.Bias[$k] - $ab[$k]) -lt 0.02 -and [Math]::Abs($cal.Scale[$k] - $scale[$k]) -lt 0.003 } }
+  Check ($good -and $poses.Count -eq 6 -and $cal.Residual -lt 0.01) ('the calibration from the six sides: ' + $poses.Count + ' still poses, ' + $(if ($cal) { 'zero ' + (($cal.Bias | ForEach-Object { R2 $_ }) -join ' / ') + ' m/s² (truth 0.3 / -0.25 / 0.35), scale ' + (($cal.Scale | ForEach-Object { [Math]::Round($_, 4) }) -join ' / ') + ', left ' + (R2 $cal.Residual) + ' m/s² (before ' + (R2 $cal.ResidualBefore) + ')' } else { 'none: ' + $fitArgs[1] }))
+  $few = [object[]]@([System.Collections.Generic.List[double[]]]::new(), $null)
+  $none = $tCal.GetMethod('Fit').Invoke($null, $few)
+  Check ($null -eq $none -and "$($few[1])" -like '*6 are needed*') ('without six sides no calibration: «' + $few[1] + '»')
+  $c = [SynthSwim]::Make($false, 4, 0.7, [double[]]@(0.0, 0.0, 0.0))
+  $an0 = [SynthSwim]::Run($c, $true)
+  [SynthSwim]::Clip($c, 2.2 * 9.80665)
+  $anC = [SynthSwim]::Run($c, $true)
+  Check ($an0.ClippedAcc -eq 0 -and $an0.ClippedGyro -eq 0 -and $anC.ClippedAcc -gt 0 -and @($anC.Notes | Where-Object { "$_" -like '*end of its range*' }).Count -ge 1) ('a strong entry beyond the range of the accelerometer (2.2 g): ' + $anC.ClippedAcc + ' samples marked (none without it)')
 } catch { Check $false ('the analysis of the sensor: ' + (Cause $_.Exception)) }
 
 if ($fails -gt 0) { Write-Output ('si_ci: ' + $fails + ' checks failed'); exit 1 }

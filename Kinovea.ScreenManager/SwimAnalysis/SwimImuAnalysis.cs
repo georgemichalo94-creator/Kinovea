@@ -20,9 +20,9 @@ namespace Kinovea.ScreenManager
     /// - the direction of the swim (the horizontal velocity the start gives the hips), the axis of the body in the sensor (where it
     ///   points during the glide), followed through the swim (the yaw of a gyroscope drifts slowly);
     /// - the events: the first movement, the flight (the accelerometer near 0 g: release and entry), the touch (the last braking);
-    /// - the speed of the hips along the lane: the forward acceleration integrated from rest; with distances from the video (the
-    ///   head at 5/10/15/20/25 m) the distance of the hips passes through them, the head one constant length ahead after the first
-    ///   (the first segment as integrated: it is short); the correction a smooth curve (its speed continuous);
+    /// - the speed of the hips along the lane: the forward acceleration through a Kalman smoother whose measurements are the head
+    ///   at the distances of the video (5/10/15/20/25 m), one length ahead of the hips (estimated with them), and which follows a
+    ///   slowly changing bias of the forward acceleration; its uncertainty is the band of the speed (2.55.0);
     /// - the roll of the hips (about the axis of the body, from the glide), the strokes (its turns, freestyle and backstroke), the
     ///   kicks under the water (the pitch of the hips), the rate, the length of a cycle, the variation of the speed in a cycle.
     /// The literature puts a sensor on the sacrum within about 0.1 m/s of a tethered speedometer in instantaneous speed (Dadashi
@@ -43,6 +43,16 @@ namespace Kinovea.ScreenManager
         public double[] Distance = new double[0];
         public double[] Roll = new double[0];
         public double[] PitchRate = new double[0];
+
+        /// <summary>(2.55.0) The uncertainty of the speed (1 σ, m/s) per sample, and its median over the swim (the «±» of the chart).</summary>
+        public double[] SpeedSigma = new double[0];
+        public double SpeedError = double.NaN;
+
+        /// <summary>(2.55.0) How far the head is ahead of the hips (with where the hips stood at the start), as the distances say (m).</summary>
+        public double HeadOffset = double.NaN;
+
+        /// <summary>(2.55.0) Samples at the end of the range of the accelerometer and of the gyroscope (a clipped signal: less sure there).</summary>
+        public int ClippedAcc, ClippedGyro;
 
         // Events, seconds on the clock of the sensor (NaN: not found).
         public double Rest = double.NaN;
@@ -88,6 +98,16 @@ namespace Kinovea.ScreenManager
             a.T = rec.Time;
             double rate = rec.Rate;
             double dt = rate > 0 ? 1.0 / rate : 0.01;
+
+            // (2.55.0) A signal at the end of the range of the sensor (the push or the entry of a strong start beyond its g): noted.
+            a.ClippedAcc = Clipped(rec.Acc, n, 2 * G);
+            a.ClippedGyro = Clipped(rec.Gyro, n, 300);
+            if (a.ClippedAcc > 0)
+                a.Notes.Add("the accelerometer reached the end of its range in " + a.ClippedAcc + " samples");
+            if (a.ClippedGyro > 0)
+                a.Notes.Add("the gyroscope reached the end of its range in " + a.ClippedGyro + " samples");
+            if (!rec.Calibrated)
+                a.Notes.Add("the accelerometer of the sensor is not calibrated");
 
             // ---- Still before the start: the bias of the gyroscope, the first orientation.
             int still = a.FindStill(signal, rate);
@@ -299,8 +319,8 @@ namespace Kinovea.ScreenManager
             a.Touch = !double.IsNaN(touch) ? touch : a.FindTouch();
             a.FindKicks();
 
-            // ---- Tied to the distances of the video (or to the 25 m alone).
-            a.Anchor(splits, motion);
+            // ---- Tied to the distances of the video (or to the 25 m alone): the Kalman smoother.
+            a.Smooth(splits, motion, rec.Calibrated);
 
             // ---- Values of the clean swim (from the 15 m of the head to the end; without the video, the last 40 % of the swim).
             a.Values();
@@ -466,89 +486,344 @@ namespace Kinovea.ScreenManager
             }
         }
 
-        private void Anchor(IList<KeyValuePair<double, double>> splits, int motion)
+        /// <summary>
+        /// (2.55.0) The motion of the hips along the lane by a Kalman smoother (forward, then backward: Rauch–Tung–Striebel) with the
+        /// state position, speed, a bias of the forward acceleration (what a tilt error or the zero of the accelerometer leaves in it,
+        /// changing slowly) and the length from the hips to the head (with where the hips stood at the start). Its input the forward
+        /// acceleration; its measurements the head at the distances of the video (±5 cm, the touch ±10 cm); without the video the hips
+        /// at the touch (25 m less the body ahead of them) and still 0.6 s after it. Its speed passes through the distances as the
+        /// sensor shapes it between them, and its uncertainty is the band of the speed (SpeedSigma).
+        /// </summary>
+        private void Smooth(IList<KeyValuePair<double, double>> splits, int motion, bool calibrated)
         {
             int n = T.Length;
-            double[] raw = new double[n];
-            for (int i = motion + 1; i < n; i++)
-                raw[i] = raw[i - 1] + 0.5 * (Speed[i] + Speed[i - 1]) * (T[i] - T[i - 1]);
+            int m = n - motion;
+            Speed = new double[n];
+            Distance = new double[n];
+            SpeedSigma = new double[n];
+            if (m < 2)
+                return;
 
-            List<double> kt = new List<double>(), kd = new List<double>();
-            kt.Add(T[motion]);
-            kd.Add(0);
+            // The noises (tuned on fictional attempts; the pool will tell the real ones): the forward acceleration, the drift of its
+            // bias, the drift of the length to the head.
+            const double qa = 0.02, qb = 0.01, qc = 0.002, markSd = 0.05, touchSd = 0.10;
+            double biasSd = calibrated ? 0.1 : 0.3;
+            const double c0 = 0.8, c0Sd = 0.6;
+
+            // The measurements at their nearest sample: index → (h of p, h of v, h of c, value, variance).
+            Dictionary<int, List<double[]>> measured = new Dictionary<int, List<double[]>>();
+            Action<double, double, double, double, double, double> add = (t, hp, hv, hc, z, r) =>
+            {
+                int i = Array.BinarySearch(T, t);
+                if (i < 0)
+                {
+                    i = ~i;
+                    if (i > 0 && (i >= n || Math.Abs(T[i - 1] - t) < Math.Abs(T[i] - t)))
+                        i--;
+                }
+
+                i = Math.Max(motion + 1, Math.Min(n - 1, i));
+                List<double[]> list;
+                if (!measured.TryGetValue(i, out list))
+                {
+                    list = new List<double[]>();
+                    measured[i] = list;
+                }
+
+                list.Add(new[] { hp, hv, hc, z, r });
+            };
+
             List<KeyValuePair<double, double>> ordered = splits == null ? new List<KeyValuePair<double, double>>()
                 : splits.Where(s => s.Key > T[motion] && s.Key <= T[n - 1]).OrderBy(s => s.Key).ToList();
-
-            if (ordered.Count >= 2)
+            bool video = ordered.Count >= 2;
+            if (video)
             {
-                // The hips at the first split as integrated (the head one length ahead), then 5 m (or what the video says) a split.
-                double first = Interp(T, raw, ordered[0].Key);
-                kt.Add(ordered[0].Key);
-                kd.Add(0);
-                for (int s = 1; s < ordered.Count; s++)
+                double last = ordered[ordered.Count - 1].Key;
+                foreach (KeyValuePair<double, double> s in ordered)
                 {
-                    double want = first + (ordered[s].Value - ordered[0].Value);
-                    kt.Add(ordered[s].Key);
-                    kd.Add(want - Interp(T, raw, ordered[s].Key));
+                    bool touch = !double.IsNaN(Touch) && Math.Abs(s.Key - last) < 1e-9 && s.Value > 22;
+                    add(s.Key, 1, 0, 1, s.Value, touch ? touchSd * touchSd : markSd * markSd);
                 }
+
                 Anchors = ordered;
             }
             else if (!double.IsNaN(Touch))
             {
-                // Without the video: still at the wall 0.6 s after the touch, and the hips at the touch 25 m less the body ahead of
-                // them (≈ 1.3 m with the arm) plus where they stood (≈ 0.3 m behind the wall on the block): a correction of the speed
-                // a·τ + b·τ² from the first movement. An estimate (the lengths of the body are not the swimmer's).
-                double want = 25.0 - 1.3 + (double.IsNaN(Release) ? 0 : 0.3);
-                double t0 = T[motion], tz = Math.Min(T[n - 1], Touch + 0.6);
-                double vz = Interp(T, Speed, tz), dTouch = Interp(T, raw, Touch);
-                double tauZ = tz - t0, tauT = Touch - t0;
-                double a11 = tauZ, a12 = tauZ * tauZ, a21 = tauT * tauT / 2, a22 = tauT * tauT * tauT / 3;
-                double b1 = -vz, b2 = want - dTouch, det = a11 * a22 - a12 * a21;
-                if (Math.Abs(det) > 1e-9)
-                {
-                    double ca = (b1 * a22 - a12 * b2) / det, cb = (a11 * b2 - a21 * b1) / det;
-                    for (int i = motion; i < n; i++)
-                    {
-                        double tau = T[i] - t0;
-                        Speed[i] += ca * tau + cb * tau * tau;
-                    }
-                    for (int i = motion + 1; i < n; i++)
-                        raw[i] = raw[i - 1] + 0.5 * (Speed[i] + Speed[i - 1]) * (T[i] - T[i - 1]);
-                }
+                // Without the video: the hips at the touch 25 m less the body ahead of them (≈ 1.3 m with the arm) plus where they
+                // stood (≈ 0.3 m behind the wall on the block), and still at the wall 0.6 s after it. An estimate.
+                add(Touch, 1, 0, 0, 25.0 - 1.3 + (double.IsNaN(Release) ? 0 : 0.3), 0.3 * 0.3);
+                add(Math.Min(T[n - 1], Touch + 0.6), 0, 1, 0, 0, 0.1 * 0.1);
                 Notes.Add("tied to the 25 m and to the stillness at the wall only (no distances of the video): an estimate");
             }
 
-            // The correction of the distance: a smooth curve through the knots (monotone cubic), flat before and after.
-            double[] corr = new double[n];
-            if (kt.Count >= 2)
+            // Forward: the state x = (p, v, b, c), its covariance P (4 × 4, by rows).
+            double[][] xp = new double[m][], xf = new double[m][], pp = new double[m][], pf = new double[m][];
+            double[] steps = new double[m];
+            double[] x = { 0, 0, 0, c0 };
+            double[] P = new double[16];
+            P[0] = 1e-6;
+            P[5] = 1e-4;
+            P[10] = biasSd * biasSd;
+            P[15] = c0Sd * c0Sd;
+            for (int k = 0; k < m; k++)
             {
-                double[] slopes = HermiteSlopes(kt, kd);
-                for (int i = 0; i < n; i++)
+                int i = motion + k;
+                if (k > 0)
                 {
-                    double t = T[i];
-                    if (t <= kt[0])
-                        corr[i] = kd[0];
-                    else if (t >= kt[kt.Count - 1])
-                        corr[i] = kd[kd.Count - 1] + slopes[slopes.Length - 1] * (t - kt[kt.Count - 1]);
-                    else
-                        corr[i] = Hermite(kt, kd, slopes, t);
+                    double dt = Math.Max(1e-5, T[i] - T[i - 1]);
+                    steps[k] = dt;
+                    double a = 0.5 * (Forward[i] + Forward[i - 1]);
+                    double[] F = Transition(dt);
+                    x = new[] { x[0] + x[1] * dt + (a - x[2]) * dt * dt / 2, x[1] + (a - x[2]) * dt, x[2], x[3] };
+                    P = Mul(Mul(F, P), Transpose(F));
+                    P[0] += qa * dt * dt * dt / 3;
+                    P[1] += qa * dt * dt / 2;
+                    P[4] += qa * dt * dt / 2;
+                    P[5] += qa * dt;
+                    P[10] += qb * dt;
+                    P[15] += qc * dt;
+                }
+
+                xp[k] = (double[])x.Clone();
+                pp[k] = (double[])P.Clone();
+                List<double[]> here;
+                if (measured.TryGetValue(i, out here))
+                {
+                    foreach (double[] z in here)
+                    {
+                        double[] h = { z[0], z[1], 0, z[2] };
+                        double[] ph = new double[4];
+                        for (int r = 0; r < 4; r++)
+                            ph[r] = P[4 * r] * h[0] + P[4 * r + 1] * h[1] + P[4 * r + 3] * h[3];
+                        double s = h[0] * ph[0] + h[1] * ph[1] + h[3] * ph[3] + z[4];
+                        double innovation = z[3] - (h[0] * x[0] + h[1] * x[1] + h[3] * x[3]);
+                        double[] gain = new double[4];
+                        for (int r = 0; r < 4; r++)
+                        {
+                            gain[r] = ph[r] / s;
+                            x[r] += gain[r] * innovation;
+                        }
+
+                        double[] next = new double[16];
+                        for (int r = 0; r < 4; r++)
+                        {
+                            for (int c = 0; c < 4; c++)
+                                next[4 * r + c] = P[4 * r + c] - gain[r] * ph[c];
+                        }
+
+                        P = Symmetric(next);
+                    }
+                }
+
+                xf[k] = (double[])x.Clone();
+                pf[k] = (double[])P.Clone();
+            }
+
+            // Backward.
+            double[] xs = xf[m - 1], ps = pf[m - 1];
+            Store(motion + m - 1, xs, ps);
+            HeadOffset = xs[3];
+            for (int k = m - 2; k >= 0; k--)
+            {
+                double[] F = Transition(steps[k + 1]);
+                double[] inv = Inverse(pp[k + 1]);
+                if (inv == null)
+                {
+                    xs = xf[k];
+                    ps = pf[k];
+                }
+                else
+                {
+                    double[] C = Mul(Mul(pf[k], Transpose(F)), inv);
+                    double[] dx = new double[4];
+                    for (int r = 0; r < 4; r++)
+                        dx[r] = xs[r] - xp[k + 1][r];
+                    double[] nx = new double[4];
+                    for (int r = 0; r < 4; r++)
+                    {
+                        nx[r] = xf[k][r];
+                        for (int c = 0; c < 4; c++)
+                            nx[r] += C[4 * r + c] * dx[c];
+                    }
+
+                    double[] dp = new double[16];
+                    for (int r = 0; r < 16; r++)
+                        dp[r] = ps[r] - pp[k + 1][r];
+                    double[] np = Mul(Mul(C, dp), Transpose(C));
+                    for (int r = 0; r < 16; r++)
+                        np[r] += pf[k][r];
+                    xs = nx;
+                    ps = Symmetric(np);
+                }
+
+                Store(motion + k, xs, ps);
+                if (k == 0)
+                    HeadOffset = xs[3];
+            }
+
+            // Still before the first movement; after the end the last state.
+            for (int i = 0; i < motion; i++)
+            {
+                Speed[i] = 0;
+                Distance[i] = 0;
+                SpeedSigma[i] = 0;
+            }
+
+            // The typical band: the median of the uncertainty from the entry (or the push) to the touch.
+            double from = !double.IsNaN(Entry) ? Entry : Motion + 0.4, to = !double.IsNaN(Touch) ? Touch : T[n - 1];
+            List<double> band = new List<double>();
+            for (int i = motion; i < n; i++)
+            {
+                if (T[i] >= from && T[i] <= to)
+                    band.Add(SpeedSigma[i]);
+            }
+
+            band.Sort();
+            SpeedError = band.Count > 0 ? band[band.Count / 2] : double.NaN;
+            if (!video && double.IsNaN(Touch))
+                Notes.Add("no distance at all: the speed is the integrated one (it drifts)");
+        }
+
+        private void Store(int i, double[] x, double[] p)
+        {
+            Distance[i] = x[0];
+            Speed[i] = x[1];
+            SpeedSigma[i] = Math.Sqrt(Math.Max(0, p[5]));
+        }
+
+        /// <summary>The transition of the state over dt: p += v dt − b dt²/2, v −= b dt (the acceleration itself is the input).</summary>
+        private static double[] Transition(double dt)
+        {
+            return new double[] { 1, dt, -dt * dt / 2, 0, 0, 1, -dt, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+        }
+
+        private static double[] Mul(double[] a, double[] b)
+        {
+            double[] r = new double[16];
+            for (int i = 0; i < 4; i++)
+            {
+                for (int j = 0; j < 4; j++)
+                {
+                    double s = 0;
+                    for (int k = 0; k < 4; k++)
+                        s += a[4 * i + k] * b[4 * k + j];
+                    r[4 * i + j] = s;
                 }
             }
 
-            Distance = new double[n];
-            for (int i = 0; i < n; i++)
-                Distance[i] = raw[i] + corr[i];
-            double[] speed = new double[n];
-            for (int i = 1; i < n - 1; i++)
-                speed[i] = (Distance[i + 1] - Distance[i - 1]) / Math.Max(1e-6, T[i + 1] - T[i - 1]);
-            if (n > 1)
+            return r;
+        }
+
+        private static double[] Transpose(double[] a)
+        {
+            double[] r = new double[16];
+            for (int i = 0; i < 4; i++)
             {
-                speed[0] = speed[1];
-                speed[n - 1] = speed[n - 2];
+                for (int j = 0; j < 4; j++)
+                    r[4 * i + j] = a[4 * j + i];
             }
-            for (int i = 0; i <= motion && i < n; i++)
-                speed[i] = 0;
-            Speed = speed;
+
+            return r;
+        }
+
+        private static double[] Symmetric(double[] a)
+        {
+            double[] r = new double[16];
+            for (int i = 0; i < 4; i++)
+            {
+                for (int j = 0; j < 4; j++)
+                    r[4 * i + j] = 0.5 * (a[4 * i + j] + a[4 * j + i]);
+            }
+
+            return r;
+        }
+
+        /// <summary>The inverse of a 4 × 4 matrix (Gauss–Jordan with partial pivoting), null when singular.</summary>
+        private static double[] Inverse(double[] a)
+        {
+            double[] m = (double[])a.Clone();
+            double[] r = new double[16];
+            for (int i = 0; i < 4; i++)
+                r[5 * i] = 1;
+
+            for (int c = 0; c < 4; c++)
+            {
+                int pivot = c;
+                for (int i = c + 1; i < 4; i++)
+                {
+                    if (Math.Abs(m[4 * i + c]) > Math.Abs(m[4 * pivot + c]))
+                        pivot = i;
+                }
+
+                if (Math.Abs(m[4 * pivot + c]) < 1e-300)
+                    return null;
+
+                if (pivot != c)
+                {
+                    for (int j = 0; j < 4; j++)
+                    {
+                        double t = m[4 * c + j];
+                        m[4 * c + j] = m[4 * pivot + j];
+                        m[4 * pivot + j] = t;
+                        t = r[4 * c + j];
+                        r[4 * c + j] = r[4 * pivot + j];
+                        r[4 * pivot + j] = t;
+                    }
+                }
+
+                double d = m[4 * c + c];
+                for (int j = 0; j < 4; j++)
+                {
+                    m[4 * c + j] /= d;
+                    r[4 * c + j] /= d;
+                }
+
+                for (int i = 0; i < 4; i++)
+                {
+                    if (i == c)
+                        continue;
+                    double f = m[4 * i + c];
+                    if (f == 0)
+                        continue;
+                    for (int j = 0; j < 4; j++)
+                    {
+                        m[4 * i + j] -= f * m[4 * c + j];
+                        r[4 * i + j] -= f * r[4 * c + j];
+                    }
+                }
+            }
+
+            return r;
+        }
+
+        /// <summary>
+        /// (2.55.0) Samples at the end of the range of the sensor, counted on each axis: a clipped signal stays on the same largest
+        /// value (the last code of the converter), so three samples or more exactly at the largest absolute value of an axis, when it
+        /// is large (beyond 2 g, 300 °/s). A smooth peak does not repeat its value.
+        /// </summary>
+        public static int Clipped(float[] data, int count, double atLeast)
+        {
+            int total = 0;
+            for (int k = 0; k < 3; k++)
+            {
+                double max = 0;
+                for (int i = 0; i < count; i++)
+                    max = Math.Max(max, Math.Abs(data[3 * i + k]));
+                if (max < atLeast)
+                    continue;
+
+                int pinned = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    if (Math.Abs(data[3 * i + k]) >= max * (1 - 1e-6))
+                        pinned++;
+                }
+
+                if (pinned >= 3)
+                    total += pinned;
+            }
+
+            return total;
         }
 
         private void Values()
@@ -653,45 +928,6 @@ namespace Kinovea.ScreenManager
             i = ~i;
             double f = (x - xs[i - 1]) / Math.Max(1e-12, xs[i] - xs[i - 1]);
             return ys[i - 1] + f * (ys[i] - ys[i - 1]);
-        }
-
-        /// <summary>Slopes of a monotone cubic through the knots (Fritsch–Carlson): no overshoot between them.</summary>
-        private static double[] HermiteSlopes(List<double> x, List<double> y)
-        {
-            int m = x.Count;
-            double[] d = new double[m - 1], s = new double[m];
-            for (int k = 0; k < m - 1; k++)
-                d[k] = (y[k + 1] - y[k]) / Math.Max(1e-9, x[k + 1] - x[k]);
-            s[0] = d[0];
-            s[m - 1] = d[m - 2];
-            for (int k = 1; k < m - 1; k++)
-                s[k] = d[k - 1] * d[k] <= 0 ? 0 : (d[k - 1] + d[k]) / 2;
-            for (int k = 0; k < m - 1; k++)
-            {
-                if (Math.Abs(d[k]) < 1e-12)
-                {
-                    s[k] = 0;
-                    s[k + 1] = 0;
-                    continue;
-                }
-                double al = s[k] / d[k], be = s[k + 1] / d[k], h = al * al + be * be;
-                if (h > 9)
-                {
-                    double tau = 3 / Math.Sqrt(h);
-                    s[k] = tau * al * d[k];
-                    s[k + 1] = tau * be * d[k];
-                }
-            }
-            return s;
-        }
-
-        private static double Hermite(List<double> x, List<double> y, double[] s, double t)
-        {
-            int k = 0;
-            while (k < x.Count - 2 && t > x[k + 1])
-                k++;
-            double h = x[k + 1] - x[k], u = (t - x[k]) / h, u2 = u * u, u3 = u2 * u;
-            return (2 * u3 - 3 * u2 + 1) * y[k] + (u3 - 2 * u2 + u) * h * s[k] + (-2 * u3 + 3 * u2) * y[k + 1] + (u3 - u2) * h * s[k + 1];
         }
 
         /// <summary>An orientation whose z is the measured up (gravity in the sensor at rest); its yaw 0.</summary>

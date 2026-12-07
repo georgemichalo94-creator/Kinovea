@@ -1164,6 +1164,10 @@
     <Compile Include="SwimAnalysis\SwimImuAnalysis.cs" />
     <Compile Include="SwimAnalysis\SwimSensorSession.cs" />
     <Compile Include="SwimAnalysis\SwimSensorAttempts.cs" />
+    <Compile Include="SwimAnalysis\SwimImuCalibration.cs" />
+    <Compile Include="SwimAnalysis\FormSwimSensorCalibration.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="SwimAnalysis\SwimEventDetector.cs" />
     <Compile Include="SwimAnalysis\SwimPose.cs" />
     <Compile Include="SwimAnalysis\SwimTechReader.cs" />

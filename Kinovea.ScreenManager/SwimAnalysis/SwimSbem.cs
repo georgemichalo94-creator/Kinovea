@@ -34,6 +34,9 @@ namespace Kinovea.ScreenManager
         /// <summary>Pairs of the clock of the sensor (ms) and the UTC time of the same moment (µs since 1970), from /Time/Detailed.</summary>
         public List<KeyValuePair<long, long>> Anchors = new List<KeyValuePair<long, long>>();
 
+        /// <summary>(2.55.0) The calibration of the sensor was applied to its accelerations (SwimImuCalibration).</summary>
+        public bool Calibrated;
+
         /// <summary>The stream the samples came from (MeasIMU6, MeasIMU9, MeasAcc…).</summary>
         public string Stream = "";
 
