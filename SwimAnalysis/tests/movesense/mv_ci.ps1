@@ -1,0 +1,191 @@
+﻿# mv_ci.ps1: the CI check of the motion sensor of Kinovea Swim 2.55.0 (Movesense Flash): its recording format (SBEM) read from the
+# real test files of Movesense's tools (fixtures, MIT; the same numbers as their sbem2json, value by value), a log cut in the middle,
+# the anchor of the sensor's clock to the time of day; and the conversation with a FICTIONAL sensor over the GATT SensorData Protocol
+# (GSP): who it is, its battery, a recording started (the time of day, acc + gyro at 208 Hz, /Time/Detailed, logging) and stopped
+# (ready, a restart), its logbook, a log fetched in packets out of order back whole, a log with a lost packet refused.
+# Windows PowerShell 5.1 (.NET Framework, as Kinovea). Exit code 1 when a check fails.
+#   powershell -File mv_ci.ps1 -sm <Kinovea.ScreenManager.dll> -bin <folder of the other dlls> -fx <folder of the fixtures>
+param([string]$sm, [string]$bin, [string]$fx)
+$ErrorActionPreference = 'Stop'
+$sm = (Resolve-Path $sm).Path; $bin = (Resolve-Path $bin).Path; $fx = (Resolve-Path $fx).Path
+$script:resolving = $false
+[System.AppDomain]::CurrentDomain.add_AssemblyResolve({ param($s, $e)
+  $n = $e.Name.Split(',')[0]
+  if ($script:resolving -or $n.EndsWith('.resources')) { return $null }
+  $p = [System.IO.Path]::Combine($bin, $n + '.dll')
+  if (-not [System.IO.File]::Exists($p)) { return $null }
+  $script:resolving = $true
+  try { return [System.Reflection.Assembly]::LoadFrom($p) } finally { $script:resolving = $false } })
+$a = [System.Reflection.Assembly]::LoadFrom($sm)
+$json = [System.Reflection.Assembly]::LoadFrom([System.IO.Path]::Combine($bin, 'Newtonsoft.Json.dll'))
+$tSbem = $a.GetType('Kinovea.ScreenManager.SwimSbem', $true)
+$tGsp = $a.GetType('Kinovea.ScreenManager.SwimGsp', $true)
+$tMs = $a.GetType('Kinovea.ScreenManager.SwimMovesense', $true)
+$fails = 0
+function Check($ok, $what) { if ($ok) { Write-Output ('ok   ' + $what) } else { Write-Output ('FAIL ' + $what); $script:fails++ } }
+function Cause($e) { $x = $e; while ($null -ne $x.InnerException) { $x = $x.InnerException }; return ($x.GetType().Name + ': ' + $x.Message) }
+$jparse = $json.GetType('Newtonsoft.Json.Linq.JObject', $true).GetMethod('Parse', [Type[]]@([string]))
+
+try {
+  # ---- 1) The IMU9 log of Movesense's tools: 39 chunks of 4 samples, as sbem2json reads them.
+  $bytes = [System.IO.File]::ReadAllBytes([System.IO.Path]::Combine($fx, 'imu9-prefix.sbem'))
+  $rec = $tSbem.GetMethod('Decode').Invoke($null, [object[]]@(,$bytes))
+  $exp = $jparse.Invoke($null, [object[]]@([System.IO.File]::ReadAllText([System.IO.Path]::Combine($fx, 'imu9-prefix.expected.json'))))
+  $samples = $exp['Samples']
+  $sets = [ordered]@{ ArrayAcc = $rec.Acc; ArrayGyro = $rec.Gyro; ArrayMagn = $rec.Magn }
+  $bad = New-Object System.Collections.Generic.List[string]; $k = 0; $nChunks = 0
+  for ($c = 0; $c -lt $samples.Count; $c++) {
+    $m = $samples[$c]['MeasIMU9']
+    if ($null -eq $m) { continue }
+    $nChunks++
+    $ts = [double]$m['MeasIMU9']['Timestamp']
+    if ([Math]::Abs($rec.Time[$k] - $ts / 1000.0) -gt 1e-9) { $bad.Add('time ' + $k) }
+    $n = $m['ArrayAcc'][0]['x'].Count
+    for ($i = 0; $i -lt $n; $i++) {
+      foreach ($key in $sets.Keys) {
+        $arr = $m[$key][0]; $mine = $sets[$key]
+        for ($ax = 0; $ax -lt 3; $ax++) {
+          $want = [double]$arr[@('x', 'y', 'z')[$ax]][$i]
+          $got = [double]$mine[3 * ($k + $i) + $ax]
+          if ([Math]::Abs($want - $got) -gt 1e-6 -and $bad.Count -lt 5) { $bad.Add($key + ' ' + ($k + $i) + '.' + $ax + ': ' + $got + ' / ' + $want) }
+        }
+      }
+    }
+    $k += $n
+  }
+  Check ($nChunks -eq 39 -and $rec.Count -eq 156 -and $bad.Count -eq 0 -and $rec.Stream -eq 'MeasIMU9') ('the IMU9 log of Movesense''s tools: ' + $rec.Count + ' samples of ' + $nChunks + ' chunks, acc, gyro and magn as sbem2json' + $(if ($bad.Count) { ', ' + ($bad -join '; ') } else { '' }))
+  $rate = $rec.Rate
+  Check ($rate -gt 48 -and $rate -lt 56) ('its rate from the times of its chunks: ' + [Math]::Round($rate, 1) + ' Hz (IMU9/52)')
+  # The time of each sample between the timestamps of two chunks: rising, no step longer than a chunk.
+  $steps = @(); for ($i = 1; $i -lt $rec.Count; $i++) { $steps += ($rec.Time[$i] - $rec.Time[$i - 1]) }
+  Check (@($steps | Where-Object { $_ -le 0 -or $_ -gt 0.1 }).Count -eq 0) 'the times of the samples rise, each between the timestamps of its chunk'
+
+  # ---- 2) The ECG log: no motion, the anchor of the clock to the time of day.
+  $ecg = [System.IO.File]::ReadAllBytes([System.IO.Path]::Combine($fx, 'ecg-flash-log.sbem'))
+  $rec2 = $tSbem.GetMethod('Decode').Invoke($null, [object[]]@(,$ecg))
+  $an = @($rec2.Anchors)
+  Check ($rec2.Count -eq 0 -and $an.Count -eq 1 -and $an[0].Key -eq 24583 -and $an[0].Value -eq 1787165109516000) ('the ECG log: no motion, the time of day of the clock of the sensor (' + $(if ($an.Count) { '' + $an[0].Key + ' ms = ' + $an[0].Value + ' µs' } else { 'none' }) + ')')
+  $utc = $rec2.UtcOf(25.583)
+  Check ($utc -eq 1787165110516000) ('a time of the sensor to the time of day: 25.583 s → ' + $utc)
+
+  # ---- 3) A log cut in the middle (a download with a hole): what came before is read, the rest is said.
+  $cut = New-Object byte[] 4000; [Array]::Copy($bytes, $cut, 4000)
+  $rec3 = $tSbem.GetMethod('Decode').Invoke($null, [object[]]@(,$cut))
+  Check ($rec3.Count -gt 0 -and $rec3.Count -lt 156 -and @($rec3.Warnings | Where-Object { "$_" -like 'truncated*' }).Count -eq 1) ('a log cut at 4000 bytes: ' + $rec3.Count + ' samples, «' + ($rec3.Warnings -join '; ') + '»')
+
+  # ---- 4) A fictional sensor over GSP.
+  Add-Type -ReferencedAssemblies @($sm, 'System.Core') -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorLink
+{
+    public bool IsConnected { get { return true; } }
+    public event Action<byte[]> Notified;
+    public byte[] Log;
+    public int State = 2;
+    public bool DropOne;
+    public List<string> Seen = new List<string>();
+    public long UtcMicros;
+    public string Config = "";
+    public int Mode = -1;
+    public Task<bool> WriteAsync(byte[] data)
+    {
+        byte code = data[0], rf = data[1];
+        byte[] body = data.Skip(2).ToArray();
+        lock (Seen) Seen.Add(code.ToString());
+        Task.Run(delegate { Thread.Sleep(5); Respond(code, rf, body); });
+        return Task.FromResult(true);
+    }
+    void Send(params byte[][] parts)
+    {
+        List<byte> b = new List<byte>();
+        foreach (byte[] p in parts) b.AddRange(p);
+        Action<byte[]> h = Notified;
+        if (h != null) h(b.ToArray());
+    }
+    static byte[] Ok(byte rf) { return new byte[] { 1, rf, 200, 0 }; }
+    void Respond(byte code, byte rf, byte[] body)
+    {
+        switch (code)
+        {
+            case 0:
+                Send(new byte[] { 1, rf, 1 }, Encoding.UTF8.GetBytes("990000000001\0Movesense\0AA:BB\0Flash\0" + "2.3.1\0"));
+                break;
+            case 4:
+                string path = Encoding.UTF8.GetString(body).TrimEnd('\0');
+                if (path == "/Mem/DataLogger/State") Send(Ok(rf), new byte[] { (byte)State });
+                else if (path == "/System/Energy/Level") Send(Ok(rf), new byte[] { 91 });
+                else if (path == "/Mem/Logbook/entries")
+                {
+                    List<byte> e = new List<byte> { 2 };
+                    e.AddRange(BitConverter.GetBytes((uint)2)); e.AddRange(BitConverter.GetBytes((uint)100)); e.AddRange(BitConverter.GetBytes((ulong)512));
+                    e.AddRange(BitConverter.GetBytes((uint)3)); e.AddRange(BitConverter.GetBytes((uint)200)); e.AddRange(BitConverter.GetBytes((ulong)Log.Length));
+                    Send(Ok(rf), e.ToArray());
+                }
+                else Send(new byte[] { 1, rf, 0x94, 1 });
+                break;
+            case 6: Config = Encoding.UTF8.GetString(body); Send(Ok(rf)); break;
+            case 7: Mode = body[0]; Send(new byte[] { 1, rf, 202, 0 }); break;
+            case 8: UtcMicros = BitConverter.ToInt64(body, 0); Send(Ok(rf)); break;
+            case 9: State = body[0]; Send(Ok(rf)); break;
+            case 3:
+                uint id = BitConverter.ToUInt32(body, 0);
+                if (id != 3) { Send(new byte[] { 1, rf, 0x94, 1 }); break; }
+                Send(Ok(rf));
+                List<int> offsets = new List<int>();
+                for (int o = 0; o < Log.Length; o += 240) offsets.Add(o);
+                // Out of order: the second packet after the third.
+                if (offsets.Count > 3) { int t = offsets[1]; offsets[1] = offsets[2]; offsets[2] = t; }
+                foreach (int o in offsets)
+                {
+                    if (DropOne && o == 480) continue;
+                    int n = Math.Min(240, Log.Length - o);
+                    byte[] part = new byte[n]; Array.Copy(Log, o, part, 0, n);
+                    Send(new byte[] { 2, rf }, BitConverter.GetBytes((uint)o), part);
+                }
+                Send(new byte[] { 2, rf }, BitConverter.GetBytes((uint)Log.Length));
+                Send(new byte[] { 2, rf }, BitConverter.GetBytes((uint)Log.Length));
+                break;
+        }
+    }
+}
+'@
+  $fake = New-Object FakeMovesense
+  $fake.Log = $bytes
+  $ms = [Activator]::CreateInstance($tMs, [object[]]@($fake.psobject.BaseObject))
+  $none = [System.Threading.CancellationToken]::None
+  $hello = $ms.HelloAsync($none).Result
+  Check ($null -ne $hello -and $hello.Serial -eq '990000000001' -and $hello.App -eq 'Flash' -and $hello.AppVersion -eq '2.3.1') ('who the sensor is: ' + $(if ($hello) { $hello.Serial + ' · ' + $hello.Product + ' · ' + $hello.App + ' ' + $hello.AppVersion } else { 'no answer' }))
+  $batt = $ms.BatteryAsync($none).Result
+  Check ($batt -eq 91) ('its battery: ' + $batt + ' %')
+  $before = [DateTime]::UtcNow
+  $start = $ms.StartAsync(208, $before, $none).Result
+  $us = ($before - [DateTime]::new(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)).Ticks / 10
+  Check ($null -eq $start -and $fake.State -eq 3 -and $fake.Config -eq "/Meas/IMU6/208`0/Time/Detailed`0" -and [Math]::Abs($fake.UtcMicros - $us) -lt 2) ('a recording started: the time of day, «' + $fake.Config.Replace("`0", ' ') + '», logging (state ' + $fake.State + ')' + $(if ($start) { ', ' + $start } else { '' }))
+  $state = $ms.StateAsync($none).Result
+  $stop = $ms.StopAsync($true, $none).Result
+  Check ($state -eq 3 -and $null -eq $stop -and $fake.State -eq 2 -and $fake.Mode -eq 5) ('stopped: ready (' + $fake.State + ') and a restart that closes the log (mode ' + $fake.Mode + ')' + $(if ($stop) { ', ' + $stop } else { '' }))
+  $entries = @($ms.EntriesAsync($none).Result)
+  Check ($entries.Count -eq 2 -and $entries[1].Id -eq 3 -and $entries[1].Size -eq $bytes.Length) ('its logbook: ' + $entries.Count + ' logs, the last ' + $entries[1].Id + ' of ' + $entries[1].Size + ' bytes')
+  $got = $ms.FetchAsync(3, $null, [TimeSpan]::FromSeconds(2), $none).Result
+  $same = $null -ne $got -and $got.Length -eq $bytes.Length -and [Convert]::ToBase64String($got) -eq [Convert]::ToBase64String($bytes)
+  Check $same ('the last log fetched in packets of 240 bytes, out of order: ' + $(if ($got) { '' + $got.Length + ' bytes, the same as the file' } else { 'nothing' }))
+  if ($same) {
+    $rec4 = $tSbem.GetMethod('Decode').Invoke($null, [object[]]@(,$got))
+    Check ($rec4.Count -eq 156) ('and read: ' + $rec4.Count + ' samples')
+  }
+  $fake.DropOne = $true
+  $lost = $ms.FetchAsync(3, $null, [TimeSpan]::FromSeconds(2), $none).Result
+  Check ($null -eq $lost) 'a log with a lost packet is not taken (fetched again)'
+  $missing = $ms.FetchAsync(9, $null, [TimeSpan]::FromSeconds(2), $none).Result
+  Check ($null -eq $missing) 'a log the sensor does not have: nothing'
+  Write-Output ('commands: ' + ($fake.Seen -join ' '))
+} catch { Check $false ('the motion sensor: ' + (Cause $_.Exception)) }
+
+if ($fails -gt 0) { Write-Output ('mv_ci: ' + $fails + ' checks failed'); exit 1 }
+Write-Output 'mv_ci ok: the recordings of the sensor read as Movesense''s tools read them, the conversation with a sensor over GSP'
+exit 0
