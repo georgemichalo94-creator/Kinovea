@@ -37,6 +37,12 @@ namespace Kinovea.ScreenManager
         /// <summary>The rate of the recording (Hz): 104 or 208.</summary>
         public int Rate = 208;
 
+        /// <summary>(2.55.0) After the stop the videos of the recording come down by themselves (Wi-Fi), one camera at a time.</summary>
+        public bool AutoVideos;
+
+        /// <summary>(2.55.0) The window of the data of the sensor opens by itself when the log of a recording came down.</summary>
+        public bool AutoResults = true;
+
         private static string FilePath
         {
             get { return Path.Combine(Software.SettingsDirectory, "SwimSensor.json"); }
@@ -282,6 +288,29 @@ namespace Kinovea.ScreenManager
             SwimSensorSettings s = Settings;
             lock (locker)
                 s.Rate = rate == 104 ? 104 : 208;
+
+            s.Save();
+            Raise();
+        }
+
+        /// <summary>(2.55.0) The videos come down by themselves after the stop (Wi-Fi).</summary>
+        public static void SetAutoVideos(bool on)
+        {
+            SwimSensorSettings s = Settings;
+            lock (locker)
+                s.AutoVideos = on;
+
+            s.Save();
+            log.DebugFormat("Videos after the stop {0}.", on ? "on" : "off");
+            Raise();
+        }
+
+        /// <summary>(2.55.0) The window of the data of the sensor opens by itself after the stop.</summary>
+        public static void SetAutoResults(bool on)
+        {
+            SwimSensorSettings s = Settings;
+            lock (locker)
+                s.AutoResults = on;
 
             s.Save();
             Raise();
@@ -807,6 +836,32 @@ namespace Kinovea.ScreenManager
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(rate);
 
+            // (2.55.0) After the stop: the data of the sensor at once, the videos behind (by themselves).
+            ToolStripMenuItem results = new ToolStripMenuItem(SwimLang.T("Τα δεδομένα του ανοίγουν μόνα τους μετά το «Στοπ»")) { Checked = Settings.AutoResults };
+            results.Click += (s, e) => SetAutoResults(!Settings.AutoResults);
+            menu.Items.Add(results);
+            ToolStripMenuItem videos = new ToolStripMenuItem(SwimLang.T("Τα βίντεο κατεβαίνουν μόνα τους μετά το «Στοπ» (Wi-Fi)")) { Checked = Settings.AutoVideos };
+            videos.Click += (s, e) =>
+            {
+                if (!Settings.AutoVideos)
+                {
+                    string text = SwimLang.T("Μετά από κάθε «Στοπ» ο υπολογιστής μπαίνει με τη σειρά στο Wi-Fi κάθε κάμερας και κατεβάζει τα βίντεο της εγγραφής: όσο κρατά δεν έχει ίντερνετ (με ένα Wi-Fi) και μετά ξαναγυρίζει μόνος του στο δίκτυό του.\n\nΜια κάμερα που γράφει ακόμα ή είναι μέσα στο νερό περιμένει. Η επόμενη «Έναρξη» σταματά το κατέβασμα, που συνεχίζει μετά το «Στοπ» της.\n\nΝα κατεβαίνουν μόνα τους;");
+                    if (MessageBox.Show(owner, text, SwimLang.T("Αισθητήρας κίνησης"), MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes)
+                        return;
+                }
+
+                SetAutoVideos(!Settings.AutoVideos);
+            };
+            menu.Items.Add(videos);
+            string lastLog = LastPath;
+            if (!string.IsNullOrEmpty(lastLog) && File.Exists(lastLog))
+            {
+                ToolStripMenuItem show = new ToolStripMenuItem(SwimLang.T("Τα δεδομένα της τελευταίας καταγραφής"));
+                show.Click += (s, e) => FormSwimSensorResults.ShowLog(owner, lastLog);
+                menu.Items.Add(show);
+            }
+
+            menu.Items.Add(new ToolStripSeparator());
             ToolStripMenuItem connect = new ToolStripMenuItem(SwimLang.T("Σύνδεση τώρα (μπαταρία)")) { Enabled = Stage != SwimSensorStage.Recording };
             connect.Click += (s, e) => ConnectNow();
             menu.Items.Add(connect);

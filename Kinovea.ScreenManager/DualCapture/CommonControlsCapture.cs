@@ -85,6 +85,7 @@ namespace Kinovea.ScreenManager
             bar = new SwimCaptureBar();
             bar.Dock = DockStyle.Fill;
             bar.SensorAvailable = SwimSensorAttempts.Available;
+            FormSwimSensorResults.Install(this);
             bar.PartClicked += Bar_PartClicked;
             Controls.Add(bar);
             bar.BringToFront();

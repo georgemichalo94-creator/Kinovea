@@ -538,9 +538,12 @@ namespace Kinovea.ScreenManager
             Save();
             RaiseChanged();
 
-            // (2.55.0) A new recording: the motion sensor records with it (when it is on).
+            // (2.55.0) A new recording: the motion sensor records with it (when it is on); a download of videos going on stops.
             if (startedId != null)
+            {
                 SwimSensorAttempts.TakeStarted(startedId);
+                SwimTakeAutoVideos.TakeStarted();
+            }
         }
 
         /// <summary>
@@ -638,9 +641,13 @@ namespace Kinovea.ScreenManager
             Save();
             RaiseChanged();
 
-            // (2.55.0) The first camera that stops ends the recording of the motion sensor (it closes its log and comes down).
+            // (2.55.0) The first camera that stops ends the recording of the motion sensor (it closes its log and comes down); the
+            // videos come down after it (when chosen).
             if (stoppedId != null)
+            {
                 SwimSensorAttempts.TakeStopped(stoppedId);
+                SwimTakeAutoVideos.TakeStopped(stoppedId);
+            }
         }
 
         /// <summary>(2.55.0) The motion sensor of a recording, changed and saved (a recording that is gone: nothing).</summary>
@@ -1013,6 +1020,16 @@ namespace Kinovea.ScreenManager
         {
             lock (locker)
                 screens.Remove(screen);
+        }
+
+        /// <summary>(2.55.0) The camera of a screen records now (its name).</summary>
+        public static bool Recording(string alias)
+        {
+            List<CaptureScreen> copy;
+            lock (locker)
+                copy = screens.ToList();
+
+            return copy.Any(s => s.CameraAlias == alias && s.Recording);
         }
 
         /// <summary>(2.22.0) A camera of the screens records now.</summary>

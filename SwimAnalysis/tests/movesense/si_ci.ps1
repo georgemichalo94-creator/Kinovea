@@ -7,10 +7,12 @@
 # signal clipped at the end of the range of the sensor; the hips across the swim (up-down, sideways, in a kick), the arc of the
 # sensor on the back as the body rolls taken out.
 # Windows PowerShell 5.1 (.NET Framework, as Kinovea). Exit code 1 when a check fails.
-#   powershell -File si_ci.ps1 -sm <Kinovea.ScreenManager.dll> -bin <folder of the other dlls>
-param([string]$sm, [string]$bin)
+# The window of the data of the sensor right after the stop is drawn for a fictional attempt to -out (an artifact of the run).
+#   powershell -File si_ci.ps1 -sm <Kinovea.ScreenManager.dll> -bin <folder of the other dlls> [-out <folder>]
+param([string]$sm, [string]$bin, [string]$out)
 $ErrorActionPreference = 'Stop'
 $sm = (Resolve-Path $sm).Path; $bin = (Resolve-Path $bin).Path
+if ($out) { New-Item -ItemType Directory -Force -Path $out | Out-Null; $out = (Resolve-Path $out).Path }
 $script:resolving = $false
 [System.AppDomain]::CurrentDomain.add_AssemblyResolve({ param($s, $e)
   $n = $e.Name.Split(',')[0]
@@ -26,7 +28,7 @@ function Cause($e) { $x = $e; while ($null -ne $x.InnerException) { $x = $x.Inne
 function R2($x) { return [Math]::Round([double]$x, 3).ToString([System.Globalization.CultureInfo]::InvariantCulture) }
 
 try {
-  Add-Type -ReferencedAssemblies @($sm, 'System.Core') -TypeDefinition @'
+  Add-Type -ReferencedAssemblies @($sm, 'System.Core', 'System.Drawing', 'System.Windows.Forms') -TypeDefinition @'
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -39,6 +41,9 @@ public class SynthAttempt
     public List<KeyValuePair<double, double>> Splits = new List<KeyValuePair<double, double>>();
     public int TrueStrokes;
     public double TrueHeave, TrueSway, TrueKicks;
+
+    /// <summary>(2.55.0) The forward speed of the point of the sensor (on the back: the speed of the hips plus its arc as the body pitches).</summary>
+    public double[] VAtSensor;
 }
 public static class SynthSwim
 {
@@ -175,6 +180,13 @@ public static class SynthSwim
         r.TrueHeave = 2 * heave;
         r.TrueSway = 2 * sway;
         r.TrueKicks = push ? 0 : 2 * 0.1 / (2 * Math.PI * 2.4);
+        r.VAtSensor = new double[n];
+        for (int i = 0; i < n; i++)
+        {
+            int ip = Math.Min(n - 1, i + 1), im = Math.Max(0, i - 1);
+            double fwd = ((o[ip][0] - o[im][0]) * Math.Cos(yaw) + (o[ip][1] - o[im][1]) * Math.Sin(yaw)) / ((ip - im) / fs);
+            r.VAtSensor[i] = v[i] + fwd;
+        }
         Random rng = new Random(seed);
         r.Acc = new float[3 * n];
         r.Gyro = new float[3 * n];
@@ -375,6 +387,21 @@ public static class SynthSwim
         return worst;
     }
 
+    /// <summary>(2.55.0) The speed against the speed of the point of the sensor (rms, from the entry or the push to the touch).</summary>
+    public static double SpeedRmsAtSensor(SynthAttempt s, SwimImuAnalysis a)
+    {
+        double from = !double.IsNaN(s.Entry) ? s.Entry : s.Reaction + 0.4, sum = 0;
+        int c = 0;
+        for (int i = 0; i < s.T.Length; i++)
+        {
+            if (s.T[i] < from || s.T[i] > s.Touch) continue;
+            double d = a.Speed[i] - s.VAtSensor[i];
+            sum += d * d;
+            c++;
+        }
+        return c > 0 ? Math.Sqrt(sum / c) : double.NaN;
+    }
+
     /// <summary>(2.55.0) The mean span of a series of the analysis over its cycles (two strokes, from the third after the breakout).</summary>
     public static double CycleSpan(SwimImuAnalysis a, double[] y)
     {
@@ -392,6 +419,19 @@ public static class SynthSwim
             if (hi > lo) spans.Add(hi - lo);
         }
         return spans.Count > 0 ? spans.Average() : double.NaN;
+    }
+
+    /// <summary>(2.55.0) The window of the data of the sensor right after the stop, drawn for a fictional attempt (its videos coming down).</summary>
+    public static void Page(SynthAttempt s, string file)
+    {
+        SwimImuRecording rec = new SwimImuRecording { Time = s.T, Acc = s.Acc, Gyro = s.Gyro, Stream = "MeasIMU6", Calibrated = true };
+        List<SwimAutoVideoCamera> cameras = new List<SwimAutoVideoCamera>
+        {
+            new SwimAutoVideoCamera { Alias = "Πάνω", State = SwimAutoVideoState.Downloading, Done = 312475648, Total = 503316480, Text = "κατεβαίνει από Wi-Fi" },
+            new SwimAutoVideoCamera { Alias = "Κοντάρι", State = SwimAutoVideoState.Waiting, Text = "γράφει ακόμα · σταματά μόλις τη φτάσει το Bluetooth" },
+            new SwimAutoVideoCamera { Alias = "Μπροστά", State = SwimAutoVideoState.Queued, Text = "σε σειρά · μία κάμερα τη φορά από Wi-Fi" }
+        };
+        FormSwimSensorResults.Picture(rec, "fs", s.Signal, 1677722, "Αθλητής Δείγμα", cameras, file);
     }
 
     public static double RollPeak(SynthAttempt s, SwimImuAnalysis a, bool max)
@@ -485,8 +525,19 @@ public static class SynthSwim
       $kicksText = ', in a kick ' + (R2 ($anH.HeaveKicks * 100)) + ' cm (truth ' + (R2 ($h.TrueKicks * 100)) + ')'
     }
     $rmsH = [SynthSwim]::SpeedRms($h, $anH)
+    $rmsP = [SynthSwim]::SpeedRmsAtSensor($h, $anH)
     $atSensor = [SynthSwim]::CycleSpan($anH, $anH.SwayAtSensor)
-    Check ($okH -and $rmsH -lt 0.09) ($what + ', the hips: up-down ' + (R2 ($anH.HeaveSwim * 100)) + ' cm a cycle (truth ' + (R2 ($h.TrueHeave * 100)) + '), sideways ' + (R2 ($anH.SwaySwim * 100)) + ' cm (truth ' + (R2 ($h.TrueSway * 100)) + '; at the sensor, with its arc, ' + (R2 ($atSensor * 100)) + ')' + $kicksText + '; the speed within ' + (R2 $rmsH) + ' m/s')
+    Check ($okH -and $rmsP -lt 0.03 -and $rmsH -lt 0.09) ($what + ', the hips: up-down ' + (R2 ($anH.HeaveSwim * 100)) + ' cm a cycle (truth ' + (R2 ($h.TrueHeave * 100)) + '), sideways ' + (R2 ($anH.SwaySwim * 100)) + ' cm (truth ' + (R2 ($h.TrueSway * 100)) + '; at the sensor, with its arc, ' + (R2 ($atSensor * 100)) + ')' + $kicksText + '; the speed of the point of the sensor within ' + (R2 $rmsP) + ' m/s (of the middle of the pelvis ' + (R2 $rmsH) + ': its arc as the body pitches)')
+  }
+
+  # ---- (2.55.0) The window of the data of the sensor right after the stop (a dive with its hips), drawn.
+  if ($out) {
+    try {
+      $pg = [SynthSwim]::Make($false, 4, 0.7, [double[]]@(0.0, 0.0, 0.0), [double[]]@(0.03, -0.02, 0.04), 0.025, 0.02, 0.10)
+      $file = [System.IO.Path]::Combine($out, 'sensor-results.png')
+      [SynthSwim]::Page($pg, $file)
+      Check ([System.IO.File]::Exists($file) -and (Get-Item $file).Length -gt 50000) ('the window of the data of the sensor right after the stop, drawn: ' + [System.IO.Path]::GetFileName($file) + ' (' + [Math]::Round((Get-Item $file).Length / 1024) + ' kB)')
+    } catch { Check $false ('the window of the data of the sensor: ' + (Cause $_.Exception)) }
   }
 
   $c = [SynthSwim]::Make($false, 4, 0.7, [double[]]@(0.0, 0.0, 0.0))
