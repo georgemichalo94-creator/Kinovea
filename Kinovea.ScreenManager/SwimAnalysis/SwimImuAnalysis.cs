@@ -365,7 +365,29 @@ namespace Kinovea.ScreenManager
             a.Touch = !double.IsNaN(touch) ? touch : a.FindTouch();
             a.FindKicks();
             a.Hips(upAcc, leftAcc, backUp, backLeft);
-            a.Path(upAcc, backUp, signal, q);
+            // (2.55.0) The path of the hips on the gyroscope alone from the still before the start: the slow pull of the orientation
+            // towards gravity takes the braking of the glide (its 1 g within 10 %) for a tilt and leaks the braking into the up (the
+            // CI: the swim some 15 cm too high); the gyroscope drifts a tenth of a degree in the seconds of a dive.
+            double[][] qg = new double[n][];
+            double[] upGyro = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                if (i <= still || i == 0)
+                {
+                    qg[i] = q[i];
+                }
+                else
+                {
+                    double gx = (rec.Gyro[3 * i] - bias[0]) * Math.PI / 180, gy = (rec.Gyro[3 * i + 1] - bias[1]) * Math.PI / 180,
+                        gz = (rec.Gyro[3 * i + 2] - bias[2]) * Math.PI / 180;
+                    double step = Math.Max(1e-4, Math.Min(0.05, rec.Time[i] - rec.Time[i - 1]));
+                    qg[i] = Madgwick(qg[i - 1], gx, gy, gz, 0, 0, 0, 0, step);
+                }
+
+                upGyro[i] = Rotate(qg[i], new double[] { rec.Acc[3 * i], rec.Acc[3 * i + 1], rec.Acc[3 * i + 2] })[2] - G;
+            }
+
+            a.Path(upGyro, backUp, signal, qg);
 
             // ---- Tied to the distances of the video (or to the 25 m alone): the Kalman smoother.
             a.Smooth(splits, motion, rec.Calibrated);

@@ -344,6 +344,23 @@ public static class SynthSwim
         deepError = a.Deepest - deep;
     }
 
+    /// <summary>(2.55.0) The path of the hips against the truth at a few moments after the signal (cm, from the signal: found / true).</summary>
+    public static string PathTrace(SynthAttempt s, SwimImuAnalysis a)
+    {
+        int i0 = Array.FindIndex(s.T, x => x >= s.Signal);
+        if (i0 < 0) return "";
+        double z0 = s.TrueHeight[i0];
+        List<string> parts = new List<string>();
+        foreach (double d in new[] { 0.6, 1.0, 1.25, 1.6, 2.5, 3.5, 4.5, 6.0 })
+        {
+            int i = Array.FindIndex(s.T, x => x >= s.Signal + d);
+            if (i < 0) continue;
+            parts.Add(d.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " s " + (a.HeightAt(s.T[i]) * 100).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "/" +
+                ((s.TrueHeight[i] - z0) * 100).ToString("0", System.Globalization.CultureInfo.InvariantCulture));
+        }
+        return string.Join(", ", parts.ToArray());
+    }
+
     /// <summary>The analysis with the distances of the video of a recording whose accelerometer was calibrated (its zero taken out).</summary>
     public static SwimImuAnalysis RunCalibrated(SynthAttempt s, double[] bias)
     {
@@ -865,6 +882,7 @@ public static class SynthSwim
     $text = $pc[0] + ', the path of the hips from the signal: the deepest ' + (R2 (-$anP.Deepest)) + ' m under the signal (truth ' + (R2 (-$trueDeep)) +
       ', ' + (R2 ($deepErr * 100)) + ' cm off), the path to the breakout within ' + (R2 ($rmsZ * 100)) + ' cm, the swim at ' + (R2 (-$anP.SwimLevel)) + ' m under the signal' + $biasText
     if ($pc[4]) { Check ([Math]::Abs($deepErr) -lt 0.05 -and $rmsZ -lt 0.05) $text } else { Write-Output ('info ' + $text) }
+    Write-Output ('info   the hips at moments after the signal, cm found/true: ' + [SynthSwim]::PathTrace($sP, $anP))
   }
 
   # ---- (2.55.0) The window of the data of the sensor right after the stop (a dive with its hips, its path from the side), drawn; and
