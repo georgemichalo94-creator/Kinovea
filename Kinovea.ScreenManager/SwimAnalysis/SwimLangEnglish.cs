@@ -2813,6 +2813,8 @@ namespace Kinovea.ScreenManager
             { "ισχίο πάνω - κάτω", "hips up - down" },
             { "m από το σήμα", "m from the signal" },
             { "m από την αρχή", "m from the start" },
+            { "πάνω η ταχύτητα (m/s), κάτω το ρολάρισμα (°, + αριστερά)", "speed above (m/s), roll below (°, + left)" },
+            { "Ίδιος χρόνος σε όλες: {0} s.", "The same time in all: {0} s." },
             { "αισθητήρας: από την κόρνα", "sensor: by the horn" },
             { "αισθητήρας: από την έναρξη των καμερών (±0.1 s)", "sensor: by the start of the cameras (±0.1 s)" },
             { "συγχρονισμός: ήχος", "sync: sound" },

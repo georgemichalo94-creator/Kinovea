@@ -455,7 +455,7 @@ namespace Kinovea.ScreenManager
             ".rule{border-top:1.3px solid #dee5eb;margin:12px 0 7px}" +
             ".note{font-size:9.5px;color:#40505e}" +
             ".cols{display:flex;gap:26px;margin-top:13px}.cols>div{flex:1;min-width:0}" +
-            ".sec{font-size:8px;font-weight:700;letter-spacing:.16em;color:#0080a5;margin:0 0 4px;white-space:nowrap}" +
+            ".sec{font-size:8px;font-weight:700;letter-spacing:.16em;color:#0080a5;margin:0 0 4px}" +
             ".sec span{font-weight:400;letter-spacing:0;color:#808e9b;margin-left:8px}.sec .e{color:#cd780a}" +
             ".kv{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid #dee5eb;padding:4px 0 3px;font-size:9.5px;color:#40505e;white-space:nowrap}" +
             ".kv b{font-size:13.5px;font-weight:600;color:#0e1e2c}" +
@@ -634,7 +634,8 @@ namespace Kinovea.ScreenManager
             if (cycles.Count > 0)
             {
                 b.Append("<div class=\"row block\" style=\"margin-top:16px\"><div style=\"width:440px\">")
-                    .Append(Sec(SwimLang.T("Ο μέσος κύκλος"), string.Format(SwimLang.T("οι κύκλοι της κολύμβησης ({0})"), cycles.Count)))
+                    .Append(Sec(SwimLang.T("Ο μέσος κύκλος"), string.Format(SwimLang.T("οι κύκλοι της κολύμβησης ({0})"), cycles.Count) + "  ·  " +
+                        SwimLang.T("πάνω η ταχύτητα (m/s), κάτω το ρολάρισμα (°, + αριστερά)")))
                     .Append(MeanCycle(at, cycles, r.Moments, 440, 250)).Append("</div><div style=\"flex:1\">")
                     .Append(Sec(SwimLang.T("Ισχίο") + "  ·  " + SwimLang.T("από πίσω"))).Append(HipsBehind(at, cycles, 240, 250)).Append("</div></div>");
             }
@@ -663,8 +664,9 @@ namespace Kinovea.ScreenManager
             double[] best = new double[values.Length];
             for (int c = 0; c < values.Length; c++)
             {
+                // A best only where the attempts differ.
                 List<double> got = day.Select(values[c]).Where(v => !double.IsNaN(v)).ToList();
-                best[c] = got.Count < 2 ? double.NaN : (lowIsBest[c] ? got.Min() : got.Max());
+                best[c] = got.Count < 2 || got.Max() - got.Min() < 1e-9 ? double.NaN : (lowIsBest[c] ? got.Min() : got.Max());
             }
 
             b.Append("<div class=\"block\"><table><tr>");
@@ -737,7 +739,8 @@ namespace Kinovea.ScreenManager
         {
             SwimImuAnalysis a = at.A;
             double end = (!double.IsNaN(at.Time) ? at.Time : a.T[a.T.Length - 1] - at.Zero) + 0.4;
-            double top = Math.Max(3, Math.Ceiling(MaxOf(a.Speed, a.T, at.Zero, at.Zero + end) + 0.5));
+            // A metre a second over the highest: the names of the phases and of the events above it.
+            double top = Math.Max(3, Math.Ceiling(MaxOf(a.Speed, a.T, at.Zero, at.Zero + end) + 1.0));
             Svg s = new Svg(w, h);
             Plot p = new Plot(s, 30, 16, w - 14, h - 18, 0, Math.Ceiling(end * 2) / 2, 0, top);
             double entry = at.Entry, breakout = at.Breakout, touch = at.Time;
@@ -1217,13 +1220,11 @@ namespace Kinovea.ScreenManager
                 band.Add(new PointF((float)p.X(j), (float)p.Y(speed[j] - sd[j])));
             s.Poly(band, "none", 0, Acc, 0.18);
             s.Poly(Enumerable.Range(0, samples).Select(j => new PointF((float)p.X(j), (float)p.Y(speed[j]))).ToList(), Acc, 1.6);
-            s.Text(p.R - 2, p.T + 8, SwimLang.T("ταχύτητα") + "  m/s", 8, 600, Acc, "end");
             double rmax = Math.Max(30, Math.Ceiling(roll.Select(Math.Abs).Max() / 15) * 15);
             Plot q = new Plot(s, 30, h1 + 14, w - 14, h - 16, 0, 100, -rmax, rmax);
             q.Grid(new[] { -rmax, 0, rmax }, v => Math.Abs(v) < 1e-9 ? "0" : (v > 0 ? "+" : "") + Num(v, "0"), 0);
             if (a.Roll.Length == a.T.Length)
                 s.Poly(Enumerable.Range(0, samples).Select(j => new PointF((float)q.X(j), (float)q.Y(roll[j]))).ToList(), Grey, 1.5);
-            s.Text(q.R - 2, q.T + 8, SwimLang.T("ρολάρισμα") + " °  (+ " + SwimLang.T("αριστερά") + ")", 8, 600, Grey, "end");
 
             // The moments of the cycle (the third and fourth): where they are in it.
             for (int k = 0; k < moments.Count; k++)
@@ -1411,8 +1412,11 @@ namespace Kinovea.ScreenManager
                 return lines;
 
             Attempt fast = day.OrderBy(x => x.Time).First(), slow = day.OrderBy(x => x.Time).Last(), last = day[day.Count - 1];
-            lines.Add(string.Format(SwimLang.T("Ταχύτερη η {0}η ({1} s)· η {2}η {3} s ({4} s)."), fast.Number, Num(fast.Time, "0.00"), slow.Number, Num(slow.Time, "0.00"),
-                "+" + Num(slow.Time - fast.Time, "0.00")));
+            if (slow.Time - fast.Time < 0.005)
+                lines.Add(string.Format(SwimLang.T("Ίδιος χρόνος σε όλες: {0} s."), Num(fast.Time, "0.00")));
+            else
+                lines.Add(string.Format(SwimLang.T("Ταχύτερη η {0}η ({1} s)· η {2}η {3} s ({4} s)."), fast.Number, Num(fast.Time, "0.00"), slow.Number, Num(slow.Time, "0.00"),
+                    "+" + Num(slow.Time - fast.Time, "0.00")));
             Attempt from = fast != last ? fast : day[0];
             if (from != last)
             {

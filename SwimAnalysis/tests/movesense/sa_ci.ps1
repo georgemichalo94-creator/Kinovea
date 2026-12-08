@@ -230,7 +230,8 @@ public static class Steps
   [Steps]::Clear()
   $t0 = [DateTime]::Now
   $tTakes.GetMethod('Started').Invoke($null, @('Πάνω', 'C0000000000001', 'HERO12 Black', $t0))
-  $rec = WaitFor { (Stage) -eq 'Recording' } 10
+  # (The sensor is kept with the recording as its log starts: a moment after the stage turns to recording.)
+  $rec = WaitFor { (Stage) -eq 'Recording' -and $null -ne (@($tTakes.GetProperty('Takes').GetValue($null))[-1]).Sensor -and (@($tTakes.GetProperty('Takes').GetValue($null))[-1]).Sensor.Rate -eq 208 } 10
   $take = @($tTakes.GetProperty('Takes').GetValue($null))[-1]
   Check ($rec -and $fake.State -eq 3 -and $fake.Config -eq "/Meas/IMU6/208`0/Time/Detailed`0" -and $null -ne $take.Sensor -and $take.Sensor.Name -eq 'Movesense 990000000001' -and $take.Sensor.Serial -eq '990000000001' -and $take.Sensor.Rate -eq 208) ('the recording of the cameras started the sensor: ' + (Stage) + ' «' + (Short) + '», logging (state ' + $fake.State + '), kept with the recording')
   $horn = $t0.AddSeconds(3)
