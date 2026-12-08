@@ -847,14 +847,24 @@ public static class SynthSwim
 
   # ---- (2.55.0) The path of the hips from the side, from the signal: a dive as before and one that goes some 0.6 m on down under the
   # water and back up by the breakout; the deepest point and the whole path to the breakout.
-  foreach ($deep in @($false, $true)) {
-    $sP = [SynthSwim]::Make($false, 6, 0.7, [double[]]@(0.0, 0.0, 0.0), [double[]]@(0.03, -0.02, 0.04), 0.025, 0.02, 0.10, $deep)
-    $anP = [SynthSwim]::Run($sP, $true)
+  # The zero of the accelerometer: a few cm/s² as after its calibration from its six sides (and its bias in the sensor turned with the
+  # body: what changes of it from the block to the swim taken out); a zero of 0.3 – 0.4 m/s² calibrated to 1 – 1.5 cm/s²; the same
+  # not calibrated (said, not checked: the calibration is what the sensor needs).
+  $pathCases = @(
+    @('a dive', $false, [double[]]@(0.03, -0.02, 0.04), $null, $true),
+    @('a deep dive', $true, [double[]]@(0.03, -0.02, 0.04), $null, $true),
+    @('a deep dive, a zero of 0.3 – 0.4 m/s² calibrated', $true, [double[]]@(0.3, -0.2, 0.4), [double[]]@(0.29, -0.21, 0.385), $true),
+    @('a deep dive, a zero of 0.3 – 0.4 m/s² not calibrated', $true, [double[]]@(0.3, -0.2, 0.4), $null, $false))
+  foreach ($pc in $pathCases) {
+    $sP = [SynthSwim]::Make($false, 6, 0.7, [double[]]@(0.0, 0.0, 0.0), $pc[2], 0.025, 0.02, 0.10, $pc[1])
+    $anP = if ($null -ne $pc[3]) { [SynthSwim]::RunCalibrated($sP, $pc[3]) } else { [SynthSwim]::Run($sP, $true) }
     $rmsZ = 0.0; $deepErr = 0.0; $trueDeep = 0.0
     [SynthSwim]::PathError($sP, $anP, [ref]$rmsZ, [ref]$deepErr, [ref]$trueDeep)
-    $what = if ($deep) { 'a deep dive' } else { 'a dive' }
-    Check ([Math]::Abs($deepErr) -lt 0.05 -and $rmsZ -lt 0.05) ($what + ', the path of the hips from the signal: the deepest ' + (R2 (-$anP.Deepest)) + ' m under the signal (truth ' + (R2 (-$trueDeep)) +
-      ', ' + (R2 ($deepErr * 100)) + ' cm off), the path to the breakout within ' + (R2 ($rmsZ * 100)) + ' cm, the swim at ' + (R2 (-$anP.SwimLevel)) + ' m under the signal')
+    $truthB = if ($null -ne $pc[3]) { @(0, 1, 2 | ForEach-Object { $pc[2][$_] - $pc[3][$_] }) } else { $pc[2] }
+    $biasText = if ($null -ne $anP.PathBias) { ' (zero taken out ' + (($anP.PathBias | ForEach-Object { R2 $_ }) -join ', ') + ' m/s², truth ' + (($truthB | ForEach-Object { R2 $_ }) -join ', ') + ')' } else { ' (no zero taken out)' }
+    $text = $pc[0] + ', the path of the hips from the signal: the deepest ' + (R2 (-$anP.Deepest)) + ' m under the signal (truth ' + (R2 (-$trueDeep)) +
+      ', ' + (R2 ($deepErr * 100)) + ' cm off), the path to the breakout within ' + (R2 ($rmsZ * 100)) + ' cm, the swim at ' + (R2 (-$anP.SwimLevel)) + ' m under the signal' + $biasText
+    if ($pc[4]) { Check ([Math]::Abs($deepErr) -lt 0.05 -and $rmsZ -lt 0.05) $text } else { Write-Output ('info ' + $text) }
   }
 
   # ---- (2.55.0) The window of the data of the sensor right after the stop (a dive with its hips, its path from the side), drawn; and

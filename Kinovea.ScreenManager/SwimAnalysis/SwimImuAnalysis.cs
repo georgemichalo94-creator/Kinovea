@@ -108,6 +108,9 @@ namespace Kinovea.ScreenManager
         /// <summary>(2.55.0) How far under the surface the hips swim (taken: the surface is this much over their level in the swim).</summary>
         public const double SwimUnderSurface = 0.08;
 
+        /// <summary>(2.55.0) The bias of the accelerometer the path of the hips took out (m/s², in the sensor), null when none.</summary>
+        public double[] PathBias;
+
         /// <summary>The distances it was tied to (sensor time, head distance), empty when only the sensor gave them.</summary>
         public List<KeyValuePair<double, double>> Anchors = new List<KeyValuePair<double, double>>();
 
@@ -362,7 +365,7 @@ namespace Kinovea.ScreenManager
             a.Touch = !double.IsNaN(touch) ? touch : a.FindTouch();
             a.FindKicks();
             a.Hips(upAcc, leftAcc, backUp, backLeft);
-            a.Path(upAcc, backUp, signal);
+            a.Path(upAcc, backUp, signal, q);
 
             // ---- Tied to the distances of the video (or to the 25 m alone): the Kalman smoother.
             a.Smooth(splits, motion, rec.Calibrated);
@@ -595,9 +598,10 @@ namespace Kinovea.ScreenManager
         /// changes it, and a dive lasts a few seconds, so the path is good to a few centimetres. From the breakout on (over half a
         /// second), the level of the swim with the up and down of each cycle (Heave).
         /// </summary>
-        private void Path(double[] upAcc, double[] backUp, double signal)
+        private void Path(double[] upAcc, double[] backUp, double signal, double[][] q)
         {
             int n = T.Length;
+            upAcc = BiasFree(upAcc, q);
             Height = Filled(n, double.NaN);
             double start = !double.IsNaN(signal) && (double.IsNaN(Motion) || signal <= Motion) ? signal : Motion;
             if (double.IsNaN(start) || double.IsNaN(Breakout) || double.IsNaN(Touch) || Breakout <= start)
@@ -674,6 +678,78 @@ namespace Kinovea.ScreenManager
                 Deepest = Height[deepest];
                 DeepestTime = T[deepest];
             }
+        }
+
+        /// <summary>
+        /// (2.55.0) The up of the acceleration less what a bias of the accelerometer puts in it as the body turns. Still on the block
+        /// and over whole cycles of the swim (the hips go neither up nor down over them) the up of the acceleration is the bias along
+        /// the up of each; the least bias in the sensor that gives both is taken out of each sample along the up of that moment. A dive
+        /// turns the body by tens of degrees: as a constant, the part of the bias that changes with it would stay, and grow twice
+        /// integrated (a centimetre a second², some 10 cm in the seconds of a dive). As it is when the two are too alike (under 18°) or
+        /// not known (no still before, too few strokes).
+        /// </summary>
+        private double[] BiasFree(double[] upAcc, double[][] q)
+        {
+            int n = T.Length;
+            if (q == null || q.Length != n || double.IsNaN(Rest) || double.IsNaN(Breakout) || double.IsNaN(Touch))
+                return upAcc;
+
+            List<double> strokes = Strokes.Where(s => s >= Breakout + 1.0 && s <= Touch - 0.4).ToList();
+            if (strokes.Count < 3)
+                return upAcc;
+
+            double[] z = { 0, 0, 1.0 };
+            double[][] ups = new double[n][];
+            for (int i = 0; i < n; i++)
+                ups[i] = Rotate(Conjugate(q[i]), z);
+
+            int cycles = (strokes.Count - 1) / 2;
+            double[] onBlock, inSwim;
+            double still = MeanUp(upAcc, ups, Rest - 0.8, Rest, out onBlock), swim = MeanUp(upAcc, ups, strokes[0], strokes[2 * cycles], out inSwim);
+            if (double.IsNaN(still) || double.IsNaN(swim))
+                return upAcc;
+
+            // b = α·onBlock + β·inSwim with b·onBlock = still and b·inSwim = swim.
+            double rr = Dot(onBlock, onBlock), ss = Dot(inSwim, inSwim), rs = Dot(onBlock, inSwim);
+            double det = rr * ss - rs * rs;
+            if (det < 0.1 * rr * ss)
+                return upAcc;
+
+            double alpha = (still * ss - swim * rs) / det, beta = (swim * rr - still * rs) / det;
+            double[] bias = new double[3];
+            for (int k = 0; k < 3; k++)
+                bias[k] = alpha * onBlock[k] + beta * inSwim[k];
+
+            PathBias = bias;
+            double[] r = new double[n];
+            for (int i = 0; i < n; i++)
+                r[i] = upAcc[i] - Dot(ups[i], bias);
+            return r;
+        }
+
+        /// <summary>The mean of the up of the acceleration between two times, and the mean of the up in the sensor (NaN: too few samples).</summary>
+        private double MeanUp(double[] upAcc, double[][] ups, double from, double to, out double[] up)
+        {
+            up = new double[3];
+            double sum = 0;
+            int count = 0;
+            for (int i = 0; i < T.Length; i++)
+            {
+                if (T[i] < from || T[i] > to)
+                    continue;
+
+                sum += upAcc[i];
+                for (int k = 0; k < 3; k++)
+                    up[k] += ups[i][k];
+                count++;
+            }
+
+            if (count < 20)
+                return double.NaN;
+
+            for (int k = 0; k < 3; k++)
+                up[k] /= count;
+            return sum / count;
         }
 
         /// <summary>(2.55.0) The height of the hips from the signal at a time (m; NaN out of the path).</summary>
