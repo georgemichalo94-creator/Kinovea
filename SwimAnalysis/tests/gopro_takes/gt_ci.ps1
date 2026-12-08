@@ -239,6 +239,17 @@ $cre = [long]($t0.AddMinutes(50).AddSeconds(2) - (New-Object DateTime 1970, 1, 1
 $json = '{"id":"1","media":[{"d":"100GOPRO","fs":[{"n":"GX010021.MP4","cre":"' + $cre + '","mod":"' + ($cre + 60) + '","s":"123456"},{"n":"GX010021.THM","cre":"' + $cre + '","s":"10"}]}]}'
 $list = $media.GetMethod('ParseList', $all).Invoke($null, @($json))
 Check ($list.Count -eq 1 -and $list[0].Name -eq 'GX010021.MP4' -and $list[0].Size -eq 123456 -and $list[0].Folder -eq '100GOPRO') 'the list of the card: the videos, their folder and size'
+# (2.55.0) The HERO9 and the HERO12 give the seconds halved (seen at the pool: a video started at 15:50:38.9 listed at 15:50:19, both
+# cameras the same): doubled +1 when no time of the list has 30 seconds or more; a list with such a time is taken as it is.
+$tHalf = New-Object DateTime 2026, 12, 8, 15, 50, 19
+$jsonHalf = '{"media":[{"d":"100GOPRO","fs":[{"n":"GX012211.MP4","cre":"' + [long]($tHalf - (New-Object DateTime 1970, 1, 1)).TotalSeconds + '","mod":"' + [long]($tHalf - (New-Object DateTime 1970, 1, 1)).TotalSeconds + '","s":"45900000"},{"n":"GX012210.MP4","cre":"' + [long]($tHalf.AddMinutes(-4).AddSeconds(-2) - (New-Object DateTime 1970, 1, 1)).TotalSeconds + '","s":"1"}]}]}'
+$listHalf = $media.GetMethod('ParseList', $all).Invoke($null, @($jsonHalf))
+$h11 = @($listHalf | Where-Object { $_.Name -eq 'GX012211.MP4' })[0]; $h10 = @($listHalf | Where-Object { $_.Name -eq 'GX012210.MP4' })[0]
+Check ($h11.Created -eq $tHalf.AddSeconds(20) -and $h11.Modified -eq $tHalf.AddSeconds(20) -and $h10.Created -eq (New-Object DateTime 2026, 12, 8, 15, 46, 35)) ('the seconds of the list halved: doubled (15:50:19 to ' + $h11.Created.ToString('HH:mm:ss') + ', 15:46:17 to ' + $h10.Created.ToString('HH:mm:ss') + ')')
+$tWhole = New-Object DateTime 2026, 12, 8, 15, 50, 39
+$jsonWhole = '{"media":[{"d":"100GOPRO","fs":[{"n":"GX012211.MP4","cre":"' + [long]($tWhole - (New-Object DateTime 1970, 1, 1)).TotalSeconds + '","s":"1"},{"n":"GX012212.MP4","cre":"' + [long]($tWhole.AddMinutes(2).AddSeconds(-35) - (New-Object DateTime 1970, 1, 1)).TotalSeconds + '","s":"1"}]}]}'
+$listWhole = $media.GetMethod('ParseList', $all).Invoke($null, @($jsonWhole))
+Check (@($listWhole | Where-Object { $_.Name -eq 'GX012211.MP4' })[0].Created -eq $tWhole) 'a list with a time of 30 seconds or more: taken as it is'
 $takesT::SetNext((Details 'start' '900002' 'ΔΕΥΤΕΡΟ ΠΑΡΑΔΕΙΓΜΑ' 'Α.Ο. Δοκιμής'))
 $takesT::Started('K2', $s2, 'HERO12 Black', $t0.AddMinutes(50))
 $remote = $filesT::FromRemote($list)
@@ -299,10 +310,21 @@ function TakeList([object[]]$items) {
 $tE = $t0.AddMinutes(100)
 $takesT::Started('K1', $s1, 'HERO9 Black', $tE); $takesT::Stopped('K1', $tE.AddSeconds(34))
 $takeE = TakeList @($takesT::Takes | Where-Object { $_.Start -eq $tE })
-$listE = WifiList @(@('GX010070.MP4', $tE.AddMinutes(-5).AddSeconds(30), $tE.AddMinutes(-5).AddSeconds(30)), @('GX010071.MP4', $tE.AddSeconds(35), $tE.AddSeconds(35)))
+$listE = WifiList @(@('GX010070.MP4', $tE.AddMinutes(-5).AddSeconds(30), $tE.AddMinutes(-5).AddSeconds(30)), @('GX010071.MP4', (New-Object DateTime 1970, 1, 1), $tE.AddSeconds(35)))
 Check ($listE[1].Modified -eq $tE.AddSeconds(35)) 'the end of a file from the list by Wi-Fi (mod)'
 $foundE = $filesT::Match($takeE, 'K1', $listE)
-Check ($foundE.Count -eq 1 -and $foundE[0].Files[0].Name -eq 'GX010071.MP4') 'a recording of 34 s whose file has the time of its end: found by its end'
+Check ($foundE.Count -eq 1 -and $foundE[0].Files[0].Name -eq 'GX010071.MP4') 'a recording of 34 s whose list gives only the end of its file: found by its end'
+# (2.55.0) A GoPro list gives the start twice (cre = mod): not an end. A recording without its video (the camera did not start)
+# and the next one 11.5 s later: the video goes to the next recording, nearest to it, even when only the first one is asked.
+$tE2 = $t0.AddMinutes(104).AddSeconds(30)
+$takesT::Started('K1', $s1, 'HERO9 Black', $tE2); $takesT::Stopped('K1', $tE2.AddSeconds(10))
+$takesT::Started('K1', $s1, 'HERO9 Black', $tE2.AddSeconds(11.5)); $takesT::Stopped('K1', $tE2.AddSeconds(20))
+$takeE2 = TakeList @($takesT::Takes | Where-Object { $_.Start -eq $tE2 })
+$takeE3 = TakeList @($takesT::Takes | Where-Object { $_.Start -eq $tE2.AddSeconds(11.5) })
+$listE2 = WifiList @(,@('GX010075.MP4', $tE2.AddSeconds(12.5), $tE2.AddSeconds(12.5)))
+$foundE3 = @($filesT::Match($takeE3, 'K1', $listE2, $takesT::Takes))
+Check ($filesT::Match($takeE2, 'K1', $listE2, $takesT::Takes).Count -eq 0 -and $foundE3.Count -eq 1 -and $foundE3[0].Files[0].Name -eq 'GX010075.MP4') 'a recording without its video: the video of the next recording stays with the next one'
+$takesT::Remove([string[]]@($takeE2[0].Id, $takeE3[0].Id))
 $listS = WifiList @(@('GX010070.MP4', $tE.AddMinutes(-5).AddSeconds(30), $tE.AddMinutes(-5).AddSeconds(30)), @('GX010071.MP4', $tE.AddSeconds(0.9), $tE.AddSeconds(35)))
 $foundS = $filesT::Match($takeE, 'K1', $listS)
 Check ($foundS.Count -eq 1 -and $foundS[0].Files[0].Name -eq 'GX010071.MP4') 'the same recording, its file with the time of its start: found'
@@ -325,33 +347,26 @@ Check ($foundU.Count -eq 1 -and $foundU[0].Files[0].Name -eq 'GX010082.MP4' -and
 Check ($filesT::Match($takeQ, 'K2', $listU).Count -eq 0) 'without the recordings already found: not taken'
 $takesT::Remove([string[]]@($takeP.Id, $takeQ[0].Id))
 
-# ---- (2.55.0) A HERO12 lists its videos by Wi-Fi 8 to 27 s before their start (its MP4 says the true start; seen at the pool, the
-# same time as their end): each recording finds its own video, a recording without a video does not take the one of the next
-# recording, a HERO9 does not take a video listed that early.
+# ---- (2.55.0) The recordings of the pool by Wi-Fi (HERO9 and HERO12, the same): the list gives the seconds halved, doubled they
+# find each recording its own video (the camera starts 0.7 to 1.7 s after the command).
 $tH = $t0.AddMinutes(130)
-$hTimes = @(@($tH, -23.8, 52), @($tH.AddMinutes(3), -8.2, 8), @($tH.AddMinutes(4), -26.7, 10), @($tH.AddMinutes(4).AddSeconds(40), -19.7, 12))
-foreach ($h in $hTimes) { $takesT::Started('K2', $s2, 'HERO12 Black', $h[0]); $takesT::Stopped('K2', $h[0].AddSeconds($h[2])) }
-$takeH = TakeList @($takesT::Takes | Where-Object { $_.Start -ge $tH -and $_.Start -lt $tH.AddMinutes(10) })
+$hStarts = @($tH.AddSeconds(47.8), $tH.AddMinutes(3).AddSeconds(17.2), $tH.AddMinutes(5).AddSeconds(53.7), $tH.AddMinutes(8).AddSeconds(38))
+$hLag = @(0.8, 0.9, 0.7, 0.9)
 $hNames = @('GX012206.MP4', 'GX012207.MP4', 'GX012208.MP4', 'GX012209.MP4')
-$hEntries = @(); for ($i = 0; $i -lt 4; $i++) { $c = $hTimes[$i][0].AddSeconds($hTimes[$i][1]); $hEntries += ,@($hNames[$i], $c, $c) }
+foreach ($h in $hStarts) { $takesT::Started('K2', $s2, 'HERO12 Black', $h); $takesT::Stopped('K2', $h.AddSeconds(10)) }
+$takeH = TakeList @($takesT::Takes | Where-Object { $_.Start -ge $tH -and $_.Start -lt $tH.AddMinutes(10) })
+$hEntries = @()
+for ($i = 0; $i -lt 4; $i++) {
+  $real = $hStarts[$i].AddSeconds($hLag[$i])
+  $listed = New-Object DateTime $real.Year, $real.Month, $real.Day, $real.Hour, $real.Minute, ([int][Math]::Floor($real.Second / 2))
+  $hEntries += ,@($hNames[$i], $listed, $listed)
+}
 $listH = WifiList $hEntries
-$foundH = @($filesT::Match($takeH, 'K2', $listH) | Sort-Object { $_.Take.Start })
+$foundH = @($filesT::Match($takeH, 'K2', $listH, $takesT::Takes) | Sort-Object { $_.Take.Start })
 $okH = $foundH.Count -eq 4
-for ($i = 0; $okH -and $i -lt 4; $i++) { $okH = $foundH[$i].Files[0].Name -eq $hNames[$i] -and $foundH[$i].Take.Start -eq $hTimes[$i][0] }
-Check $okH ('a HERO12 by Wi-Fi, its videos listed 8 to 27 s early: each recording its own video (' + $foundH.Count + ' of 4)')
-$tN = $t0.AddMinutes(150)
-$takesT::Started('K2', $s2, 'HERO12 Black', $tN); $takesT::Stopped('K2', $tN.AddSeconds(5))
-$takesT::Started('K2', $s2, 'HERO12 Black', $tN.AddSeconds(30)); $takesT::Stopped('K2', $tN.AddSeconds(42))
-$takeN = TakeList @($takesT::Takes | Where-Object { $_.Start -ge $tN -and $_.Start -lt $tN.AddMinutes(5) })
-$listN = WifiList @(,@('GX012230.MP4', $tN.AddSeconds(10), $tN.AddSeconds(10)))
-$foundN = @($filesT::Match($takeN, 'K2', $listN))
-Check ($takeN.Count -eq 2 -and $foundN.Count -eq 1 -and $foundN[0].Take.Start -eq $tN.AddSeconds(30)) 'a HERO12 recording without its video: the video of the next recording stays with the next one'
-$tK = $t0.AddMinutes(160)
-$takesT::Started('K1', $s1, 'HERO9 Black', $tK); $takesT::Stopped('K1', $tK.AddSeconds(10))
-$takeK = TakeList @($takesT::Takes | Where-Object { $_.Start -eq $tK })
-$listK = WifiList @(,@('GX010090.MP4', $tK.AddSeconds(-20), $tK.AddSeconds(-20)))
-Check ($filesT::Match($takeK, 'K1', $listK).Count -eq 0) 'a HERO9 does not take a video listed 20 s before its recording'
-$takesT::Remove([string[]]@(@($takeH | ForEach-Object { $_.Id }) + @($takeN | ForEach-Object { $_.Id }) + @($takeK | ForEach-Object { $_.Id })))
+for ($i = 0; $okH -and $i -lt 4; $i++) { $okH = $foundH[$i].Files[0].Name -eq $hNames[$i] -and $foundH[$i].Take.Start -eq $hStarts[$i] }
+Check $okH ('the list of the pool, its seconds halved: each recording its own video (' + $foundH.Count + ' of 4)')
+$takesT::Remove([string[]]@($takeH | ForEach-Object { $_.Id }))
 
 # ---- (2.55.0) An order of athletes one at a time (fictional): each attempt a recording of its own of the athlete of the order now,
 # «⏭ Επόμενος αθλητής» between them; an order kept before 2.55.0 (without the mode) stays a continuous recording.

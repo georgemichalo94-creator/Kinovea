@@ -257,7 +257,7 @@ namespace Kinovea.Camera.GoPro
                         long.TryParse(Convert.ToString(file["s"], CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out size);
 
                     // The camera writes its own clock as seconds since 1970: the local time of the computer since it took its clock.
-                    // (2.55.0) "mod": when the file was last written (the end of the recording).
+                    // (2.55.0) "mod": the same time as "cre" on the HERO9 and the HERO12 (not the end of the recording).
                     result.Add(new RemoteMediaFile
                     {
                         Folder = d,
@@ -269,7 +269,37 @@ namespace Kinovea.Camera.GoPro
                 }
             }
 
+            // (2.55.0) The HERO9 and the HERO12 give the seconds of these times halved (the 2-second field of the directory of the card,
+            // not doubled): a video started at 15:50:38.9 comes as 15:50:19, its hour and minute right (seen at the pool, both cameras the
+            // same). When no time of the list has 30 seconds or more, its seconds are doubled, +1 for the middle of their 2 seconds: within
+            // a second of the true start of the file. A list with a time of 30 seconds or more is taken as it is.
+            if (result.Count > 0 && result.All(f => HalfSeconds(f.Created) && HalfSeconds(f.Modified)))
+            {
+                foreach (RemoteMediaFile f in result)
+                {
+                    f.Created = Doubled(f.Created);
+                    f.Modified = Doubled(f.Modified);
+                }
+
+                log.DebugFormat("The list of the card gives the seconds halved ({0} videos, all under 30 s): doubled.", result.Count);
+            }
+
             return result;
+        }
+
+        /// <summary>A time of the list that can be one with its seconds halved (none, or under 30 seconds).</summary>
+        private static bool HalfSeconds(DateTime t)
+        {
+            return t == DateTime.MinValue || t.Year <= 1970 || t.Second < 30;
+        }
+
+        /// <summary>The seconds of a time of the list doubled, +1: the middle of the 2 seconds they stand for.</summary>
+        private static DateTime Doubled(DateTime t)
+        {
+            if (t == DateTime.MinValue || t.Year <= 1970)
+                return t;
+
+            return new DateTime(t.Year, t.Month, t.Day, t.Hour, t.Minute, 0, t.Kind).AddSeconds(2 * t.Second + 1);
         }
 
         /// <summary>

@@ -122,7 +122,7 @@ namespace Kinovea.ScreenManager
             if (Folded)
                 return (int)Math.Round(46 * s);
 
-            return (int)Math.Round(Math.Max(270 * s, Math.Min(380 * s, room * 0.36f)));
+            return (int)Math.Round(Math.Max(300 * s, Math.Min(420 * s, room * 0.4f)));
         }
 
         private float Dpi
