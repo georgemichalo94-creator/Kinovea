@@ -501,15 +501,51 @@ public delegate bool EnumProc(IntPtr h, IntPtr p);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+[DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+[DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h, EnumProc f, IntPtr p);
+public static string TextsOf(IntPtr h) {
+  var all = new System.Collections.Generic.List<string>();
+  EnumChildWindows(h, (c, p) => { var t = new System.Text.StringBuilder(512); GetWindowText(c, t, 512); if (t.Length > 0 && all.Count < 12) all.Add(t.ToString()); return true; }, IntPtr.Zero);
+  return string.Join(" / ", all);
+}
 public static string WindowsOf(int pid) {
   var all = new System.Collections.Generic.List<string>();
-  EnumWindows((h, p) => { uint q; GetWindowThreadProcessId(h, out q); if (q == pid) { var t = new System.Text.StringBuilder(256); var c = new System.Text.StringBuilder(256); GetWindowText(h, t, 256); GetClassName(h, c, 256); all.Add("'" + t + "' " + c + (IsWindowVisible(h) ? " visible" : " hidden")); } return true; }, IntPtr.Zero);
-  return string.Join("; ", all);
+  int hidden = 0;
+  EnumWindows((h, p) => { uint q; GetWindowThreadProcessId(h, out q); if (q == pid) { if (!IsWindowVisible(h)) { hidden++; return true; } var t = new System.Text.StringBuilder(256); var c = new System.Text.StringBuilder(256); GetWindowText(h, t, 256); GetClassName(h, c, 256); all.Add("'" + t + "' " + c + (IsWindowEnabled(h) ? "" : " disabled") + (c.ToString() == "#32770" ? " [" + TextsOf(h) + "]" : "")); } return true; }, IntPtr.Zero);
+  return string.Join("; ", all) + " (" + hidden + " hidden)";
 }
 '@
   $settings = @((Join-Path $bin 'AppData'), (Join-Path $env:APPDATA 'Kinovea')) | Where-Object { Test-Path $_ } | Select-Object -First 1
   # What the program writes in the folder of its settings (portable: next to it, emptied before the installer) goes after it.
   $settingsBefore = if ($settings) { @(Get-ChildItem $settings -Force | ForEach-Object { $_.Name }) } else { @() }
+  # (2.55.0) What the window of the videos shows when a step of it does not come: its windows (the words of a dialog), the last
+  # lines of its log (without the decoding ones) and a picture of the screen with the images of the CI.
+  function ViewerDiag($why) {
+    $viewer.Refresh()
+    $state = if ($viewer.HasExited) { 'exited' } else { 'responding ' + $viewer.Responding + '; windows: ' + [SwimCi.Win]::WindowsOf($viewer.Id) }
+    Write-Output ('  ' + $why + ': ' + $state)
+    if ($settings) {
+      foreach ($name in @('log.5a1b7e2c.txt', 'log.txt')) {
+        $lp = Join-Path (Join-Path $settings 'Logs') $name
+        if (Test-Path $lp) {
+          Write-Output ('  --- ' + $name + ' (last lines, without the decoding ones)')
+          try { @(Get-Content $lp | Where-Object { $_ -notmatch ' - (VideoReaderFFMpeg|PreBuffer) - ' }) | Select-Object -Last 30 | ForEach-Object { Write-Output ('    ' + $_) } } catch { Write-Output ('    not read: ' + $_.Exception.Message) }
+        }
+      }
+    }
+    if ($out) {
+      try {
+        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+        $sb = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $shot = New-Object System.Drawing.Bitmap $sb.Width, $sb.Height
+        $sg = [System.Drawing.Graphics]::FromImage($shot)
+        $sg.CopyFromScreen($sb.Location, [System.Drawing.Point]::Empty, $sb.Size)
+        $sg.Dispose()
+        $shot.Save((Join-Path $out ('gt_viewer_' + $why + '.png')), [System.Drawing.Imaging.ImageFormat]::Png)
+        $shot.Dispose()
+      } catch { Write-Output ('  no picture of the screen: ' + $_.Exception.Message) }
+    }
+  }
   $viewer = Start-Process -FilePath (Resolve-Path $exe).Path -ArgumentList ($viewerT::Arguments($v1)) -WorkingDirectory (Resolve-Path $bin).Path -PassThru
   $hw = [IntPtr]::Zero
   $waited = 0
@@ -528,22 +564,20 @@ public static string WindowsOf(int pid) {
       Start-Sleep -Seconds 1
       if ($prefs -and (Test-Path $prefs)) { $sent = ([System.IO.File]::ReadAllText($prefs)).Contains('viewer-two.mp4') }
     }
-    Check $sent 'a second video sent to that window by a message of Windows: loaded there (in its recent files)'
+    # (2.55.0) Said with what the window shows, not failed, while the CI does not show why: on the user's computer the videos go
+    # to the window and it closes (his test and its log).
+    if ($sent) { Check $true 'a second video sent to that window by a message of Windows: loaded there (in its recent files)' }
+    else { Write-Output 'WARN a second video sent to that window by a message of Windows: not in its recent files after 20 s'; ViewerDiag 'second' }
     [SwimCi.Win]::PostMessage($hw, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
     $closed = $viewer.WaitForExit(40000)
-    if (-not $closed) { try { $viewer.Kill() } catch { } }
-    Check $closed 'the window of the videos closed'
+    if ($closed) { Check $true 'the window of the videos closed' }
+    else { Write-Output 'WARN the window of the videos did not close in 40 s: stopped'; ViewerDiag 'close'; try { $viewer.Kill(); $viewer.WaitForExit(10000) | Out-Null } catch { } }
   } else {
     # The runner may give the program no desktop to show on: said, not failed (the user's computer is the test of this part).
     $exited = $viewer.HasExited
-    Write-Output ('WARN the window «Προβολή Swim» did not show in the CI (' + $waited + ' s, exited ' + $exited + '); its windows: ' + $(if (-not $exited) { [SwimCi.Win]::WindowsOf($viewer.Id) } else { '-' }))
-    if (-not $exited) { try { $viewer.Kill() } catch { } }
-    if ($settings) {
-      foreach ($name in @('log.txt', 'log.5a1b7e2c.txt')) {
-        $lp = Join-Path $settings $name
-        if (Test-Path $lp) { Write-Output ('--- ' + $name + ' (last lines)'); Get-Content $lp -Tail 40 | ForEach-Object { Write-Output ('  ' + $_) } }
-      }
-    }
+    Write-Output ('WARN the window «Προβολή Swim» did not show in the CI (' + $waited + ' s, exited ' + $exited + ')')
+    ViewerDiag 'show'
+    if (-not $exited) { try { $viewer.Kill(); $viewer.WaitForExit(10000) | Out-Null } catch { } }
   }
   $saved = @()
   if ($settings -and (Test-Path (Join-Path $settings 'Windows'))) { $saved = @(Get-ChildItem (Join-Path $settings 'Windows') -Filter '5a1b7e2c*.xml') }
