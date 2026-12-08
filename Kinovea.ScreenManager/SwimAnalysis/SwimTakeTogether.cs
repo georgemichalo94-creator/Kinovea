@@ -132,12 +132,13 @@ namespace Kinovea.ScreenManager
 
             // The sensor on the time of the first view.
             TogetherPage page = new TogetherPage(take, views, from, length);
+            double sensorAtFirst = double.NaN;
             if (recording != null)
             {
                 string way;
-                double start = SensorAtFirst(ffmpeg, take, views, recording, known, token, out way);
-                if (!double.IsNaN(start))
-                    page.SetSensor(recording, style, sensorHorn, start, way);
+                sensorAtFirst = SensorAtFirst(ffmpeg, take, views, recording, known, token, out way);
+                if (!double.IsNaN(sensorAtFirst))
+                    page.SetSensor(recording, style, sensorHorn, sensorAtFirst, way);
             }
 
             string folder = Path.GetDirectoryName(output);
@@ -167,6 +168,15 @@ namespace Kinovea.ScreenManager
 
                 TryDelete(output);
                 File.Move(partial, output);
+
+                // (2.55.0) The PDF of the attempt beside it (its sensor on the time of the videos); «all together» stands either way.
+                if (page.Analysis != null && !double.IsNaN(sensorAtFirst))
+                {
+                    string report = SwimSensorReport.Make(ffmpeg, take, views, page.Analysis, sensorHorn, sensorAtFirst, output, token);
+                    if (report != null)
+                        log.ErrorFormat("«All together» made, not its PDF: {0}", report);
+                }
+
                 return null;
             }
             catch (OperationCanceledException)
@@ -759,6 +769,12 @@ namespace Kinovea.ScreenManager
 
         /// <summary>How the sensor is on the time of the videos: "horn", "start", "" (no sensor).</summary>
         public string Way { get; private set; }
+
+        /// <summary>(2.55.0) The analysis of the sensor drawn (null: none).</summary>
+        public SwimImuAnalysis Analysis
+        {
+            get { return a; }
+        }
 
         public TogetherPage(SwimTake take, List<SwimCompositeView> views, double from, double length)
         {

@@ -515,6 +515,61 @@ public static class SynthSwim
         FormSwimSensorResults.Picture(rec, "fs", s.Signal, 1677722, "Αθλητής Δείγμα", cameras, file);
     }
 
+    /// <summary>(2.55.0) The PDF of an attempt (its HTML) for fictional attempts of a day, the current one at `current`, with pictures.</summary>
+    public static string ReportHtml(SynthAttempt[] day, int current)
+    {
+        SwimSensorReport.Report r = new SwimSensorReport.Report
+        {
+            Who = "Αθλητής Δείγμα",
+            Club = "Όμιλος Δείγμα",
+            What = "ελεύθερο με εκκίνηση",
+            Equipment = "Αισθητήρας στη λεκάνη, 208 Hz",
+            Video = "Κοντάρι πάνω · Κοντάρι κάτω",
+            Footer = "Kinovea Swim  ·  φανταστικά δεδομένα: ο αθλητής, ο όμιλος και οι τιμές είναι παραδείγματα"
+        };
+        DateTime t0 = new DateTime(2026, 12, 7, 17, 28, 0);
+        for (int k = 0; k < day.Length; k++)
+            r.Day.Add(SwimSensorReport.Attempt.Of(Run(day[k], false), day[k].Signal, k + 1, t0.AddMinutes(6 * k)));
+        r.Current = r.Day[current];
+        r.Moments = SwimSensorReport.Moments(r.Current);
+        foreach (SwimSensorReport.Moment m in r.Moments)
+        {
+            m.Pictures.Add(new KeyValuePair<string, byte[]>("Κοντάρι πάνω", Picture(false, m.Time)));
+            m.Pictures.Add(new KeyValuePair<string, byte[]>("Κοντάρι κάτω", Picture(true, m.Time)));
+        }
+        return SwimSensorReport.Html(r);
+    }
+
+    /// <summary>A fictional picture of a camera over or under the water (a swimmer as a dark capsule), as JPEG.</summary>
+    static byte[] Picture(bool under, double t)
+    {
+        using (System.Drawing.Bitmap b = new System.Drawing.Bitmap(640, 360))
+        {
+            using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(b))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                System.Drawing.Color top = under ? System.Drawing.Color.FromArgb(40, 120, 150) : System.Drawing.Color.FromArgb(30, 44, 60);
+                System.Drawing.Color bottom = under ? System.Drawing.Color.FromArgb(12, 50, 80) : System.Drawing.Color.FromArgb(30, 100, 130);
+                using (System.Drawing.Drawing2D.LinearGradientBrush back = new System.Drawing.Drawing2D.LinearGradientBrush(new System.Drawing.Rectangle(0, 0, 640, 360), top, bottom, 90f))
+                    g.FillRectangle(back, 0, 0, 640, 360);
+                using (System.Drawing.Pen lane = new System.Drawing.Pen(System.Drawing.Color.FromArgb(200, 60, 60), 6))
+                    g.DrawLine(lane, 0, under ? 330 : 250, 640, under ? 330 : 250);
+                float x = (float)(120 + 60 * Math.Sin(t)), y = under ? 170 : 200;
+                using (System.Drawing.SolidBrush body = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(20, 28, 38)))
+                {
+                    g.FillEllipse(body, x, y, 300, 46);
+                    g.FillEllipse(body, x + 290, y - 6, 52, 52);
+                }
+            }
+
+            using (MemoryStream m = new MemoryStream())
+            {
+                b.Save(m, System.Drawing.Imaging.ImageFormat.Jpeg);
+                return m.ToArray();
+            }
+        }
+    }
+
     public static double RollPeak(SynthAttempt s, SwimImuAnalysis a, bool max)
     {
         double best = max ? double.MinValue : double.MaxValue;
@@ -815,6 +870,23 @@ public static class SynthSwim
     }
   }
 
+  # ---- (2.55.0) The PDF of an attempt: three fictional attempts of a day, the third the current one (a deep dive), its pages printed
+  # by the printer of the reports (Edge): the attempt, the technique in pictures, the attempts compared.
+  if ($out) {
+    try {
+      $dayP = [SynthAttempt[]]@(
+        [SynthSwim]::Make($false, 2, 0.4, [double[]]@(0.0, 0.0, 0.0), [double[]]@(0.03, -0.02, 0.04), 0.03, 0.025, 0.10, $false),
+        [SynthSwim]::Make($false, 3, 0.9, [double[]]@(0.0, 0.0, 0.0), [double[]]@(0.03, -0.02, 0.04), 0.02, 0.02, 0.10, $true),
+        [SynthSwim]::Make($false, 4, 0.7, [double[]]@(0.0, 0.0, 0.0), [double[]]@(0.03, -0.02, 0.04), 0.025, 0.02, 0.10, $true))
+      $html = [SynthSwim]::ReportHtml($dayP, 2)
+      [System.IO.File]::WriteAllText([System.IO.Path]::Combine($out, 'attempt-report.html'), $html, (New-Object System.Text.UTF8Encoding($false)))
+      $printerT = $a.GetType('Kinovea.ScreenManager.SwimPdfPrinter', $true)
+      $pr = $printerT::Print($html, $null, 120)
+      if ($pr.Ok) { [System.IO.File]::WriteAllBytes([System.IO.Path]::Combine($out, 'attempt-report.pdf'), $pr.Pdf) }
+      Check ($pr.Ok -and $pr.Pages -eq 3) ('the PDF of an attempt (three of a day): ' + $(if ($pr.Ok) { [string]$pr.Pages + ' pages, ' + [Math]::Round($pr.Pdf.Length / 1024) + ' kB in ' + (R2 $pr.Seconds) + ' s (' + $pr.Method + ')' } else { $pr.Error }))
+    } catch { Check $false ('the PDF of an attempt: ' + (Cause $_.Exception)) }
+  }
+
   # ---- (2.55.0) Two horns in a recording (a false start, the horn again): each beep a camera heard paired with its own horn on the
   # sensor (the spacing of the horns is the one of their beeps; one beep: the clocks of the cameras, else the last with the last).
   try {
@@ -936,6 +1008,12 @@ public static class SynthSwim
       $poutput = [System.IO.Path]::Combine($videos, 'together-pole.mp4')
       $err = $togT::MakeFrom($ff, $tp.psobject.BaseObject, $pviews, $rec, $sw.Signal, 'fs', $poutput, $null, $none)
       Check ($null -eq $err -and [System.IO.File]::Exists($poutput)) ('«όλα μαζί» of a pole made: ' + (($pviews | ForEach-Object { $_.Camera + ' ' + (R2 $_.Offset) + ' s (' + $_.Way + ')' }) -join ', ') + $(if ($err) { ' · ' + $err } else { '' }))
+      # (2.55.0) Its PDF beside it, with the pictures of the two cameras at the moments the sensor found.
+      $reportT = $a.GetType('Kinovea.ScreenManager.SwimSensorReport', $true)
+      $ppdf = $reportT::OutputPath($poutput)
+      $pok = [System.IO.File]::Exists($ppdf)
+      if ($pok) { Copy-Item $ppdf ([System.IO.Path]::Combine($out, 'attempt-report-pole.pdf')) }
+      Check ($pok -and (Get-Item $ppdf).Length -gt 60000) ('the PDF of the attempt beside «όλα μαζί» of a pole: ' + $(if ($pok) { [System.IO.Path]::GetFileName($ppdf) + ' (' + [Math]::Round((Get-Item $ppdf).Length / 1024) + ' kB)' } else { 'not made' }))
       Native @('-nostdin', '-v', 'error', '-ss', '4.000', '-i', $poutput, '-frames:v', '1', '-y', [System.IO.Path]::Combine($out, 'together-pole-4s.png')) | ForEach-Object { Write-Output ('  ffmpeg: ' + $_) }
       $pfrom = 0.0; $pcams = $null
       $pdrawing = [SynthSwim]::TogetherDrawing($tp.psobject.BaseObject, $pviews, $rec, $sw.Signal, 'fs', $pstart, $pway, 4.0, [ref]$pfrom, [ref]$pcams)
