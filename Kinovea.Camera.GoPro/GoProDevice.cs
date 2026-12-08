@@ -1373,7 +1373,11 @@ namespace Kinovea.Camera.GoPro
                 bool busyNow = values.TryGetValue(GoProIds.StatusBusy, out v) && GoProPackets.Number(v) > 0;
                 bool encodingNow = values.TryGetValue(GoProIds.StatusEncoding, out v) && GoProPackets.Number(v) > 0;
                 long elapsed = (long)(DateTime.UtcNow - start).TotalMilliseconds;
-                if (values.Count > 0 && !busyNow && !encodingNow)
+
+                // The answer to this question only, with its two statuses: another question of the same kind at the same moment (the
+                // statuses every 15 s, the check of the stop) can come back in its place, without one of them.
+                bool answered = values.ContainsKey(GoProIds.StatusBusy) && values.ContainsKey(GoProIds.StatusEncoding);
+                if (answered && !busyNow && !encodingNow)
                     return elapsed;
 
                 if (elapsed >= timeoutMs)
@@ -1386,24 +1390,30 @@ namespace Kinovea.Camera.GoPro
         }
 
         /// <summary>
-        /// (2.55.0) Waits until the camera says its Wi-Fi is on (status 69), up to `timeoutMs`: true when it says so, or when it never
-        /// answers that status (nothing to wait for).
+        /// (2.55.0) Waits until the camera says its Wi-Fi is on (status 69), up to `timeoutMs`: true when it says so, or when three of
+        /// its answers come without that status (a camera that does not give it: nothing to wait for). An answer without it can also
+        /// be the answer to another question of the same kind at the same moment: not taken for a camera that is on.
         /// </summary>
         public async Task<bool> WaitWifiOnAsync(int timeoutMs, CancellationToken token)
         {
             DateTime start = DateTime.UtcNow;
+            int without = 0;
             while (!token.IsCancellationRequested && IsConnected)
             {
                 Dictionary<int, byte[]> values = await StatusesNowAsync(new byte[] { GoProIds.StatusApMode }).ConfigureAwait(false);
                 byte[] v;
-                if (!values.TryGetValue(GoProIds.StatusApMode, out v))
-                    return true;
-
-                if (GoProPackets.Number(v) > 0)
+                if (values.TryGetValue(GoProIds.StatusApMode, out v))
                 {
-                    lock (locker)
-                        apOn = true;
+                    if (GoProPackets.Number(v) > 0)
+                    {
+                        lock (locker)
+                            apOn = true;
 
+                        return true;
+                    }
+                }
+                else if (values.Count > 0 && ++without >= 3)
+                {
                     return true;
                 }
 
