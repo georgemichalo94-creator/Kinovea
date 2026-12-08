@@ -30,6 +30,7 @@ namespace Kinovea.ScreenManager
     {
         private static FormGoProTransfer instance;
         private static bool wifiAccepted;
+        private static readonly log4net.ILog log = log4net.LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
         private readonly Label lblRoot = new Label();
         private readonly CheckBox cbPending = new CheckBox();
         private readonly DataGridView grid = new DataGridView();
@@ -733,8 +734,14 @@ namespace Kinovea.ScreenManager
                 return;
 
             List<SwimTake> takes = SelectedTakes();
+            bool selected = takes.Count > 0;
             if (takes.Count == 0)
                 takes = SwimGoProTakes.Takes.Where(t => !t.AllDone).ToList();
+
+            // (2.55.0) What is asked, in the log (times and cameras only).
+            log.DebugFormat("Videos by Wi-Fi: {0} recordings {1}: {2}.", takes.Count, selected ? "selected" : "(all those not done)",
+                string.Join(", ", takes.Select(t => t.Start.ToString("dd/MM HH:mm:ss", CultureInfo.InvariantCulture) + (t.IsPart ? " part" : "") + (t.IsContinuous ? " continuous" : "") +
+                    " [" + string.Join(" ", t.Cameras.Select(c => c.Alias + (c.Done ? " done" : " to come"))) + "]")));
 
             // (2.22.0) A continuous recording is long and cut for its athletes: from the cards.
             bool continuous = takes.Any(t => t.IsPart || t.IsContinuous);
@@ -768,6 +775,8 @@ namespace Kinovea.ScreenManager
                 wifiAccepted = true;
             }
 
+            // (2.55.0) All the recordings: those already found prove the clock of each camera.
+            List<SwimTake> known = SwimGoProTakes.Takes;
             cancel = new CancellationTokenSource();
             CancellationToken token = cancel.Token;
             SetBusy(true);
@@ -789,7 +798,7 @@ namespace Kinovea.ScreenManager
                     string error = await source.Value.DownloadAsync(list =>
                     {
                         List<SwimGoProFile> files = SwimGoProFiles.FromRemote(list);
-                        matched = SwimGoProFiles.Match(takes, alias, files);
+                        matched = SwimGoProFiles.Match(takes, alias, files, known);
                         SwimGoProFiles.PlanTargets(root, matched);
                         List<RemoteMediaDownload> downloads = new List<RemoteMediaDownload>();
                         foreach (SwimGoProMatch m in matched)
@@ -810,7 +819,7 @@ namespace Kinovea.ScreenManager
                     }, reporter, token);
 
                     // What came whole is kept, even when the download stopped later (the next attempt takes only the rest).
-                    List<KeyValuePair<string, string>> log = new List<KeyValuePair<string, string>>();
+                    List<KeyValuePair<string, string>> came = new List<KeyValuePair<string, string>>();
                     foreach (SwimGoProMatch m in matched ?? new List<SwimGoProMatch>())
                     {
                         touched.Add(m.Take.Id);
@@ -827,20 +836,20 @@ namespace Kinovea.ScreenManager
                             if (m.Present[i])
                                 continue;
 
-                            log.Add(new KeyValuePair<string, string>(alias + ":" + m.Files[i].Folder + "/" + m.Files[i].Name, m.Targets[i]));
+                            came.Add(new KeyValuePair<string, string>(alias + ":" + m.Files[i].Folder + "/" + m.Files[i].Name, m.Targets[i]));
                             got++;
                         }
                     }
 
                     // The serial number in the files of this camera (its card is found by it).
-                    LearnSerial(source.Value, log);
+                    LearnSerial(source.Value, came);
 
                     if (error != null)
                         problems.Add(alias + ": " + error);
                     else if (matched == null || matched.Count == 0)
                         problems.Add(alias + ": " + SwimLang.T("δεν βρέθηκαν τα βίντεο αυτών των εγγραφών στην κάρτα"));
 
-                    SwimGoProFiles.LogDownloads(log);
+                    SwimGoProFiles.LogDownloads(came);
                 }
 
                 if (problems.Count == 0)

@@ -9,6 +9,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -88,6 +89,7 @@ namespace Kinovea.Camera.GoPro
                         return GoProText.T("η κάμερα δεν έδωσε τη λίστα της κάρτας της (Wi-Fi).", "the camera did not give the list of its card (Wi-Fi).");
 
                     log.DebugFormat("The card of the GoPro {0:X12} has {1} files.", device.Address, files.Count);
+                    log.DebugFormat("The latest videos of the card of {0} (its clock): {1}.", alias, Latest(files, 6));
                     IList<RemoteMediaDownload> wanted = choose(files) ?? new List<RemoteMediaDownload>();
                     long total = 0;
                     foreach (RemoteMediaDownload d in wanted)
@@ -101,12 +103,38 @@ namespace Kinovea.Camera.GoPro
                         n++;
                         string label = string.Format(CultureInfo.InvariantCulture, "{0}: {1} ({2}/{3})", alias, d.File.Name, n, wanted.Count);
                         long before = done;
-                        string failed = await DownloadFileAsync(http, d, token, bytes =>
+                        Action<long> onBytes = bytes =>
                         {
                             Report(progress, label, before + bytes, total);
                             device.SetNotice(GoProText.T("Κατέβασμα βίντεο ", "Downloading videos ") +
                                 (total > 0 ? ((before + bytes) * 100 / total).ToString(CultureInfo.InvariantCulture) + " %" : "…"), false, 20);
-                        }).ConfigureAwait(false);
+                        };
+
+                        string failed = await DownloadFileAsync(http, d, token, onBytes).ConfigureAwait(false);
+
+                        // (2.55.0) A download cut in the middle (Windows left the network of the camera, which has no internet): once more,
+                        // back on the network of the camera first, on a new connection.
+                        if (failed != null && !File.Exists(d.TargetPath) && !token.IsCancellationRequested)
+                        {
+                            log.DebugFormat("The download of {0} stopped ({1}): once more.", d.File.Name, failed);
+                            await Task.Delay(1500, token).ConfigureAwait(false);
+                            string back = null;
+                            if (!w.OnCamera())
+                            {
+                                Report(progress, alias + ": " + GoProText.T("ο υπολογιστής ξαναμπαίνει στο Wi-Fi της κάμερας…", "the computer joins the Wi-Fi of the camera again…"), before, total);
+                                back = await Task.Run(() => w.Rejoin(20000, token)).ConfigureAwait(false);
+                                token.ThrowIfCancellationRequested();
+                            }
+
+                            if (back == null)
+                            {
+                                using (HttpClient again = new HttpClient { Timeout = Timeout.InfiniteTimeSpan })
+                                    failed = await DownloadFileAsync(again, d, token, onBytes).ConfigureAwait(false);
+
+                                if (failed == null)
+                                    log.DebugFormat("{0} came whole the second time.", d.File.Name);
+                            }
+                        }
 
                         if (failed != null)
                             return d.File.Name + ": " + failed;
@@ -217,25 +245,61 @@ namespace Kinovea.Camera.GoPro
                         continue;
 
                     long created = 0;
+                    long modified = 0;
                     long size = -1;
                     if (file.ContainsKey("cre"))
                         long.TryParse(Convert.ToString(file["cre"], CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out created);
+
+                    if (file.ContainsKey("mod"))
+                        long.TryParse(Convert.ToString(file["mod"], CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out modified);
 
                     if (file.ContainsKey("s"))
                         long.TryParse(Convert.ToString(file["s"], CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out size);
 
                     // The camera writes its own clock as seconds since 1970: the local time of the computer since it took its clock.
+                    // (2.55.0) "mod": when the file was last written (the end of the recording).
                     result.Add(new RemoteMediaFile
                     {
                         Folder = d,
                         Name = name,
                         Created = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Unspecified).AddSeconds(created),
+                        Modified = modified > 0 ? new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Unspecified).AddSeconds(modified) : DateTime.MinValue,
                         Size = size
                     });
                 }
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// (Swim 2.55.0) The last videos of a list (by their number), with their start and end on the clock of the camera and their size:
+        /// for the log (what the recordings were matched against).
+        /// </summary>
+        internal static string Latest(IList<RemoteMediaFile> files, int count)
+        {
+            if (files == null || files.Count == 0)
+                return "none";
+
+            List<RemoteMediaFile> sorted = files.OrderBy(f => NumberOf(f.Name)).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            return string.Join("; ", sorted.Skip(Math.Max(0, sorted.Count - count)).Select(f => string.Format(CultureInfo.InvariantCulture,
+                "{0}/{1} {2} to {3}, {4:0.0} MB", f.Folder, f.Name, Stamp(f.Created), Stamp(f.Modified), f.Size / 1048576.0)));
+        }
+
+        /// <summary>The number of a GoPro file (GX020123.MP4: 123, then its part), for the order of the recordings.</summary>
+        private static long NumberOf(string name)
+        {
+            int number, part;
+            if (name != null && name.Length >= 8 && int.TryParse(name.Substring(4, 4), NumberStyles.Integer, CultureInfo.InvariantCulture, out number) &&
+                int.TryParse(name.Substring(2, 2), NumberStyles.Integer, CultureInfo.InvariantCulture, out part))
+                return number * 100L + part;
+
+            return 0;
+        }
+
+        private static string Stamp(DateTime t)
+        {
+            return t == DateTime.MinValue || t.Year <= 1970 ? "?" : t.ToString("dd/MM HH:mm:ss", CultureInfo.InvariantCulture);
         }
 
         /// <summary>One file to a temporary name next to its place, then renamed (a stopped download leaves no file that looks whole).</summary>

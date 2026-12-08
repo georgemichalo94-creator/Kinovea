@@ -283,6 +283,48 @@ Check ($take7.Count -eq 1 -and $take7[0].Cameras.Count -eq 1 -and $take7[0].Came
 $takesT::Failed('K1', $t7)
 Check (@($takesT::Takes | Where-Object { $_.Start -eq $t7 }).Count -eq 0) 'no camera left: the recording goes'
 
+# ---- (2.55.0) The list by Wi-Fi also gives the end of each file (mod): a long recording is found by its end when the camera gives
+# the end of a file as its time (cre); a file of another recording is not taken; the end of a file alone (no start) is enough.
+function Epoch([DateTime]$t) { return [long]($t - (New-Object DateTime 1970, 1, 1)).TotalSeconds }
+function WifiList([object[]]$entries) {
+  $fs = @($entries | ForEach-Object { '{"n":"' + $_[0] + '","cre":"' + (Epoch $_[1]) + '","mod":"' + (Epoch $_[2]) + '","s":"1000"}' })
+  $json = '{"id":"1","media":[{"d":"100GOPRO","fs":[' + ($fs -join ',') + ']}]}'
+  return ,($filesT::FromRemote($media.GetMethod('ParseList', $all).Invoke($null, @($json))))
+}
+function TakeList([object[]]$items) {
+  $l = [Activator]::CreateInstance(([type]'System.Collections.Generic.List`1').MakeGenericType((T 'SwimTake')))
+  foreach ($i in $items) { $l.Add($i) }
+  return ,$l
+}
+$tE = $t0.AddMinutes(100)
+$takesT::Started('K1', $s1, 'HERO9 Black', $tE); $takesT::Stopped('K1', $tE.AddSeconds(34))
+$takeE = TakeList @($takesT::Takes | Where-Object { $_.Start -eq $tE })
+$listE = WifiList @(@('GX010070.MP4', $tE.AddMinutes(-5).AddSeconds(30), $tE.AddMinutes(-5).AddSeconds(30)), @('GX010071.MP4', $tE.AddSeconds(35), $tE.AddSeconds(35)))
+Check ($listE[1].Modified -eq $tE.AddSeconds(35)) 'the end of a file from the list by Wi-Fi (mod)'
+$foundE = $filesT::Match($takeE, 'K1', $listE)
+Check ($foundE.Count -eq 1 -and $foundE[0].Files[0].Name -eq 'GX010071.MP4') 'a recording of 34 s whose file has the time of its end: found by its end'
+$listS = WifiList @(@('GX010070.MP4', $tE.AddMinutes(-5).AddSeconds(30), $tE.AddMinutes(-5).AddSeconds(30)), @('GX010071.MP4', $tE.AddSeconds(0.9), $tE.AddSeconds(35)))
+$foundS = $filesT::Match($takeE, 'K1', $listS)
+Check ($foundS.Count -eq 1 -and $foundS[0].Files[0].Name -eq 'GX010071.MP4') 'the same recording, its file with the time of its start: found'
+$listX = WifiList @(@('GX010070.MP4', $tE.AddMinutes(-5).AddSeconds(30), $tE.AddMinutes(-5).AddSeconds(30)), @('GX010072.MP4', $tE.AddMinutes(3), $tE.AddMinutes(3).AddSeconds(20)))
+Check ($filesT::Match($takeE, 'K1', $listX).Count -eq 0) 'the files of other recordings only: none taken'
+$takesT::Remove([string[]]@($takeE[0].Id))
+
+# ---- (2.55.0) A camera in universal time by Wi-Fi: a single recording is found when a recording already found proves the clock of
+# the camera (its file still on the card); without that proof a single file of another hour is still not taken.
+$tP = $t0.AddMinutes(120); $tQ = $t0.AddMinutes(126)
+$takesT::Started('K2', $s2, 'HERO12 Black', $tP); $takesT::Stopped('K2', $tP.AddSeconds(12))
+$takesT::Started('K2', $s2, 'HERO12 Black', $tQ); $takesT::Stopped('K2', $tQ.AddSeconds(9))
+$takeP = @($takesT::Takes | Where-Object { $_.Start -eq $tP })[0]
+$takeQ = TakeList @($takesT::Takes | Where-Object { $_.Start -eq $tQ })
+$listU = WifiList @(@('GX010081.MP4', $tP.AddHours(-2).AddSeconds(1), $tP.AddHours(-2).AddSeconds(13)), @('GX010082.MP4', $tQ.AddHours(-2).AddSeconds(1.2), $tQ.AddHours(-2).AddSeconds(10.5)))
+Check ($filesT::Match($takeQ, 'K2', $listU, $takesT::Takes).Count -eq 0) 'universal time, no recording found yet: a single file of another hour is not taken'
+$takesT::MarkDone($takeP.Id, 'K2', 'GX010081.MP4', (New-Object 'System.Collections.Generic.List[string]'))
+$foundU = $filesT::Match($takeQ, 'K2', $listU, $takesT::Takes)
+Check ($foundU.Count -eq 1 -and $foundU[0].Files[0].Name -eq 'GX010082.MP4' -and $foundU[0].Hours -eq 2) ('the clock proven by the recording already found: its single next recording found (' + $(if ($foundU.Count) { $foundU[0].Hours } else { '-' }) + ' h)')
+Check ($filesT::Match($takeQ, 'K2', $listU).Count -eq 0) 'without the recordings already found: not taken'
+$takesT::Remove([string[]]@($takeP.Id, $takeQ[0].Id))
+
 # ---- The names stay in Greek with the English interface.
 $lang = T 'SwimLang'
 $lang.GetProperty('English').SetValue($null, $true)

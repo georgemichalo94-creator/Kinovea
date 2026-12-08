@@ -131,6 +131,12 @@ namespace Kinovea.Camera
         /// <summary>When the recording started, on the clock of the camera (the clock of the computer since the camera took it).</summary>
         public DateTime Created { get; set; }
 
+        /// <summary>
+        /// (Swim 2.55.0) When the file was last written (its end), on the clock of the camera; DateTime.MinValue when the camera does
+        /// not say.
+        /// </summary>
+        public DateTime Modified { get; set; }
+
         public long Size { get; set; }
     }
 

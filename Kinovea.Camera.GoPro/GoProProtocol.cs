@@ -38,6 +38,10 @@ namespace Kinovea.Camera.GoPro
         // Commands (Command characteristic): [id, (length, value)…] → [id, status, …].
         public const byte CmdSetShutter = 0x01;
         public const byte CmdSetDateTime = 0x0D;
+
+        /// <summary>(Swim 2.55.0) The clock of the camera (all), and with its time zone (HERO11 and later).</summary>
+        public const byte CmdGetDateTime = 0x0E;
+        public const byte CmdGetLocalDateTime = 0x10;
         public const byte CmdSetWifiAp = 0x17;
         public const byte CmdGetHardwareInfo = 0x3C;
         public const byte CmdLoadPresetGroup = 0x3E;

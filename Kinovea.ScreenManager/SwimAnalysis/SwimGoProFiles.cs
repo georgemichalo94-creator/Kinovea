@@ -38,6 +38,12 @@ namespace Kinovea.ScreenManager
 
         /// <summary>(2.21.0) Length of the video in seconds (0 when not read).</summary>
         public double Duration;
+
+        /// <summary>
+        /// (2.55.0) When the file was last written (the end of the recording), on the clock of the camera: given by the list of the card
+        /// by Wi-Fi; DateTime.MinValue for the files of a card (their start is in the file).
+        /// </summary>
+        public DateTime Modified = DateTime.MinValue;
     }
 
     /// <summary>(Swim 2.21.0) A recording of a camera and the files found for it (its parts).</summary>
@@ -572,20 +578,47 @@ namespace Kinovea.ScreenManager
         /// </summary>
         public static List<SwimGoProMatch> Match(List<SwimTake> takes, string alias, List<SwimGoProFile> files)
         {
+            return Match(takes, alias, files, null);
+        }
+
+        /// <summary>
+        /// (2.55.0) The same, the clock of the camera also proven by the recordings already found (`known`: all the recordings, the
+        /// recordings asked when null): the latest of them whose file is still on the card says how many whole hours the clock of the
+        /// camera is off (universal time), and then a single recording of another hour is found too. What was asked, what the card has
+        /// and what was found go to the log.
+        /// </summary>
+        public static List<SwimGoProMatch> Match(List<SwimTake> takes, string alias, List<SwimGoProFile> files, List<SwimTake> known)
+        {
             // (2.22.0) The parts of a continuous recording are cut from the files of their recording: not matched themselves.
             takes = takes.Where(t => !t.IsPart).ToList();
+            files = files ?? new List<SwimGoProFile>();
 
-            // The clock of the computer first; another one only with more recordings found, and at least two.
+            // The clock of the computer first; then the clock proven by a recording already found; another one only with more
+            // recordings found, and at least two.
             int pending = takes.Count(t => t.Cameras.Any(c => c.Alias == alias && !c.Done));
             double error;
             List<SwimGoProMatch> best = MatchAt(takes, alias, files, 0, out error);
             int bestHours = 0;
+            string how = "the clock of the computer";
+            int proven;
+            string proof;
+            if (best.Count < pending && ProvenHours(known ?? takes, alias, files, out proven, out proof) && proven != 0)
+            {
+                List<SwimGoProMatch> found = MatchAt(takes, alias, files, proven, out error);
+                if (found.Count > best.Count)
+                {
+                    best = found;
+                    bestHours = proven;
+                    how = proof;
+                }
+            }
+
             foreach (int hours in HourOffsets())
             {
                 if (best.Count == pending)
                     break;
 
-                if (hours == 0)
+                if (hours == 0 || hours == bestHours)
                     continue;
 
                 List<SwimGoProMatch> found = MatchAt(takes, alias, files, hours, out error);
@@ -593,13 +626,102 @@ namespace Kinovea.ScreenManager
                 {
                     best = found;
                     bestHours = hours;
+                    how = "found for several recordings";
                 }
             }
 
             if (bestHours != 0 && best.Count > 0)
                 log.DebugFormat("The clock of the camera \"{0}\" is {1} h off the computer.", alias, bestHours);
 
+            LogMatch(takes, alias, files, best, pending, bestHours, how);
             return best;
+        }
+
+        /// <summary>
+        /// (2.55.0) The whole hours the clock of a camera is off the computer, proven by the latest recording already found whose file
+        /// (its name kept) is still on the card: false when none is.
+        /// </summary>
+        private static bool ProvenHours(List<SwimTake> known, string alias, List<SwimGoProFile> files, out int hours, out string proof)
+        {
+            hours = 0;
+            proof = "";
+            if (known == null || files.Count == 0)
+                return false;
+
+            foreach (SwimTake take in known.Where(t => !t.IsPart).OrderByDescending(t => t.Start))
+            {
+                SwimTakeCamera camera = take.Cameras.FirstOrDefault(c => c.Alias == alias && c.Done && !string.IsNullOrWhiteSpace(c.Source));
+                if (camera == null)
+                    continue;
+
+                string name = camera.Source.Split(',')[0].Trim();
+                List<SwimGoProFile> named = files.Where(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (named.Count != 1)
+                    continue;
+
+                SwimGoProFile file = named[0];
+                List<SwimGoProFile> group = files.Where(f => f.Folder == file.Folder && f.Number == file.Number).ToList();
+                foreach (int h in HourOffsets())
+                {
+                    if (TimeError(group, take, h) <= 20)
+                    {
+                        hours = h;
+                        proof = string.Format(CultureInfo.InvariantCulture, "proven by {0} of the recording of {1:dd/MM HH:mm:ss}", file.Name, take.Start);
+                        return true;
+                    }
+                }
+
+                // The latest file found does not say: the clock of the camera is not proven.
+                return false;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// (2.55.0) In the log: the recordings asked of a camera, those found and with what clock, and for each one not found the files of
+        /// the card nearest to its start and to its end (on the clock of the computer).
+        /// </summary>
+        private static void LogMatch(List<SwimTake> takes, string alias, List<SwimGoProFile> files, List<SwimGoProMatch> found, int pending, int hours, string how)
+        {
+            if (!log.IsDebugEnabled)
+                return;
+
+            try
+            {
+                List<List<SwimGoProFile>> groups = files.GroupBy(f => f.Folder + "/" + f.Number.ToString(CultureInfo.InvariantCulture)).Select(g => g.OrderBy(x => x.Part).ToList()).ToList();
+                StringBuilder b = new StringBuilder();
+                b.AppendFormat(CultureInfo.InvariantCulture, "Videos of the camera \"{0}\": {1} of {2} recordings found ({3:+0;-0;0} h, {4}); {5} videos on the card.",
+                    alias, found.Count, pending, hours, how, groups.Count);
+                foreach (SwimTake take in takes.Where(t => t.Cameras.Any(c => c.Alias == alias && !c.Done)).OrderBy(t => t.Start))
+                {
+                    SwimGoProMatch m = found.FirstOrDefault(x => x.Take.Id == take.Id);
+                    b.AppendFormat(CultureInfo.InvariantCulture, " | {0:dd/MM HH:mm:ss} to {1}: ", take.Start, take.Stop == DateTime.MinValue ? "?" : take.Stop.ToString("HH:mm:ss", CultureInfo.InvariantCulture));
+                    if (m != null)
+                    {
+                        b.Append("found " + string.Join("+", m.Files.Select(f => f.Name)));
+                        continue;
+                    }
+
+                    b.Append("not found");
+                    List<SwimGoProFile> byStart = groups.Where(g => g[0].Created > DateTime.MinValue).OrderBy(g => Math.Abs((g[0].Created - take.Start).TotalSeconds)).FirstOrDefault();
+                    if (byStart != null)
+                        b.AppendFormat(CultureInfo.InvariantCulture, "; nearest start {0} {1:dd/MM HH:mm:ss} ({2:+0.0;-0.0} s)", byStart[0].Name, byStart[0].Created, (byStart[0].Created - take.Start).TotalSeconds);
+
+                    if (take.Stop != DateTime.MinValue)
+                    {
+                        List<SwimGoProFile> byEnd = groups.Where(g => g[g.Count - 1].Modified > DateTime.MinValue).OrderBy(g => Math.Abs((g[g.Count - 1].Modified - take.Stop).TotalSeconds)).FirstOrDefault();
+                        if (byEnd != null)
+                            b.AppendFormat(CultureInfo.InvariantCulture, "; nearest end {0} {1:dd/MM HH:mm:ss} ({2:+0.0;-0.0} s)", byEnd[byEnd.Count - 1].Name, byEnd[byEnd.Count - 1].Modified, (byEnd[byEnd.Count - 1].Modified - take.Stop).TotalSeconds);
+                    }
+                }
+
+                log.Debug(b.ToString());
+            }
+            catch (Exception e)
+            {
+                log.Debug("Could not describe the match of the videos.", e);
+            }
         }
 
         /// <summary>0 first, then ±1 … ±14 hours (all the time zones).</summary>
@@ -634,8 +756,7 @@ namespace Kinovea.ScreenManager
                     if (used.Contains(g.Key))
                         continue;
 
-                    SwimGoProFile first = g.OrderBy(x => x.Part).First();
-                    double e = TimeError(first.Created, take.Start, hours);
+                    double e = TimeError(g.ToList(), take, hours);
                     if (e < bestError)
                     {
                         bestError = e;
@@ -652,6 +773,35 @@ namespace Kinovea.ScreenManager
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Seconds between a file (its parts) and a recording, the clock of the camera `hours` off: its start against the start of the
+        /// recording, and (2.55.0) its end against the end of the recording when the list of the card gives it (by Wi-Fi), the nearer of
+        /// the two: a long recording is found by its end too.
+        /// </summary>
+        private static double TimeError(List<SwimGoProFile> parts, SwimTake take, int hours)
+        {
+            if (parts == null || parts.Count == 0)
+                return double.MaxValue;
+
+            SwimGoProFile first = parts.OrderBy(x => x.Part).First();
+            SwimGoProFile last = parts.OrderBy(x => x.Part).Last();
+            double e = TimeError(first.Created, take.Start, hours);
+            if (last.Modified != DateTime.MinValue && last.Modified.Year > 1970 && take.Stop != DateTime.MinValue)
+                e = Math.Min(e, EndError(last.Modified, take.Stop, hours));
+
+            return e;
+        }
+
+        /// <summary>
+        /// (2.55.0) Seconds between the end of a file and the end of its recording, the clock of the camera `hours` off: the camera stops a
+        /// little after the command and then closes its file.
+        /// </summary>
+        private static double EndError(DateTime fileEnd, DateTime takeStop, int hours)
+        {
+            double seconds = (fileEnd.AddHours(hours) - takeStop).TotalSeconds;
+            return seconds >= -2 ? Math.Abs(seconds - 1.5) : Math.Abs(seconds) + 5;
         }
 
         /// <summary>Seconds between the start of a file and of a recording, the clock of the camera `hours` off.</summary>
@@ -1023,7 +1173,7 @@ namespace Kinovea.ScreenManager
                 if (!ParseName(r.Name, out number, out part))
                     continue;
 
-                result.Add(new SwimGoProFile { Path = r.Folder + "/" + r.Name, Name = r.Name, Folder = r.Folder, Number = number, Part = part, Size = r.Size, Created = r.Created });
+                result.Add(new SwimGoProFile { Path = r.Folder + "/" + r.Name, Name = r.Name, Folder = r.Folder, Number = number, Part = part, Size = r.Size, Created = r.Created, Modified = r.Modified });
             }
 
             return result;

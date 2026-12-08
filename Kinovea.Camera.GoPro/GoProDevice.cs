@@ -853,6 +853,7 @@ namespace Kinovea.Camera.GoPro
 
             await RequestAsync(Get(c => c.command), GoProIds.CommandResponse, GoProIds.CmdSetThirdPartyClient, new byte[] { GoProIds.CmdSetThirdPartyClient }, 1000).ConfigureAwait(false);
             await SetClockAsync(token).ConfigureAwait(false);
+            await LogClockAsync().ConfigureAwait(false);
             await RequestAsync(Get(c => c.query), GoProIds.QueryResponse, GoProIds.QueryRegisterStatuses, new byte[] { GoProIds.QueryRegisterStatuses }, 4000).ConfigureAwait(false);
             await RequestAsync(Get(c => c.query), GoProIds.QueryResponse, GoProIds.QueryRegisterSettings, new byte[] { GoProIds.QueryRegisterSettings }, 4000).ConfigureAwait(false);
 
@@ -884,6 +885,65 @@ namespace Kinovea.Camera.GoPro
                 lock (locker)
                     clockSetAt = now;
             }
+        }
+
+        /// <summary>
+        /// (Swim 2.55.0) The clock of the camera read back after it was set, in the log, with its time zone when it has one (HERO11 and
+        /// later): the times of its files on the card (for the videos of the recordings) are on this clock.
+        /// </summary>
+        private async Task LogClockAsync()
+        {
+            try
+            {
+                byte[] plain = await RequestAsync(Get(c => c.command), GoProIds.CommandResponse, GoProIds.CmdGetDateTime, new byte[] { GoProIds.CmdGetDateTime }, 1000).ConfigureAwait(false);
+                DateTime now = DateTime.Now;
+                string model;
+                lock (locker)
+                    model = modelName ?? "";
+
+                // The time zone only from the HERO11 on (Open GoPro: not on a HERO9 or HERO10).
+                string zone = "not on this model";
+                if (model.IndexOf("HERO9", StringComparison.OrdinalIgnoreCase) < 0 && model.IndexOf("HERO10", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    byte[] local = await RequestAsync(Get(c => c.command), GoProIds.CommandResponse, GoProIds.CmdGetLocalDateTime, new byte[] { GoProIds.CmdGetLocalDateTime }, 1000).ConfigureAwait(false);
+                    zone = ClockText(local, true);
+                }
+
+                log.DebugFormat("The clock of the GoPro {0:X12} ({1}): {2}; with its zone: {3}; the computer: {4}.", Address, model, ClockText(plain, false), zone,
+                    now.ToString("dd/MM/yyyy HH:mm:ss.f", System.Globalization.CultureInfo.InvariantCulture));
+            }
+            catch (Exception e)
+            {
+                log.Debug("Could not read the clock of the camera.", e);
+            }
+        }
+
+        /// <summary>The answer of the camera to Get Date Time (0x0E) or Get Local Date Time (0x10) as text: [id, status, length, year (2), month, day, hour, minute, second, …].</summary>
+        internal static string ClockText(byte[] m, bool zone)
+        {
+            if (m == null)
+                return "no answer";
+
+            if (m.Length < 2 || m[1] != 0)
+                return "refused (" + BitConverter.ToString(m) + ")";
+
+            const int p = 3;
+            if (m.Length < p + 7)
+                return "? (" + BitConverter.ToString(m) + ")";
+
+            int year = (m[p] << 8) | m[p + 1];
+            int month = m[p + 2], day = m[p + 3], hour = m[p + 4], minute = m[p + 5], second = m[p + 6];
+            if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59)
+                return "? (" + BitConverter.ToString(m) + ")";
+
+            string text = string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:00}/{1:00}/{2} {3:00}:{4:00}:{5:00}", day, month, year, hour, minute, second);
+            if (zone && m.Length >= p + 10)
+            {
+                short offset = (short)((m[p + 7] << 8) | m[p + 8]);
+                text += string.Format(System.Globalization.CultureInfo.InvariantCulture, " (UTC {0:+0;-0;0} min, summer time {1})", offset, m[p + 9]);
+            }
+
+            return text;
         }
 
         private void ReadHardwareInfo(byte[] message)

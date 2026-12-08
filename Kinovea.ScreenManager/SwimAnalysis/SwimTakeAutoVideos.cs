@@ -289,7 +289,7 @@ namespace Kinovea.ScreenManager
                 string error = await source.DownloadAsync(list =>
                 {
                     List<SwimGoProFile> files = SwimGoProFiles.FromRemote(list);
-                    matched = SwimGoProFiles.Match(new List<SwimTake> { one }, alias, files);
+                    matched = SwimGoProFiles.Match(new List<SwimTake> { one }, alias, files, SwimGoProTakes.Takes);
                     SwimGoProFiles.PlanTargets(root, matched);
                     List<RemoteMediaDownload> downloads = new List<RemoteMediaDownload>();
                     foreach (SwimGoProMatch m in matched)

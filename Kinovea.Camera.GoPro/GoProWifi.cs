@@ -201,6 +201,64 @@ namespace Kinovea.Camera.GoPro
                 "the computer did not join the Wi-Fi of the camera within " + (timeoutMs / 1000) + " s: check that the Wi-Fi of the computer is on.");
         }
 
+        /// <summary>(Swim 2.55.0) The computer is still on the network of the camera (Windows may leave a network without internet).</summary>
+        public bool OnCamera()
+        {
+            try
+            {
+                return handle != IntPtr.Zero && joined && !string.IsNullOrEmpty(cameraProfile) && CurrentProfile(used) == cameraProfile;
+            }
+            catch (Exception e)
+            {
+                log.Debug("Could not look at the network of the computer.", e);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// (Swim 2.55.0) Back on the network of the camera after the computer left it in the middle of a download (up to `timeoutMs`).
+        /// Returns null when it worked, else what went wrong.
+        /// </summary>
+        public string Rejoin(int timeoutMs, CancellationToken token)
+        {
+            if (handle == IntPtr.Zero || !joined || string.IsNullOrEmpty(cameraProfile))
+                return GoProText.T("ο υπολογιστής δεν είναι πια στο Wi-Fi της κάμερας.", "the computer is no longer on the Wi-Fi of the camera.");
+
+            Stopwatch watch = Stopwatch.StartNew();
+            long nextAttempt = 0;
+            while (watch.ElapsedMilliseconds < timeoutMs && !token.IsCancellationRequested)
+            {
+                if (CurrentProfile(used) == cameraProfile)
+                {
+                    log.DebugFormat("Back on the Wi-Fi of the camera after {0} ms.", watch.ElapsedMilliseconds);
+                    return null;
+                }
+
+                if (watch.ElapsedMilliseconds >= nextAttempt)
+                {
+                    WlanConnectionParameters parameters = new WlanConnectionParameters
+                    {
+                        ConnectionMode = ModeProfile,
+                        Profile = cameraProfile,
+                        Ssid = IntPtr.Zero,
+                        DesiredBssidList = IntPtr.Zero,
+                        BssType = BssInfrastructure,
+                        Flags = 0
+                    };
+
+                    uint error = WlanConnect(handle, ref used, ref parameters, IntPtr.Zero);
+                    if (error != 0)
+                        log.DebugFormat("Joining the Wi-Fi of the camera again: {0}.", error);
+
+                    nextAttempt = watch.ElapsedMilliseconds + 6000;
+                }
+
+                Thread.Sleep(300);
+            }
+
+            return GoProText.T("ο υπολογιστής δεν ξαναμπήκε στο Wi-Fi της κάμερας.", "the computer did not join the Wi-Fi of the camera again.");
+        }
+
         /// <summary>Back to the network of before (or off the network of the camera); the profile of the camera is removed.</summary>
         public void Leave()
         {
