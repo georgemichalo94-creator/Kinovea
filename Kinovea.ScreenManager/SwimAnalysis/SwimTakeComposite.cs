@@ -41,7 +41,8 @@ namespace Kinovea.ScreenManager
         /// <summary>The second of this video at second 0 of the first video (a moment: t = t of the first + Offset).</summary>
         public double Offset;
 
-        /// <summary>How it was lined up: "first" (the one the others are lined up with), "sound", "start", "file", "none".</summary>
+        /// <summary>How it was lined up: "first" (the one the others are lined up with), "motion" (2.55.0), "sound", "start", "clock",
+        /// "file", "none".</summary>
         public string Way = "none";
     }
 
@@ -196,8 +197,9 @@ namespace Kinovea.ScreenManager
         #region Lining up
         /// <summary>
         /// Lines up the views (Offset: the second of each video at second 0 of the first one). The anchor is the first view with sound:
-        /// the others with sound that match it clearly are lined up by it; the rest by the measured starts of the cameras (when the
-        /// anchor's and theirs are known), else by the starts written in the files. The offsets are then from the first view.
+        /// (2.55.0) the others that moved with it (cameras on the same pole: their gyroscopes) are lined up by their motion, to a few
+        /// thousandths of a second; the others with sound that match it clearly by it; the rest by the measured starts of the cameras
+        /// (when the anchor's and theirs are known), else by the starts written in the files. The offsets are then from the first view.
         /// </summary>
         public static void LineUp(string ffmpeg, List<SwimCompositeView> views, CancellationToken token)
         {
@@ -211,6 +213,7 @@ namespace Kinovea.ScreenManager
             SwimCompositeView a = views[anchor];
             a.Offset = 0;
             a.Way = "first";
+            SwimMotionTrack anchorMotion = SwimGoProMotion.Read(a.Path, SwimGoProMotion.ReadSeconds);
             float[] anchorSound = null;
             if (a.Sound)
             {
@@ -226,6 +229,14 @@ namespace Kinovea.ScreenManager
 
                 SwimCompositeView v = views[i];
                 v.Way = "none";
+                double byMotion;
+                if (anchorMotion != null && ByMotion(a, v, anchorMotion, out byMotion))
+                {
+                    v.Offset = byMotion;
+                    v.Way = "motion";
+                    continue;
+                }
+
                 if (anchorSound != null && v.Sound)
                 {
                     string error;
@@ -268,7 +279,7 @@ namespace Kinovea.ScreenManager
             Dictionary<string, double> clock = new Dictionary<string, double>();
             foreach (SwimCompositeView v in views)
             {
-                if (v == anchor || v.Way != "sound" || double.IsNaN(v.StartOffset))
+                if (v == anchor || (v.Way != "sound" && v.Way != "motion") || double.IsNaN(v.StartOffset))
                     continue;
 
                 clock[anchor.Camera] = 0;
@@ -305,6 +316,44 @@ namespace Kinovea.ScreenManager
             double first = views[0].Offset;
             foreach (SwimCompositeView v in views)
                 v.Offset -= first;
+        }
+
+        /// <summary>
+        /// (2.55.0) The offset of a view from the anchor by their motions (their gyroscopes): the best lag over ±10 s when it stands out;
+        /// when the walk repeats (the steps: another lag nearly as good half a second away), the best within ±0.35 s of the measured
+        /// starts of the cameras when it is as good as the best of all. False: the view has no motion, or it did not move with the anchor.
+        /// </summary>
+        public static bool ByMotion(SwimCompositeView anchor, SwimCompositeView view, SwimMotionTrack anchorMotion, out double offset)
+        {
+            offset = 0;
+            SwimMotionTrack motion = SwimGoProMotion.Read(view.Path, SwimGoProMotion.ReadSeconds);
+            if (motion == null)
+                return false;
+
+            string clockWay;
+            double guess = ByClocks(anchor, view, out clockWay);
+            bool measured = clockWay == "start";
+            SwimMotionMatch all = SwimGoProMotion.Match(anchorMotion, motion, measured ? guess : 0, 10);
+            log.InfoFormat(CultureInfo.InvariantCulture, "Motion of {0} against {1}: {2:0.0000} s, correlation {3:0.000} (next {4:0.000}), spread {5:0.000}/{6:0.000} rad/s, {7:0.0} s together{8}.",
+                view.Camera, anchor.Camera, all.LagSeconds, all.Peak, all.Next, all.SpreadFirst, all.SpreadSecond, all.Overlap, all.Reliable ? ", lined up" : "");
+            if (all.Reliable)
+            {
+                offset = all.LagSeconds;
+                return true;
+            }
+
+            if (!measured || all.SpreadFirst < SwimGoProMotion.MinSpread || all.SpreadSecond < SwimGoProMotion.MinSpread)
+                return false;
+
+            SwimMotionMatch near = SwimGoProMotion.Match(anchorMotion, motion, guess, 0.35);
+            bool good = near.Overlap >= SwimGoProMotion.MinOverlap && near.Peak >= 0.90 && near.Peak >= all.Peak - 0.02;
+            log.InfoFormat(CultureInfo.InvariantCulture, "Motion of {0} near the measured start ({1:0.000} s): {2:0.0000} s, correlation {3:0.000}{4}.",
+                view.Camera, guess, near.LagSeconds, near.Peak, good ? ", lined up" : "");
+            if (!good)
+                return false;
+
+            offset = near.LagSeconds;
+            return true;
         }
 
         /// <summary>
@@ -726,6 +775,7 @@ namespace Kinovea.ScreenManager
         {
             switch (way)
             {
+                case "motion": return SwimLang.T("συγχρονισμός: κίνηση (γυροσκόπιο)");
                 case "sound": return SwimLang.T("συγχρονισμός: ήχος");
                 case "start": return SwimLang.T("συγχρονισμός: έναρξη κάμερας");
                 case "clock": return SwimLang.T("συγχρονισμός: ήχος της εγγραφής");

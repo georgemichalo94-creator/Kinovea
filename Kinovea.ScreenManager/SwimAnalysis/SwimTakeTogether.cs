@@ -809,13 +809,27 @@ namespace Kinovea.ScreenManager
             }
         }
 
+        /// <summary>(2.55.0) How a camera was lined up with the first one, for its picture.</summary>
+        public static string WithFirst(string first, string way)
+        {
+            switch (way)
+            {
+                case "motion": return string.Format(SwimLang.T("με την «{0}»: από την κίνησή τους"), first);
+                case "sound": return string.Format(SwimLang.T("με την «{0}»: από τον ήχο τους"), first);
+                case "start": return string.Format(SwimLang.T("με την «{0}»: από την έναρξή τους (±0.1 s)"), first);
+                case "clock": return string.Format(SwimLang.T("με την «{0}»: από τον ήχο της εγγραφής"), first);
+                case "file": return string.Format(SwimLang.T("με την «{0}»: από την ώρα του αρχείου (±1 s)"), first);
+                default: return string.Format(SwimLang.T("χωρίς συγχρονισμό με την «{0}»"), first);
+            }
+        }
+
         #region What does not move
         private void DrawStill(Graphics g)
         {
             g.Clear(Color.Transparent);
             TogetherLayout l = Layout;
 
-            // The names of the cameras over their pictures.
+            // The names of the cameras over their pictures; (2.55.0) under the others, how each was lined up with the first.
             for (int i = 0; i < views.Count && i < l.Cameras.Count; i++)
             {
                 Rectangle r = l.Cameras[i];
@@ -825,12 +839,21 @@ namespace Kinovea.ScreenManager
                 RectangleF chip = new RectangleF(r.X + 10, r.Y + 10, Width(g, name, f) + 16, s.Height + 6);
                 Card(g, chip, Color.FromArgb(205, 3, 14, 23), Color.FromArgb(160, SwimTheme.Border));
                 Say(g, name, f, SwimTheme.Text, chip.X + 8, chip.Y + 3);
+                if (i == 0)
+                    continue;
+
+                string with = WithFirst(views[0].Camera, views[i].Way);
+                Font fw = Px(12);
+                SizeF sw = g.MeasureString(with, fw);
+                RectangleF wchip = new RectangleF(r.X + 10, r.Bottom - 10 - sw.Height - 6, Width(g, with, fw) + 16, sw.Height + 6);
+                Card(g, wchip, Color.FromArgb(205, 3, 14, 23), Color.FromArgb(160, SwimTheme.Border));
+                Say(g, with, fw, views[i].Way == "motion" || views[i].Way == "sound" ? SwimTheme.Dim : SwimTheme.Warn, wchip.X + 8, wchip.Y + 3);
             }
 
             if (Way.Length > 0)
             {
                 Rectangle r = l.Cameras[0];
-                string text = Way == "horn" ? SwimLang.T("συγχρονισμένα · κάμερες και αισθητήρας από την κόρνα") : SwimLang.T("συγχρονισμένα · αισθητήρας από την έναρξη των καμερών (±0.1 s)");
+                string text = Way == "horn" ? SwimLang.T("αισθητήρας: από την κόρνα") : SwimLang.T("αισθητήρας: από την έναρξη των καμερών (±0.1 s)");
                 Font f = Px(13);
                 SizeF s = g.MeasureString(text, f);
                 float w = Width(g, text, f);

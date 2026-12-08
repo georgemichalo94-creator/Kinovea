@@ -160,6 +160,47 @@ public static class FictionalScene
         }
         return best - frames.Length / 2;
     }
+
+    // (2.55.0) How fast a camera on a pole turns (rad/s) while the coach walks: the steps, a slow sway and bumps at random moments
+    // (seeded by walkSeed: the same walk for cameras on the same pole). A camera whose clock is `shift` s ahead of the first one's
+    // samples it `rate` times a second from its second 0, `scale` of it, with its own noise; a still one only has its noise.
+    static double WalkAt(double tau, double[] bt, double[] ba, double[] bw)
+    {
+        double v = 0.25 + 0.12 * Math.Abs(Math.Sin(2 * Math.PI * 1.75 * tau + 0.3 * Math.Sin(2 * Math.PI * 0.21 * tau))) + 0.06 * Math.Sin(2 * Math.PI * 0.43 * tau + 1.1);
+        for (int k = 0; k < bt.Length; k++)
+        {
+            double d = (tau - bt[k]) / bw[k];
+            if (Math.Abs(d) < 5)
+                v += ba[k] * Math.Exp(-0.5 * d * d);
+        }
+        return Math.Max(0, v);
+    }
+
+    public static void Walk(int walkSeed, double seconds, double rate, double shift, double scale, double noise, int noiseSeed, bool still, out double[] times, out double[] turning)
+    {
+        Random w = new Random(walkSeed);
+        int nb = (int)((seconds + 40) * 1.4);
+        double[] bt = new double[nb], ba = new double[nb], bw = new double[nb];
+        double t = -20;
+        for (int k = 0; k < nb; k++)
+        {
+            t += 0.3 + 0.9 * w.NextDouble();
+            bt[k] = t;
+            ba[k] = 0.1 + 0.5 * w.NextDouble();
+            bw[k] = 0.05 + 0.1 * w.NextDouble();
+        }
+        Random e = new Random(noiseSeed);
+        int n = (int)(seconds * rate);
+        times = new double[n];
+        turning = new double[n];
+        for (int j = 0; j < n; j++)
+        {
+            double t2 = (j + 0.5) / rate;
+            times[j] = t2;
+            double g = e.NextDouble() + e.NextDouble() + e.NextDouble() - 1.5;
+            turning[j] = still ? Math.Abs(0.01 + noise * g) : Math.Max(0, scale * WalkAt(t2 - shift, bt, ba, bw) + noise * g);
+        }
+    }
 }
 '@
 
@@ -358,6 +399,65 @@ if ($out) {
   $sheet.Dispose(); $over.Dispose()
 }
 $form.Dispose()
+
+# ---- (2.55.0) Cameras on the same pole lined up by their motion (their gyroscopes): a fictional walk with a pole seen by two cameras
+# (their own clocks, rates, scales and noise), a still camera, another pole; then the motion of a real GoPro file read and two views
+# of it lined up by it.
+Write-Output 'step: cameras on the same pole lined up by their motion'
+$motT = T 'SwimGoProMotion'
+$trackT = T 'SwimMotionTrack'
+function Track($walkSeed, $rate, $shift, $scale, $noise, $noiseSeed, $still) {
+  $tt = $null; $mm = $null
+  [FictionalScene]::Walk($walkSeed, 40.0, $rate, $shift, $scale, $noise, $noiseSeed, $still, [ref]$tt, [ref]$mm)
+  $tr_ = [Activator]::CreateInstance($trackT); $tr_.Times = $tt; $tr_.Turning = $mm; $tr_.SampleRate = $rate
+  return $tr_
+}
+try {
+  $first = Track 11 200.0 0.0 1.0 0.01 1 $false
+  foreach ($c in @(@(0.237, 197.5, 1.04), @(-1.413, 203.0, 0.95), @(4.80, 199.0, 1.10))) {
+    $second = Track 11 $c[1] $c[0] $c[2] 0.015 2 $false
+    $m = $motT::Match($first, $second, 0.0, 10.0)
+    Check ($m.Reliable -and [Math]::Abs($m.LagSeconds - $c[0]) -le 0.002) ('the same walk, the second camera ' + $c[0].ToString('0.000', $ci) + ' s ahead (' + $c[1] + ' samples a second): ' +
+      $m.LagSeconds.ToString('0.0000', $ci) + ' s, correlation ' + $m.Peak.ToString('0.000', $ci) + ' (next ' + $m.Next.ToString('0.000', $ci) + ')')
+  }
+  $still = Track 11 200.0 0.0 1.0 0.004 3 $true
+  $m = $motT::Match($first, $still, 0.0, 10.0)
+  Check (-not $m.Reliable) ('a still camera is not lined up by motion: spread ' + $m.SpreadSecond.ToString('0.000', $ci) + ' rad/s, correlation ' + $m.Peak.ToString('0.000', $ci))
+  $other = Track 12 200.0 0.3 1.0 0.01 4 $false
+  $m = $motT::Match($first, $other, 0.0, 10.0)
+  Check (-not $m.Reliable) ('a camera on another pole is not lined up by motion: correlation ' + $m.Peak.ToString('0.000', $ci) + ' (next ' + $m.Next.ToString('0.000', $ci) + ')')
+} catch { Check $false ('the motion of fictional cameras: ' + $_.Exception.Message) }
+
+# The motion of a real GoPro (the HERO8 sample of GoPro's GPMF parser, Apache-2.0 / MIT), read as the gpmf-parser reads it.
+$gp = [System.IO.Path]::Combine($work, 'hero8.mp4')
+$sha = ''
+try {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/gopro/gpmf-parser/40a3826be167b7683a1500d68ef8faad560e7148/samples/hero8.mp4' -OutFile $gp -UseBasicParsing -TimeoutSec 180
+  $sha = (Get-FileHash $gp -Algorithm SHA256).Hash.ToLower()
+} catch { Write-Output ('warn the GoPro sample was not downloaded: ' + $_.Exception.Message) }
+if ($sha -eq '0e068f543ebf59bccb4228e7b5950a4f681753d2bbbf1c838ae60336bc75c1bd') {
+  try {
+    $tr = $motT::Read($gp, 120.0)
+    $avg = 0.0; foreach ($x in $tr.Turning) { $avg += $x }; $avg /= $tr.Turning.Length
+    Check ($tr -ne $null -and $tr.Times.Length -eq 2567 -and [Math]::Abs($tr.Times[0] - 0.0024777227722772273) -lt 1e-9 -and
+      [Math]::Abs($tr.Turning[0] - 0.07956632947541149) -lt 1e-9 -and [Math]::Abs($avg - 0.28936845156716723) -lt 1e-9 -and
+      [Math]::Abs($tr.Times[$tr.Times.Length - 1] - 12.67652962962963) -lt 1e-9) ('the motion of a HERO8 read: ' + $tr.Times.Length + ' samples, ' +
+      $tr.SampleRate.ToString('0.00', $ci) + ' a second, mean ' + $avg.ToString('0.0000', $ci) + ' rad/s')
+    $vT = T 'SwimCompositeView'
+    $listT = [System.Collections.Generic.List`1].MakeGenericType($vT)
+    $pair = [Activator]::CreateInstance($listT)
+    foreach ($name in @('Κοντάρι πάνω', 'Κοντάρι κάτω')) {
+      $v = [Activator]::CreateInstance($vT); $v.Path = $gp; $v.Camera = $name; $v.Sound = $true; $v.Duration = 12.6; $v.Fps = 29.97
+      $pair.Add($v)
+    }
+    $compT::LineUp($ff, $pair, $none)
+    Check ($pair[1].Way -eq 'motion' -and [Math]::Abs($pair[1].Offset) -lt 0.001) ('two views of the same GoPro motion lined up by it: ' + $pair[1].Offset.ToString('0.0000', $ci) + ' s (' + $pair[1].Way + ')')
+    $pageT = $a.GetType('Kinovea.ScreenManager.TogetherPage', $true)
+    $with = $pageT.GetMethod('WithFirst').Invoke($null, @('Κοντάρι πάνω', 'motion'))
+    Check ($with -eq 'με την «Κοντάρι πάνω»: από την κίνησή τους') ('under the second camera of «όλα μαζί»: ' + $with)
+  } catch { Check $false ('the motion of a GoPro file: ' + $_.Exception.Message) }
+}
 
 try { [System.IO.Directory]::Delete($work, $true) } catch { }
 if ($fails -gt 0) { Write-Output ("$fails checks failed"); exit 1 }
