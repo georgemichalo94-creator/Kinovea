@@ -44,6 +44,12 @@ namespace Kinovea.ScreenManager
         /// by Wi-Fi; DateTime.MinValue for the files of a card (their start is in the file).
         /// </summary>
         public DateTime Modified = DateTime.MinValue;
+
+        /// <summary>
+        /// (2.55.0) From the list of the card by Wi-Fi (its start is the one of the list, not the one written in the file): a HERO12 lists
+        /// its videos 8 to 27 s before their true start.
+        /// </summary>
+        public bool Listed;
     }
 
     /// <summary>(Swim 2.21.0) A recording of a camera and the files found for it (its parts).</summary>
@@ -663,7 +669,7 @@ namespace Kinovea.ScreenManager
                 List<SwimGoProFile> group = files.Where(f => f.Folder == file.Folder && f.Number == file.Number).ToList();
                 foreach (int h in HourOffsets())
                 {
-                    if (TimeError(group, take, h) <= 20)
+                    if (TimeError(group, take, h, Early(camera)) <= 20)
                     {
                         hours = h;
                         proof = string.Format(CultureInfo.InvariantCulture, "proven by {0} of the recording of {1:dd/MM HH:mm:ss}", file.Name, take.Start);
@@ -700,6 +706,9 @@ namespace Kinovea.ScreenManager
                     if (m != null)
                     {
                         b.Append("found " + string.Join("+", m.Files.Select(f => f.Name)));
+                        if (m.Files.Count > 0 && m.Files[0].Created > DateTime.MinValue)
+                            b.AppendFormat(CultureInfo.InvariantCulture, " ({0:+0.0;-0.0} s)", (m.Files[0].Created.AddHours(hours) - take.Start).TotalSeconds);
+
                         continue;
                     }
 
@@ -756,7 +765,7 @@ namespace Kinovea.ScreenManager
                     if (used.Contains(g.Key))
                         continue;
 
-                    double e = TimeError(g.ToList(), take, hours);
+                    double e = TimeError(g.ToList(), take, hours, Early(camera));
                     if (e < bestError)
                     {
                         bestError = e;
@@ -780,18 +789,46 @@ namespace Kinovea.ScreenManager
         /// recording, and (2.55.0) its end against the end of the recording when the list of the card gives it (by Wi-Fi), the nearer of
         /// the two: a long recording is found by its end too.
         /// </summary>
-        private static double TimeError(List<SwimGoProFile> parts, SwimTake take, int hours)
+        private static double TimeError(List<SwimGoProFile> parts, SwimTake take, int hours, bool early)
         {
             if (parts == null || parts.Count == 0)
                 return double.MaxValue;
 
             SwimGoProFile first = parts.OrderBy(x => x.Part).First();
             SwimGoProFile last = parts.OrderBy(x => x.Part).Last();
+
+            // (2.55.0) A HERO12 lists its videos early (by Wi-Fi): their start in the list is before the command.
+            if (early && first.Listed)
+                return EarlyError(first.Created, take.Start, hours);
+
             double e = TimeError(first.Created, take.Start, hours);
+
             if (last.Modified != DateTime.MinValue && last.Modified.Year > 1970 && take.Stop != DateTime.MinValue)
                 e = Math.Min(e, EndError(last.Modified, take.Stop, hours));
 
             return e;
+        }
+
+        /// <summary>
+        /// (2.55.0) A camera that lists its videos early by Wi-Fi: a HERO12 gives in the list of its card a start 8 to 27 s before the
+        /// command of the recording (its MP4 says the true start, the copy of a card is not concerned).
+        /// </summary>
+        private static bool Early(SwimTakeCamera camera)
+        {
+            return camera != null && !string.IsNullOrEmpty(camera.Model) && camera.Model.IndexOf("HERO12", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary>
+        /// (2.55.0) Seconds off for a video listed early (a HERO12 by Wi-Fi): its listed start from 35 s before the command to 3 s after it,
+        /// about 15 s before at best (within 20: found); after that it is the video of a later recording.
+        /// </summary>
+        private static double EarlyError(DateTime fileStart, DateTime takeStart, int hours)
+        {
+            if (fileStart == DateTime.MinValue)
+                return double.MaxValue;
+
+            double seconds = (fileStart.AddHours(hours) - takeStart).TotalSeconds;
+            return seconds > 3 ? 100 + seconds : Math.Abs(seconds + 15);
         }
 
         /// <summary>
@@ -1173,7 +1210,7 @@ namespace Kinovea.ScreenManager
                 if (!ParseName(r.Name, out number, out part))
                     continue;
 
-                result.Add(new SwimGoProFile { Path = r.Folder + "/" + r.Name, Name = r.Name, Folder = r.Folder, Number = number, Part = part, Size = r.Size, Created = r.Created, Modified = r.Modified });
+                result.Add(new SwimGoProFile { Path = r.Folder + "/" + r.Name, Name = r.Name, Folder = r.Folder, Number = number, Part = part, Size = r.Size, Created = r.Created, Modified = r.Modified, Listed = true });
             }
 
             return result;
