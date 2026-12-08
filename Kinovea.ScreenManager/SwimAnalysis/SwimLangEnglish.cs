@@ -3781,6 +3781,9 @@ namespace Kinovea.ScreenManager
             { "(η {0}η προσπάθεια του αθλητή σήμερα)", "(attempt {0} of the athlete today)" },
             { "μετά: {0} · {1} από {2}", "next: {0} · {1} of {2}" },
             { "τέλος της σειράς", "end of the order" },
+            { "Προσπ.", "Att." },
+            { "Η προσπάθεια του αθλητή εκείνη τη μέρα (1η, 2η, …).", "The attempt of the athlete that day (1st, 2nd, …)." },
+            { "{0}η", "#{0}" },
         };
     }
 }

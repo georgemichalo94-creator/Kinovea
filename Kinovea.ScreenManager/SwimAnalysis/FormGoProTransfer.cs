@@ -36,19 +36,20 @@ namespace Kinovea.ScreenManager
         private readonly DataGridView grid = new DataGridView();
         private readonly Label lblStatus = new Label();
         private readonly ProgressBar progress = new ProgressBar();
-        private readonly Button btnCard = new Button();
-        private readonly Button btnWifi = new Button();
-        private readonly Button btnEdit = new Button();
-        private readonly Button btnRemove = new Button();
-        private readonly Button btnStop = new Button();
+        // (2.55.0) The buttons of the program (its dark colors).
+        private readonly Button btnCard = new SwimButton(true);
+        private readonly Button btnWifi = new SwimButton(true) { Primary = true };
+        private readonly Button btnEdit = new SwimButton(true);
+        private readonly Button btnRemove = new SwimButton(true);
+        private readonly Button btnStop = new SwimButton(true);
         private CancellationTokenSource cancel;
         private List<SwimTake> shown = new List<SwimTake>();
 
         // (2.21.0) The videos of all the cameras: made by themselves when the videos of a recording came (the choice kept while Kinovea runs).
         private static bool autoComposite = true;
         private readonly CheckBox cbAuto = new CheckBox();
-        private readonly Button btnView = new Button();
-        private readonly Button btnComposite = new Button();
+        private readonly Button btnView = new SwimButton(true);
+        private readonly Button btnComposite = new SwimButton(true);
         private readonly Queue<string> compositeQueue = new Queue<string>();
         private readonly HashSet<string> compositeFailed = new HashSet<string>();
         private CancellationTokenSource compositeCancel;
@@ -94,17 +95,23 @@ namespace Kinovea.ScreenManager
         {
             Text = SwimLang.T("📥 Βίντεο GoPro στον υπολογιστή");
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(980, 560);
-            MinimumSize = new Size(760, 420);
-            Font = new Font("Segoe UI", 9f);
+            ClientSize = new Size(1040, 580);
+            MinimumSize = new Size(800, 440);
+            Font = SwimTheme.Ui(9f, FontStyle.Regular);
             ShowInTaskbar = false;
+
+            // (2.55.0) The dark colors of the program.
+            BackColor = SwimTheme.Back;
+            ForeColor = SwimTheme.Text;
+            HandleCreated += (s, e) => SwimTheme.DarkTitleBar(Handle);
 
             // The folder.
             Panel top = new Panel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(10, 10, 10, 4) };
             lblRoot.AutoSize = true;
             lblRoot.Location = new Point(10, 14);
-            Button btnRoot = new Button { Text = SwimLang.T("Φάκελος…"), AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right };
-            Button btnOpen = new Button { Text = SwimLang.T("📂 Άνοιγμα"), AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            lblRoot.ForeColor = SwimTheme.Dim;
+            Button btnRoot = new SwimButton(true) { Text = SwimLang.T("Φάκελος…"), AutoSize = true, Height = 30, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            Button btnOpen = new SwimButton(true) { Text = SwimLang.T("📂 Άνοιγμα"), AutoSize = true, Height = 30, Anchor = AnchorStyles.Top | AnchorStyles.Right };
             btnRoot.Click += (s, e) => ChooseRoot();
             btnOpen.Click += (s, e) => OpenRoot();
             top.Controls.Add(lblRoot);
@@ -125,20 +132,26 @@ namespace Kinovea.ScreenManager
             grid.RowHeadersVisible = false;
             grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             grid.MultiSelect = true;
-            grid.BackgroundColor = Color.White;
             grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             grid.Columns.Add("when", SwimLang.T("Ώρα"));
             grid.Columns.Add("kind", SwimLang.T("Είδος"));
             grid.Columns.Add("who", SwimLang.T("Αθλητής ή αγώνισμα"));
             grid.Columns.Add("cameras", SwimLang.T("Κάμερες (✓ στον υπολογιστή)"));
             grid.Columns.Add("composite", "🎬");
+            grid.Columns.Add("attempt", SwimLang.T("Προσπ."));
             grid.Columns[0].FillWeight = 15;
             grid.Columns[1].FillWeight = 10;
-            grid.Columns[2].FillWeight = 42;
+            grid.Columns[2].FillWeight = 38;
             grid.Columns[3].FillWeight = 27;
             grid.Columns[4].FillWeight = 6;
+            grid.Columns[5].FillWeight = 6;
             grid.Columns[4].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+            grid.Columns[5].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
             grid.Columns[4].ToolTipText = SwimLang.T("Το ενοποιημένο βίντεο των καμερών (✓ έγινε · ⏳ γίνεται · … περιμένει · ⚠ δεν έγινε). Διπλό κλικ: προβολή.");
+            grid.Columns[5].ToolTipText = SwimLang.T("Η προσπάθεια του αθλητή εκείνη τη μέρα (1η, 2η, …).");
+
+            // (2.55.0) The attempt next to the athlete.
+            grid.Columns[5].DisplayIndex = 3;
             grid.CellDoubleClick += (s, e) =>
             {
                 if (e.RowIndex >= 0 && e.ColumnIndex == 4)
@@ -167,11 +180,11 @@ namespace Kinovea.ScreenManager
             foreach (Button b in new[] { btnCard, btnWifi, btnStop, btnView, btnComposite, btnEdit, btnRemove })
             {
                 b.AutoSize = true;
+                b.Height = 30;
                 actions.Controls.Add(b);
             }
 
             btnView.Margin = new Padding(18, 3, 3, 3);
-            btnView.Font = new Font(Font, FontStyle.Bold);
             actions.SetFlowBreak(btnComposite, true);
             actions.Controls.Add(cbPending);
             actions.Controls.Add(cbAuto);
@@ -230,7 +243,9 @@ namespace Kinovea.ScreenManager
                     SwimTakeComposite.StopAll();
             };
 
+            SwimTheme.Apply(this);
             Fill();
+            lblStatus.ForeColor = SwimTheme.Dim;
             lblStatus.Text = SwimLang.T("Οι εγγραφές που ξεκίνησαν από το Kinovea. Κάρτες σε card reader: «Από κάρτα» · λίγες εγγραφές: «Κατέβασμα με Wi-Fi». Όταν έρθουν τα βίντεο όλων των καμερών μιας εγγραφής, γίνεται μόνο του το ενοποιημένο βίντεο (🎬) · «▶ Προβολή» για να το δεις.");
 
             // (2.22.0) The videos of cameras started lying on their side (marked as turned a quarter): in landscape, and their videos
@@ -317,13 +332,18 @@ namespace Kinovea.ScreenManager
             {
                 string cameras = string.Join(" · ", t.Cameras.Select(c => c.Alias + (c.Done ? " ✓" : " …")));
                 string who = (t.IsPart ? "#" + t.Index.ToString(CultureInfo.InvariantCulture) + "  " : "") + t.Details.Summary;
-                int row = grid.Rows.Add(t.Start.ToString("dd/MM HH:mm:ss", CultureInfo.InvariantCulture), t.Details.KindName, who, cameras, CompositeMark(t));
+                // (2.55.0) The attempt of the athlete that day (technique; not a race, nor a continuous recording).
+                string attempt = "";
+                if (!t.Details.IsRace && !t.IsPart && t.Details.SwimmerName.Length > 0)
+                    attempt = string.Format(CultureInfo.InvariantCulture, SwimLang.T("{0}η"), SwimGoProTakes.AttemptsBefore(t.Details.SwimmerName, t.Start, t.Start) + 1);
+
+                int row = grid.Rows.Add(t.Start.ToString("dd/MM HH:mm:ss", CultureInfo.InvariantCulture), t.Details.KindName, who, cameras, CompositeMark(t), attempt);
                 grid.Rows[row].Tag = t;
                 if (selected.Contains(t.Id))
                     grid.Rows[row].Selected = true;
 
                 if (t.AllDone)
-                    grid.Rows[row].DefaultCellStyle.ForeColor = Color.SeaGreen;
+                    grid.Rows[row].DefaultCellStyle.ForeColor = SwimTheme.Green;
             }
 
             grid.ResumeLayout();
@@ -469,7 +489,7 @@ namespace Kinovea.ScreenManager
         private void Status(string text, bool warning)
         {
             lblStatus.Text = text;
-            lblStatus.ForeColor = warning ? Color.FromArgb(170, 70, 30) : SystemColors.ControlText;
+            lblStatus.ForeColor = warning ? SwimTheme.Amber : SwimTheme.Dim;
         }
 
         /// <summary>(2.22.0) The cut of the parts of a continuous recording: the video and the part done of all.</summary>

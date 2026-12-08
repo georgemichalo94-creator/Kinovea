@@ -105,6 +105,9 @@ namespace Kinovea.ScreenManager
         private readonly List<Button> presetButtons = new List<Button>();
         private Button btnTakeDetails;
         private bool takesHooked;
+
+        // (Swim 2.55.0) A camera that records on its own card (a GoPro): the screen in the dark colors of the program.
+        private bool swimChrome;
         // (Swim 2.22.0) A continuous recording: «⏭ Επόμενος», «↶», and «🏁 Ολοκλήρωση συνεδρίας».
         private Button btnNextAthlete;
         private Button btnUndoAthlete;
@@ -522,6 +525,9 @@ namespace Kinovea.ScreenManager
             foreach (Control c in new Control[] { btnDelay, nudDelay, sldrDelay, btnDuration, nudDuration, cbCaptureFolder, btnCaptureFolders, tbFilename })
                 c.Visible = !onCamera;
 
+            if (onCamera)
+                ApplySwimChrome();
+
             if (onCamera && btnLivePreview == null)
             {
                 btnLivePreview = new Button
@@ -534,13 +540,14 @@ namespace Kinovea.ScreenManager
                     TextAlign = ContentAlignment.MiddleCenter
                 };
                 btnLivePreview.FlatAppearance.BorderColor = Color.Silver;
+                DarkButton(btnLivePreview);
                 btnLivePreview.Click += (s, e) => presenter.View_ToggleLivePreview();
 
                 lblRecordsOnCamera = new Label
                 {
                     AutoSize = true,
                     Location = new Point(8, 64),
-                    ForeColor = Color.DimGray
+                    ForeColor = swimChrome ? SwimTheme.Dim : Color.DimGray
                 };
 
                 pnlControls.Controls.Add(btnLivePreview);
@@ -604,6 +611,7 @@ namespace Kinovea.ScreenManager
                     Padding = new Padding(4, 0, 4, 0)
                 };
                 button.FlatAppearance.BorderColor = Color.Silver;
+                DarkButton(button);
                 button.Click += (s, e) => presenter.View_ApplyCameraPreset(id, true);
                 button.MouseUp += (s, e) =>
                 {
@@ -642,8 +650,8 @@ namespace Kinovea.ScreenManager
 
             btnNextAthlete = SmallButton(x, SwimLang.T("⏭ Επόμενος"));
             btnNextAthlete.Font = new Font(btnNextAthlete.Font.FontFamily, 10f, FontStyle.Bold);
-            btnNextAthlete.BackColor = Color.FromArgb(222, 240, 255);
-            btnNextAthlete.FlatAppearance.BorderColor = Color.FromArgb(0, 120, 215);
+            btnNextAthlete.BackColor = swimChrome ? SwimTheme.AccentDark : Color.FromArgb(222, 240, 255);
+            btnNextAthlete.FlatAppearance.BorderColor = swimChrome ? SwimTheme.Accent : Color.FromArgb(0, 120, 215);
             btnNextAthlete.Click += (s, e) => NextAthleteClicked();
             toolTips.SetToolTip(btnNextAthlete, SwimLang.T("Στο τέλος της προσπάθειας του αθλητή: τελειώνει το κομμάτι του, αρχίζει του επόμενου της σειράς (και το «επόμενο» ενός presenter)."));
             ShowGoProButton(btnNextAthlete, false);
@@ -729,8 +737,8 @@ namespace Kinovea.ScreenManager
             if (button == null || button.IsDisposed)
                 return;
 
-            Color normal = button == btnNextAthlete ? Color.FromArgb(222, 240, 255) : Color.White;
-            button.BackColor = ok ? Color.FromArgb(170, 230, 180) : Color.FromArgb(255, 205, 150);
+            Color normal = button == btnNextAthlete ? (swimChrome ? SwimTheme.AccentDark : Color.FromArgb(222, 240, 255)) : (swimChrome ? SwimTheme.Raised : Color.White);
+            button.BackColor = swimChrome ? (ok ? Color.FromArgb(18, 92, 64) : SwimTheme.AmberDark) : (ok ? Color.FromArgb(170, 230, 180) : Color.FromArgb(255, 205, 150));
             if (flashTimer == null)
             {
                 flashTimer = new Timer { Interval = 600 };
@@ -765,6 +773,57 @@ namespace Kinovea.ScreenManager
             button.Width = Math.Max(56, Math.Min(wanted, room));
         }
 
+        /// <summary>
+        /// (Swim 2.55.0) A camera that records on its own card (a GoPro): its screen in the dark colors of the program (the bar of its
+        /// title, its buttons, the place of its image); its sets of settings and recordings in dark buttons.
+        /// </summary>
+        private void ApplySwimChrome()
+        {
+            if (swimChrome)
+                return;
+
+            swimChrome = true;
+            BackColor = SwimTheme.Back;
+            pnlTitle.BackColor = SwimTheme.Surface;
+            pnlTitle.ForeColor = SwimTheme.Text;
+            lblCameraTitle.ForeColor = SwimTheme.Text;
+            pnlControls.BackColor = SwimTheme.Surface;
+            pnlControls.ForeColor = SwimTheme.Text;
+            pnlCaptureDock.BackgroundImage = null;
+            pnlCaptureDock.BackColor = SwimTheme.Raised;
+            pnlViewport.BackColor = SwimTheme.Back;
+            pnlCapturedVideos.BackColor = SwimTheme.Back;
+            foreach (Button b in new[] { btnRecord, btnSnapshot, btnGrab, btnSettings, btnArm, btnDelayedDisplay, btnContextToggle, btnContextInfo })
+            {
+                if (b == null)
+                    continue;
+
+                b.FlatAppearance.MouseOverBackColor = SwimTheme.RaisedHover;
+                b.FlatAppearance.MouseDownBackColor = SwimTheme.Pressed;
+            }
+
+            if (btnLivePreview != null)
+                DarkButton(btnLivePreview);
+
+            if (lblRecordsOnCamera != null)
+                lblRecordsOnCamera.ForeColor = SwimTheme.Dim;
+
+            SwimTheme.Apply(pnlControls);
+        }
+
+        /// <summary>(Swim 2.55.0) A flat button of the second line in the dark colors (with the screen of a GoPro).</summary>
+        private void DarkButton(Button button)
+        {
+            if (!swimChrome || button == null)
+                return;
+
+            button.BackColor = SwimTheme.Raised;
+            button.ForeColor = SwimTheme.Text;
+            button.FlatAppearance.BorderColor = SwimTheme.Border;
+            button.FlatAppearance.MouseOverBackColor = SwimTheme.RaisedHover;
+            button.FlatAppearance.MouseDownBackColor = SwimTheme.Pressed;
+        }
+
         private Button SmallButton(int x, string text)
         {
             Button button = new Button
@@ -780,6 +839,7 @@ namespace Kinovea.ScreenManager
                 Padding = new Padding(4, 0, 4, 0)
             };
             button.FlatAppearance.BorderColor = Color.Silver;
+            DarkButton(button);
             pnlControls.Controls.Add(button);
             presetButtons.Add(button);
             return button;
