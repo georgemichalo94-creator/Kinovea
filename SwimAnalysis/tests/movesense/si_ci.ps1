@@ -609,6 +609,12 @@ public static class SynthSwim
     /// boxes over the main camera mix with it as their transparency says (camera: the picture of the main camera then, at its size).</summary>
     public static string TogetherColours(System.Drawing.Bitmap drawing, System.Drawing.Bitmap video, System.Drawing.Bitmap camera, System.Drawing.Rectangle main, out bool ok)
     {
+        return TogetherColours(drawing, video, camera, main, 20000, out ok);
+    }
+
+    /// <summary>As above, with the least half transparent pixels over the camera to judge (a pole: only the chips are over it).</summary>
+    public static string TogetherColours(System.Drawing.Bitmap drawing, System.Drawing.Bitmap video, System.Drawing.Bitmap camera, System.Drawing.Rectangle main, int minMix, out bool ok)
+    {
         ok = false;
         if (video.Width != drawing.Width || video.Height != drawing.Height || camera.Width != main.Width || camera.Height != main.Height)
             return string.Format("sizes: drawing {0}x{1}, video {2}x{3}, camera {4}x{5} (main {6}x{7})", drawing.Width, drawing.Height, video.Width, video.Height, camera.Width, camera.Height, main.Width, main.Height);
@@ -641,7 +647,7 @@ public static class SynthSwim
             }
         }
 
-        if (bright < 2000 || warm < 500 || mix < 20000)
+        if (bright < 2000 || warm < 500 || mix < minMix)
             return string.Format("too few pixels to judge: bright {0}, amber {1}, half transparent {2}", bright, warm, mix);
 
         brightD /= bright; brightV /= bright; warmD /= warm; warmV /= warm; mixE /= mix; mixV /= mix; mixC /= mix;
@@ -843,6 +849,46 @@ public static class SynthSwim
       $okC = $false
       try { $text = [SynthSwim]::TogetherColours($drawing, $video, $camera, $main, [ref]$okC) } finally { $video.Dispose(); $camera.Dispose(); $drawing.Dispose() }
       Check $okC ('«όλα μαζί»: ' + $text)
+
+      # (2.55.0) Two cameras of a pole: the one named under the water first in the recording, drawn below the other; the moment and
+      # the line of the time in the panel; the colours as before.
+      $poleClips = @()
+      foreach ($cut in @(@('Κοντάρι κάτω', 0.3), @('Κοντάρι πάνω', 0.0))) {
+        $path = [System.IO.Path]::Combine($videos, 'P' + $poleClips.Count + '.mp4')
+        Native @('-nostdin', '-v', 'error', '-i', $scene, '-ss', ([double]$cut[1]).ToString('0.000', $ci), '-t', '14', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-strict', '-2', '-b:a', '128k', '-y', $path) | ForEach-Object { Write-Output ('  ffmpeg: ' + $_) }
+        $poleClips += ,@($cut[0], $path)
+      }
+      $t1 = [DateTime]::Today.AddHours(12)
+      foreach ($c in $poleClips) { $takesT::Started($c[0], 'C0000000000009', 'HERO12 Black', $t1) }
+      $takesT::AddSignal($t1.AddSeconds(2))
+      foreach ($c in $poleClips) { $takesT::Stopped($c[0], $t1.AddSeconds(14)) }
+      $tp = @($takesT::Takes | Where-Object { $_.Start -eq $t1 })[0]
+      foreach ($c in $poleClips) { $l = New-Object 'System.Collections.Generic.List[string]'; $l.Add($c[1]); $takesT::MarkDone($tp.Id, $c[0], 'GX02000' + $poleClips.IndexOf($c) + '.MP4', $l) }
+      $tp = @($takesT::Takes | Where-Object { $_.Start -eq $t1 })[0]
+      $pviews = $compT::Views($tp.psobject.BaseObject)
+      foreach ($v in $pviews) { $e = $null; $null = $compT::Probe($ff, $v, [ref]$e) }
+      $compT::LineUp($ff, $pviews, $none, $tp.psobject.BaseObject)
+      $pway = ''
+      $pstart = $togT::SensorAtFirst($ff, $tp.psobject.BaseObject, $pviews, $rec, $sw.Signal, $none, [ref]$pway)
+      $poutput = [System.IO.Path]::Combine($videos, 'together-pole.mp4')
+      $err = $togT::MakeFrom($ff, $tp.psobject.BaseObject, $pviews, $rec, $sw.Signal, 'fs', $poutput, $null, $none)
+      Check ($null -eq $err -and [System.IO.File]::Exists($poutput)) ('«όλα μαζί» of a pole made: ' + (($pviews | ForEach-Object { $_.Camera + ' ' + (R2 $_.Offset) + ' s (' + $_.Way + ')' }) -join ', ') + $(if ($err) { ' · ' + $err } else { '' }))
+      Native @('-nostdin', '-v', 'error', '-ss', '4.000', '-i', $poutput, '-frames:v', '1', '-y', [System.IO.Path]::Combine($out, 'together-pole-4s.png')) | ForEach-Object { Write-Output ('  ffmpeg: ' + $_) }
+      $pfrom = 0.0; $pcams = $null
+      $pdrawing = [SynthSwim]::TogetherDrawing($tp.psobject.BaseObject, $pviews, $rec, $sw.Signal, 'fs', $pstart, $pway, 4.0, [ref]$pfrom, [ref]$pcams)
+      $pdrawing.Save([System.IO.Path]::Combine($out, 'together-pole-drawing-4s.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+      $under = [Array]::IndexOf(@($pviews | ForEach-Object { $_.Camera }), 'Κοντάρι κάτω')
+      Check ($pcams.Length -eq 2 -and $pcams[$under].Y -eq 540 -and $pcams[1 - $under].Y -eq 0 -and $pcams[0].Width -eq 960 -and $pcams[1].Height -eq 540) ('«όλα μαζί» of a pole: one over the other, the camera under the water below (' +
+        (($pcams | ForEach-Object { $_.X.ToString() + ',' + $_.Y + ' ' + $_.Width + '×' + $_.Height }) -join '; ') + ')')
+      $pmain = $pcams[0]
+      $pcamPng = [System.IO.Path]::Combine($work, 'pole-camera-4s.png')
+      $pcamAt = $pfrom + $pviews[0].Offset + 4.0 - 0.5 / 30
+      Native @('-nostdin', '-v', 'error', '-seek_timestamp', '1', '-ss', $pcamAt.ToString('0.0000', $ci), '-i', $pviews[0].Path, '-frames:v', '1', '-vf', ('scale=' + $pmain.Width + ':' + $pmain.Height), '-y', $pcamPng) | ForEach-Object { Write-Output ('  ffmpeg: ' + $_) }
+      $pvideo = New-Object System.Drawing.Bitmap ([System.IO.Path]::Combine($out, 'together-pole-4s.png'))
+      $pcamera = New-Object System.Drawing.Bitmap $pcamPng
+      $okP2 = $false
+      try { $ptext = [SynthSwim]::TogetherColours($pdrawing, $pvideo, $pcamera, $pmain, 4000, [ref]$okP2) } finally { $pvideo.Dispose(); $pcamera.Dispose(); $pdrawing.Dispose() }
+      Check $okP2 ('«όλα μαζί» of a pole: ' + $ptext)
     } catch { Check $false ('«όλα μαζί»: ' + (Cause $_.Exception)) }
   }
 

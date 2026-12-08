@@ -2715,6 +2715,7 @@ namespace Kinovea.ScreenManager
             { "με την «{0}»: από τον ήχο της εγγραφής", "with «{0}»: by the sound of the recording" },
             { "με την «{0}»: από την ώρα του αρχείου (±1 s)", "with «{0}»: by the time of the file (±1 s)" },
             { "χωρίς συγχρονισμό με την «{0}»", "not synchronized with «{0}»" },
+            { "≈ αποστάσεις: εκτίμηση του αισθητήρα", "≈ distances: estimated by the sensor" },
             { "αισθητήρας: από την κόρνα", "sensor: by the horn" },
             { "αισθητήρας: από την έναρξη των καμερών (±0.1 s)", "sensor: by the start of the cameras (±0.1 s)" },
             { "συγχρονισμός: ήχος", "sync: sound" },
