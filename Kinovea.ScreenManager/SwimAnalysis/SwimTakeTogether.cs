@@ -1270,6 +1270,13 @@ namespace Kinovea.ScreenManager
             double v = a.SpeedAt(s), r = a.RollAt(s), h = a.HeaveAt(s), dist = SwimImuAnalysis.Interp(a.T, a.Distance, s) + headOffset;
             bool moving = s >= a.Motion;
 
+            // (2.55.0) The hips: up to the breakout of a dive their height from the signal on its path (m, as the window and the PDF),
+            // then their up and down in the cycle (cm).
+            double height = !double.IsNaN(a.Breakout) && s < a.Breakout ? a.HeightAt(s) : double.NaN;
+            string[] hipsItem = !double.IsNaN(height) ?
+                new[] { SwimLang.T("ΙΣΧΙΟ"), height.ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture), fromHorn ? SwimLang.T("m από το σήμα") : SwimLang.T("m από την αρχή") } :
+                new[] { SwimLang.T("ΙΣΧΙΟ"), double.IsNaN(h) ? "–" : (h * 100).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture), double.IsNaN(h) ? "" : "cm" };
+
             // The values of the moment over the first camera.
             RectangleF hud = l.Values;
             string[][] items =
@@ -1278,7 +1285,7 @@ namespace Kinovea.ScreenManager
                 new[] { SwimLang.T("ΑΠΟΣΤΑΣΗ") + " ≈", moving ? Math.Max(0, Math.Min(25, dist)).ToString("0.0", CultureInfo.InvariantCulture) : "0.0", "m" },
                 new[] { SwimLang.T("ΤΑΧΥΤΗΤΑ"), moving ? Math.Max(0, v).ToString("0.00", CultureInfo.InvariantCulture) : "0.00", "m/s" },
                 new[] { SwimLang.T("ΡΟΛΑΡΙΣΜΑ"), double.IsNaN(r) ? "–" : Math.Abs(r).ToString("0", CultureInfo.InvariantCulture) + "°", r > 2 ? SwimLang.T("αριστερά") : r < -2 ? SwimLang.T("δεξιά") : "" },
-                new[] { SwimLang.T("ΙΣΧΙΟ"), double.IsNaN(h) ? "–" : (h * 100).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture), double.IsNaN(h) ? "" : "cm" }
+                hipsItem
             };
 
             float x0 = hud.X + 18, w = (hud.Width - 36) / items.Length;

@@ -2811,6 +2811,8 @@ namespace Kinovea.ScreenManager
             { "μήκος κύκλου", "cycle length" },
             { "Ρολάρισμα: η διαφορά αριστερά - δεξιά", "Roll: the difference left - right" },
             { "ισχίο πάνω - κάτω", "hips up - down" },
+            { "m από το σήμα", "m from the signal" },
+            { "m από την αρχή", "m from the start" },
             { "αισθητήρας: από την κόρνα", "sensor: by the horn" },
             { "αισθητήρας: από την έναρξη των καμερών (±0.1 s)", "sensor: by the start of the cameras (±0.1 s)" },
             { "συγχρονισμός: ήχος", "sync: sound" },
