@@ -351,7 +351,7 @@ namespace Kinovea.ScreenManager
                 Line(g, d.Summary ?? "", SwimTheme.Ui(15f, FontStyle.Bold), SwimTheme.Text, new RectangleF(left, y, width, 34 * s));
                 y += 42 * s;
                 Wrapped(g, d.IsRace ? SwimLang.T("Αγώνας: η σειρά και οι διαδρομές στο «Στοιχεία · σειρά».") :
-                    SwimLang.T("Συνεχόμενη εγγραφή όλων των αθλητών της σειράς: «⏭ Επόμενος» στις οθόνες σε κάθε αλλαγή."),
+                    SwimLang.T("Συνεχόμενη εγγραφή όλων των αθλητών της σειράς: «Επόμενος» στις οθόνες σε κάθε αλλαγή."),
                     text, SwimTheme.Dim, new RectangleF(left, y, width, buttonTop - y - 8 * s));
             }
             else if (name.Length == 0)
@@ -471,7 +471,7 @@ namespace Kinovea.ScreenManager
                 Header(g, SwimLang.T("Σειρά αθλητών"), SwimTheme.Dim, c, s, 0);
                 float y0 = c.Top + 44 * s;
                 Line(g, SwimLang.T("Χωρίς σειρά αθλητών"), SwimTheme.Ui(12f, FontStyle.Bold), SwimTheme.Dim, new RectangleF(c.Left + pad, y0, c.Width - 2 * pad, 26 * s));
-                Wrapped(g, SwimLang.T("Στο «Στοιχεία · σειρά» βάλε τους αθλητές με τη σειρά τους, «ένας τη φορά»: ο καθένας κάνει όσες προσπάθειες θέλεις και το «⏭ Επόμενος αθλητής» πάει στον επόμενο."),
+                Wrapped(g, SwimLang.T("Στο «Στοιχεία · σειρά» βάλε τους αθλητές με τη σειρά τους, «ένας τη φορά»: ο καθένας κάνει όσες προσπάθειες θέλεις και το «Επόμενος αθλητής» πάει στον επόμενο."),
                     SwimTheme.Ui(10f, FontStyle.Regular), SwimTheme.Faint, new RectangleF(c.Left + pad, y0 + 32 * s, c.Width - 2 * pad, Math.Max(0, c.Bottom - y0 - 44 * s)));
                 return;
             }
@@ -642,11 +642,11 @@ namespace Kinovea.ScreenManager
             step.Offset(0, stepHeight);
 
             next[PartAutoVideos] = step;
-            DrawStep(g, step, 2, SwimLang.T("Τα βίντεο των καμερών"), settings.AutoVideos ? SwimLang.T("κατεβαίνουν με Wi-Fi") : SwimLang.T("με το «📥 Βίντεο GoPro», με το χέρι"),
+            DrawStep(g, step, 2, SwimLang.T("Τα βίντεο των καμερών"), settings.AutoVideos ? SwimLang.T("κατεβαίνουν με Wi-Fi") : SwimLang.T("με το «Βίντεο GoPro», με το χέρι"),
                 settings.AutoVideos, settings.AutoVideos, true, hover == PartAutoVideos, s);
             step.Offset(0, stepHeight);
 
-            DrawStep(g, step, 3, SwimLang.T("«Όλα μαζί» και PDF"), settings.AutoVideos ? SwimLang.T("συγχρονισμένα, μόλις κατέβουν") : SwimLang.T("μετά τα βίντεο, στο «📥 Βίντεο GoPro»"),
+            DrawStep(g, step, 3, SwimLang.T("«Όλα μαζί» και PDF"), settings.AutoVideos ? SwimLang.T("συγχρονισμένα, μόλις κατέβουν") : SwimLang.T("μετά τα βίντεο, στο «Βίντεο GoPro»"),
                 settings.AutoVideos, false, false, false, s);
 
             // The last recording: when, how long, whose; where its files are; its files.
