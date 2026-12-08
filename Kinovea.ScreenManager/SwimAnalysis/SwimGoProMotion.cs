@@ -445,15 +445,20 @@ namespace Kinovea.ScreenManager
             int to = (int)Math.Ceiling((around + maxLag) / dt);
             int need = (int)(MinOverlap / dt);
             double[] c = new double[to - from + 1];
-            int best = -1;
+            int best = 0;
+            bool found = false;
             for (int k = from; k <= to; k++)
             {
                 c[k - from] = Correlation(x, y, k, need);
-                if (!double.IsNaN(c[k - from]) && (best < 0 || c[k - from] > c[best - from]))
+                if (!double.IsNaN(c[k - from]) && (!found || c[k - from] > c[best - from]))
+                {
                     best = k;
+                    found = true;
+                }
             }
 
-            if (best < 0)
+            // (A lag is a number of samples either way: none found is its own flag.)
+            if (!found)
                 return m;
 
             // Between the samples: the top of a parabola through the best and its neighbours.
