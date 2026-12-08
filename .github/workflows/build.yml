@@ -23,14 +23,18 @@ on:
         description: 'Versions of SonarAnalyzer.CSharp to try in order, with commas (empty: the latest; a 9.x also follows the values through the code)'
         type: string
         default: ''
+      bench:
+        description: '(2.55.0) Only the time of «όλα μαζί» with the ffmpeg of the program and with a current one, and of its drawing (no build, no release)'
+        type: boolean
+        default: false
 
 env:
   VERSION: 2025.2.0
 
 jobs:
   build:
-    # Not in a run that only reads the code with the static analyzers (job "analyze").
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.analyze) }}
+    # Not in a run that only reads the code with the static analyzers (job "analyze") or only times «όλα μαζί» (job "bench").
+    if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.analyze || inputs.bench)) }}
     runs-on: windows-latest
     # contents: write for the draft release of the portable zip (the deployment to the analysts' computers).
     permissions:
@@ -1106,3 +1110,212 @@ jobs:
           swim-analyze.log
           swim-analyze-build.log
         if-no-files-found: ignore
+
+  # (2.55.0) Only in a manual run with bench: how long «όλα μαζί» takes with the ffmpeg of the program (2.8, Refs) and with a current
+  # one (the newest release branch of the builds of BtbN, win64 gpl), on fictional HEVC videos like the ones of the GoPro cameras (4K
+  # at 60 and 1080p at 30, with noise), and its parts apart (the reading of the big video, the filters on one thread); then how long
+  # the drawing of the program takes per image, as now and lighter. Nothing built, nothing released.
+  bench:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.bench }}
+    runs-on: windows-latest
+    permissions:
+      contents: read
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+      with:
+        sparse-checkout: Refs/FFmpeg
+
+    - name: Swim time of all together
+      shell: pwsh
+      run: |
+        $old = (Resolve-Path 'Refs\FFmpeg\bin\x64\ffmpeg.exe').Path
+        $rel = Invoke-RestMethod 'https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest' -Headers @{ Authorization = "Bearer ${{ secrets.GITHUB_TOKEN }}" }
+        $asset = $rel.assets | Where-Object { $_.name -match '^ffmpeg-n\d+\.\d+-latest-win64-gpl-\d+\.\d+\.zip$' } |
+          Sort-Object { [version]([regex]::Match($_.name, '^ffmpeg-n(\d+\.\d+)').Groups[1].Value) } -Descending | Select-Object -First 1
+        Write-Output ('current ffmpeg: ' + $asset.name + ', ' + [math]::Round($asset.size / 1MB) + ' MB')
+        Invoke-WebRequest $asset.browser_download_url -OutFile new.zip
+        Expand-Archive new.zip -DestinationPath newff
+        $new = (Get-ChildItem newff -Recurse -Filter ffmpeg.exe | Select-Object -First 1).FullName
+        Write-Output ('its ffmpeg.exe: ' + [math]::Round((Get-Item $new).Length / 1MB) + ' MB')
+        & $old -hide_banner -version | Select-Object -First 1
+        & $new -hide_banner -version | Select-Object -First 1
+        Write-Output ('cores: ' + [Environment]::ProcessorCount)
+        $w = Join-Path $env:RUNNER_TEMP 'bench'
+        New-Item -ItemType Directory -Force -Path $w | Out-Null
+        $a = Join-Path $w 'a.mp4'
+        $b = Join-Path $w 'b.mp4'
+        $script:results = @()
+        function Time($name, $exe, [string[]]$list) {
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $text = & $exe @list 2>&1
+          $code = $LASTEXITCODE
+          $sw.Stop()
+          $text | Select-Object -Last 4 | ForEach-Object { Write-Output ('    ' + $_) }
+          $line = ('{0}: {1:0.0} s (exit {2})' -f $name, $sw.Elapsed.TotalSeconds, $code)
+          Write-Output ('bench ' + $line)
+          $script:results += $line
+        }
+        $quiet = @('-hide_banner', '-nostdin', '-loglevel', 'error', '-y')
+        Time 'make 4K 60 HEVC 12 s' $new ($quiet + @('-f', 'lavfi', '-i', 'testsrc2=s=3840x2160:r=60:d=12,noise=alls=12:allf=t', '-f', 'lavfi', '-i', 'sine=f=440:d=12',
+          '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'log-level=error', '-b:v', '60M', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', '-c:a', 'aac', '-b:a', '128k', '-shortest', $a))
+        Time 'make 1080p 30 HEVC 12 s' $new ($quiet + @('-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=30:d=12,noise=alls=12:allf=t',
+          '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'log-level=error', '-b:v', '10M', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', $b))
+        foreach ($f in @($a, $b)) { Write-Output ((Split-Path $f -Leaf) + ': ' + [math]::Round((Get-Item $f).Length / 1MB, 1) + ' MB') }
+
+        Time 'old: read the 4K' $old ($quiet + @('-i', $a, '-f', 'null', '-'))
+        Time 'new: read the 4K' $new ($quiet + @('-i', $a, '-f', 'null', '-'))
+
+        $len = '10'
+        function Graph($flags) {
+          $c = 'scale=960:540:force_original_aspect_ratio=decrease' + $flags + ',pad=960:540:(ow-iw)/2:(oh-ih)/2,setsar=1'
+          return "color=c=0x030E17:s=1920x1080:r=60:d=$len[bg];[0:v]setpts=PTS-STARTPTS,$c[c0];[1:v]setpts=PTS-STARTPTS,$c[c1];" +
+            '[bg][c0]overlay=0:0:shortest=1[o0];[o0][c1]overlay=0:540:shortest=1[o1];[2:v]setpts=PTS-STARTPTS,format=rgba[draw];[o1][draw]overlay=0:0[out]'
+        }
+        function Together($graph, $out, [string[]]$first) {
+          return $first + $quiet + @('-seek_timestamp', '1', '-ss', '0.4917', '-t', '10.017', '-i', $a, '-seek_timestamp', '1', '-ss', '0.4833', '-t', '10.033', '-i', $b,
+            '-f', 'lavfi', '-i', 'color=c=black@0.0:s=1920x1080:r=25,format=rgba', '-filter_complex', $graph, '-map', '[out]', '-map', '0:a:0',
+            '-c:a', 'aac', '-strict', '-2', '-b:a', '128k', '-ac', '2', '-t', $len, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
+            '-r', '60', '-g', '60', '-movflags', '+faststart', '-f', 'mp4', (Join-Path $w $out))
+        }
+        Time 'old: all together 10 s, as now' $old (Together (Graph '') 'old.mp4' @())
+        Time 'old: all together, the cameras scaled bilinear' $old (Together (Graph ':flags=bilinear') 'old-bilinear.mp4' @())
+        Time 'new: all together, as now' $new (Together (Graph '') 'new.mp4' @())
+        Time 'new: all together, its filters on one thread' $new (Together (Graph '') 'new-one.mp4' @('-filter_complex_threads', '1'))
+        foreach ($f in @('old.mp4', 'new.mp4')) {
+          $p = Join-Path $w $f
+          if (Test-Path $p) { & $new -hide_banner -i $p 2>&1 | Select-String 'Duration|Stream' | ForEach-Object { Write-Output ('  ' + $f + ': ' + $_.ToString().Trim()) } }
+        }
+        Write-Output ('::notice title=Swim time of all together::' + ($script:results -join ' | '))
+
+    - name: Swim time of the drawing of all together
+      shell: powershell
+      run: |
+        Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+        using System;
+        using System.Diagnostics;
+        using System.Drawing;
+        using System.Drawing.Drawing2D;
+        using System.Drawing.Imaging;
+        using System.Drawing.Text;
+        using System.IO;
+        using System.Runtime.InteropServices;
+
+        public static class SwimDrawBench
+        {
+            const int W = 1920, H = 1080;
+            static readonly Font Big = new Font("Segoe UI", 26f, GraphicsUnit.Pixel);
+            static readonly Font Small = new Font("Segoe UI", 15f, GraphicsUnit.Pixel);
+
+            static void Moment(Graphics g, int k)
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                float x = 1000 + (k % 800);
+                using (SolidBrush accent = new SolidBrush(Color.FromArgb(255, 47, 160, 220)))
+                    g.FillRectangle(accent, 1000, 930, x - 1000, 12);
+                g.FillEllipse(Brushes.White, x - 8, 928, 16, 16);
+                for (int i = 0; i < 5; i++)
+                    g.DrawString((k * 0.04 + i).ToString("0.00"), Big, Brushes.White, 1000 + i * 170, 170);
+                g.DrawString((k * 0.04).ToString("0.00") + " s", Small, Brushes.Gray, 1000, 900);
+            }
+
+            static Bitmap Still()
+            {
+                Bitmap still = new Bitmap(W, H, PixelFormat.Format32bppPArgb);
+                using (Graphics g = Graphics.FromImage(still))
+                {
+                    g.Clear(Color.Transparent);
+                    using (SolidBrush panel = new SolidBrush(Color.FromArgb(255, 3, 14, 23)))
+                        g.FillRectangle(panel, 960, 0, 960, 1080);
+                    using (SolidBrush chip = new SolidBrush(Color.FromArgb(205, 3, 14, 23)))
+                    {
+                        g.FillRectangle(chip, 10, 10, 220, 32);
+                        g.FillRectangle(chip, 10, 550, 220, 32);
+                    }
+                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    for (int i = 0; i < 30; i++)
+                        g.DrawString("Line " + i, Small, Brushes.White, 1000, 300 + i * 18);
+                }
+                return still;
+            }
+
+            public static string Run(int frames)
+            {
+                Stream sink = Stream.Null;
+                byte[] buffer = new byte[W * H * 4];
+                double now, light;
+                using (Bitmap still = Still())
+                {
+                    using (Bitmap frame = new Bitmap(W, H, PixelFormat.Format32bppArgb))
+                    {
+                        Stopwatch sw = Stopwatch.StartNew();
+                        for (int k = 0; k < frames; k++)
+                        {
+                            using (Graphics g = Graphics.FromImage(frame))
+                            {
+                                g.CompositingMode = CompositingMode.SourceCopy;
+                                g.DrawImageUnscaled(still, 0, 0);
+                                g.CompositingMode = CompositingMode.SourceOver;
+                                Moment(g, k);
+                            }
+                            BitmapData data = frame.LockBits(new Rectangle(0, 0, W, H), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                            for (int y = 0; y < H; y++)
+                                Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), buffer, y * W * 4, W * 4);
+                            frame.UnlockBits(data);
+                            for (int i = 0; i < buffer.Length; i += 4)
+                            {
+                                byte b = buffer[i];
+                                buffer[i] = buffer[i + 2];
+                                buffer[i + 2] = b;
+                            }
+                            sink.Write(buffer, 0, buffer.Length);
+                        }
+                        now = sw.Elapsed.TotalMilliseconds / frames;
+                    }
+
+                    // Lighter: the still once as the bytes of an image with straight alpha (BGRA), each image those bytes again and the
+                    // moment drawn on them (a bitmap over the buffer itself), to ffmpeg as BGRA (no swap, no copy out of a bitmap).
+                    byte[] first = new byte[W * H * 4];
+                    using (Bitmap plain = new Bitmap(W, H, PixelFormat.Format32bppArgb))
+                    {
+                        using (Graphics g = Graphics.FromImage(plain))
+                        {
+                            g.CompositingMode = CompositingMode.SourceCopy;
+                            g.DrawImageUnscaled(still, 0, 0);
+                        }
+                        BitmapData data = plain.LockBits(new Rectangle(0, 0, W, H), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                        Marshal.Copy(data.Scan0, first, 0, first.Length);
+                        plain.UnlockBits(data);
+                    }
+
+                    GCHandle pin = GCHandle.Alloc(buffer, GCHandleType.Pinned);
+                    try
+                    {
+                        using (Bitmap over = new Bitmap(W, H, W * 4, PixelFormat.Format32bppArgb, pin.AddrOfPinnedObject()))
+                        {
+                            Stopwatch sw = Stopwatch.StartNew();
+                            for (int k = 0; k < frames; k++)
+                            {
+                                Buffer.BlockCopy(first, 0, buffer, 0, buffer.Length);
+                                using (Graphics g = Graphics.FromImage(over))
+                                    Moment(g, k);
+                                sink.Write(buffer, 0, buffer.Length);
+                            }
+                            light = sw.Elapsed.TotalMilliseconds / frames;
+                        }
+                    }
+                    finally
+                    {
+                        pin.Free();
+                    }
+                }
+
+                return string.Format("the drawing per image: {0:0.0} ms as now, {1:0.0} ms lighter ({2} images of 1920x1080)", now, light, frames);
+            }
+        }
+        '@
+        $line = [SwimDrawBench]::Run(250)
+        Write-Output $line
+        Write-Output ('::notice title=Swim time of the drawing::' + $line)
