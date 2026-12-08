@@ -153,7 +153,21 @@ namespace Kinovea.ScreenManager
                 string arguments = Arguments(views, page.Layout, from, length, fps, @"\\.\pipe\" + pipe, partial);
                 log.DebugFormat("«All together»: {0} cameras ({1}), the sensor {2}.", views.Count,
                     string.Join(", ", views.Select(v => string.Format(CultureInfo.InvariantCulture, "{0} {1:0.000} s ({2})", v.Camera, v.Offset, v.Way))), page.Way);
-                string error = Run(ffmpeg, arguments, pipe, page, length, partial, progress, token);
+                // (2.55.0) With the current ffmpeg (faster, the same arguments); the one of the program again if it fails.
+                string used = SwimTakeComposite.CurrentFfmpeg(ffmpeg);
+                string timing;
+                Stopwatch watch = Stopwatch.StartNew();
+                string error = Run(used, arguments, pipe, page, length, partial, progress, token, out timing);
+                if (error != null && used != ffmpeg)
+                {
+                    log.ErrorFormat("«All together» with the current ffmpeg failed ({0}): again with the ffmpeg of the program.", error);
+                    TryDelete(partial);
+                    used = ffmpeg;
+                    pipe = "kinovea_swim_together_" + Guid.NewGuid().ToString("N");
+                    arguments = Arguments(views, page.Layout, from, length, fps, @"\\.\pipe\" + pipe, partial);
+                    error = Run(used, arguments, pipe, page, length, partial, progress, token, out timing);
+                }
+
                 if (error != null)
                 {
                     TryDelete(partial);
@@ -168,6 +182,8 @@ namespace Kinovea.ScreenManager
 
                 TryDelete(output);
                 File.Move(partial, output);
+                log.DebugFormat(CultureInfo.InvariantCulture, "«All together» made in {0:0.0} s ({1:0.00} × its {2:0.0} s) by {3}; {4}.", watch.Elapsed.TotalSeconds,
+                    watch.Elapsed.TotalSeconds / Math.Max(0.001, length), length, SwimTakeComposite.VersionOf(used), timing);
 
                 // (2.55.0) The PDF of the attempt beside it (its sensor on the time of the videos); «all together» stands either way.
                 if (page.Analysis != null && !double.IsNaN(sensorAtFirst))
@@ -303,8 +319,9 @@ namespace Kinovea.ScreenManager
                 a.AppendFormat(ci, "-seek_timestamp 1 -ss {0:0.0000} -t {1:0.000} -i \"{2}\" ", seek, length + 1 / v.Fps, v.Path);
             }
 
-            // RGBA, as the pictures the ffmpeg of the program decodes; a few images ahead at most (8 MB each).
-            a.AppendFormat(ci, "-thread_queue_size 8 -f rawvideo -pix_fmt rgba -s {0}x{1} -framerate {2:0.###} -i \"{3}\" ", Width, Height, DrawFps, drawing);
+            // (2.55.0) BGRA with straight alpha, as a bitmap of .NET keeps its pixels (sent as they are, no swap of their bytes); a few
+            // images ahead at most (8 MB each).
+            a.AppendFormat(ci, "-thread_queue_size 8 -f rawvideo -pix_fmt bgra -s {0}x{1} -framerate {2:0.###} -i \"{3}\" ", Width, Height, DrawFps, drawing);
 
             StringBuilder f = new StringBuilder();
             f.AppendFormat(ci, "color=c=0x030E17:s={0}x{1}:r={2:0.###}:d={3:0.000}[bg];", Width, Height, fps, length);
@@ -324,7 +341,7 @@ namespace Kinovea.ScreenManager
             }
 
             // (The ffmpeg of the program is an old one: the overlay with its default format, its last image kept at the end.)
-            f.AppendFormat(ci, "[{0}:v]setpts=PTS-STARTPTS,format=rgba[draw];[{1}][draw]overlay=0:0[out]", views.Count, last);
+            f.AppendFormat(ci, "[{0}:v]setpts=PTS-STARTPTS,format=bgra[draw];[{1}][draw]overlay=0:0[out]", views.Count, last);
             a.Append("-filter_complex \"" + f + "\" -map \"[out]\" ");
 
             int sound = views.FindIndex(v => v.Sound);
@@ -341,8 +358,10 @@ namespace Kinovea.ScreenManager
         /// .NET may start with bytes of its text encoding, which shift every pixel of the drawing and turn its colors); null when it went,
         /// else its last error lines.
         /// </summary>
-        private static string Run(string ffmpeg, string arguments, string pipe, TogetherPage page, double length, string partial, Action<double> progress, CancellationToken token)
+        private static string Run(string ffmpeg, string arguments, string pipe, TogetherPage page, double length, string partial, Action<double> progress, CancellationToken token,
+            out string timing)
         {
+            timing = "";
             ProcessStartInfo info = new ProcessStartInfo(ffmpeg, arguments)
             {
                 UseShellExecute = false,
@@ -384,43 +403,36 @@ namespace Kinovea.ScreenManager
                     return Failed(p, errors, SwimLang.T("το ffmpeg δεν άνοιξε το σχέδιο"));
                 }
 
+                // (2.55.0) Each image drawn straight into the buffer sent (a bitmap over it, BGRA as ffmpeg reads it): what does not move
+                // copied as bytes, the moment drawn on them; no copy out of a bitmap nor swap of bytes (the same pixels as before).
                 byte[] buffer = new byte[Width * Height * 4];
                 bool broken = false;
+                int sent = 0;
+                Stopwatch drawing = new Stopwatch(), waiting = new Stopwatch();
+                GCHandle pinned = GCHandle.Alloc(buffer, GCHandleType.Pinned);
                 try
                 {
-                    using (Bitmap frame = new Bitmap(Width, Height, PixelFormat.Format32bppArgb))
+                    using (Bitmap over = new Bitmap(Width, Height, Width * 4, PixelFormat.Format32bppArgb, pinned.AddrOfPinnedObject()))
                     {
                         for (int k = 0; k < frames; k++)
                         {
                             if (token.IsCancellationRequested)
                                 break;
 
-                            page.Draw(frame, k / DrawFps);
-                            BitmapData data = frame.LockBits(new Rectangle(0, 0, Width, Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-                            try
-                            {
-                                for (int y = 0; y < Height; y++)
-                                    Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), buffer, y * Width * 4, Width * 4);
-                            }
-                            finally
-                            {
-                                frame.UnlockBits(data);
-                            }
-
-                            // BGRA (the memory of the bitmap) to RGBA.
-                            for (int i = 0; i < buffer.Length; i += 4)
-                            {
-                                byte b = buffer[i];
-                                buffer[i] = buffer[i + 2];
-                                buffer[i + 2] = b;
-                            }
+                            drawing.Start();
+                            page.DrawOn(over, buffer, k / DrawFps);
+                            drawing.Stop();
 
                             try
                             {
+                                waiting.Start();
                                 server.Write(buffer, 0, buffer.Length);
+                                waiting.Stop();
+                                sent++;
                             }
                             catch (IOException)
                             {
+                                waiting.Stop();
                                 broken = true;
                                 break;
                             }
@@ -439,9 +451,13 @@ namespace Kinovea.ScreenManager
                 }
                 finally
                 {
+                    pinned.Free();
                     try { server.Dispose(); }
                     catch (IOException) { }
                 }
+
+                timing = string.Format(CultureInfo.InvariantCulture, "{0} images of the drawing in {1:0.0} s, {2:0.0} s waiting for ffmpeg", sent,
+                    drawing.Elapsed.TotalSeconds, waiting.Elapsed.TotalSeconds);
 
                 while (!p.WaitForExit(200))
                 {
@@ -755,6 +771,7 @@ namespace Kinovea.ScreenManager
         private readonly double from;
         private readonly double length;
         private Bitmap still;
+        private byte[] stillBytes;
 
         // The sensor: its analysis (the sensor alone), its time at second 0 of the first view, its zero (the horn, else the first movement).
         private SwimImuAnalysis a;
@@ -834,6 +851,62 @@ namespace Kinovea.ScreenManager
 
         public void Draw(Bitmap frame, double t)
         {
+            Bitmap s = Still();
+            using (Graphics g = Graphics.FromImage(frame))
+            {
+                g.CompositingMode = CompositingMode.SourceCopy;
+                g.DrawImageUnscaled(s, 0, 0);
+                g.CompositingMode = CompositingMode.SourceOver;
+                Prepare(g);
+                DrawMoment(g, t);
+            }
+        }
+
+        /// <summary>
+        /// (2.55.0) The image of moment t in `buffer` (BGRA with straight alpha, as a 32bppArgb bitmap keeps it), `over` a bitmap of
+        /// 32bppArgb over that buffer: what does not move copied as bytes (made once, as Draw puts it on a bitmap), the moment drawn on
+        /// them. The same pixels as Draw, without drawing the whole page and copying it out again at each image.
+        /// </summary>
+        public void DrawOn(Bitmap over, byte[] buffer, double t)
+        {
+            if (stillBytes == null || stillBytes.Length != buffer.Length)
+            {
+                int w = SwimTakeTogether.Width, h = SwimTakeTogether.Height, row = w * 4;
+                byte[] bytes = new byte[row * h];
+                using (Bitmap plain = new Bitmap(w, h, PixelFormat.Format32bppArgb))
+                {
+                    using (Graphics g = Graphics.FromImage(plain))
+                    {
+                        g.CompositingMode = CompositingMode.SourceCopy;
+                        g.DrawImageUnscaled(Still(), 0, 0);
+                    }
+
+                    BitmapData data = plain.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                    try
+                    {
+                        for (int y = 0; y < h; y++)
+                            Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), bytes, y * row, row);
+                    }
+                    finally
+                    {
+                        plain.UnlockBits(data);
+                    }
+                }
+
+                stillBytes = bytes;
+            }
+
+            Buffer.BlockCopy(stillBytes, 0, buffer, 0, stillBytes.Length);
+            using (Graphics g = Graphics.FromImage(over))
+            {
+                Prepare(g);
+                DrawMoment(g, t);
+            }
+        }
+
+        /// <summary>What does not move, drawn once.</summary>
+        private Bitmap Still()
+        {
             if (still == null)
             {
                 still = new Bitmap(SwimTakeTogether.Width, SwimTakeTogether.Height, PixelFormat.Format32bppPArgb);
@@ -844,14 +917,7 @@ namespace Kinovea.ScreenManager
                 }
             }
 
-            using (Graphics g = Graphics.FromImage(frame))
-            {
-                g.CompositingMode = CompositingMode.SourceCopy;
-                g.DrawImageUnscaled(still, 0, 0);
-                g.CompositingMode = CompositingMode.SourceOver;
-                Prepare(g);
-                DrawMoment(g, t);
-            }
+            return still;
         }
 
         private static void Prepare(Graphics g)

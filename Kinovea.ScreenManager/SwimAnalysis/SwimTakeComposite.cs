@@ -71,6 +71,59 @@ namespace Kinovea.ScreenManager
         /// <summary>At most this many images per second in the video of all the cameras (a camera at 100 or 120 gives 50 or 60).</summary>
         public const double MaxFps = 60;
 
+        /// <summary>
+        /// (2.55.0) Off: the ffmpeg of the program also for «όλα μαζί» and the video of all the cameras (the checks make both ways and
+        /// compare them).
+        /// </summary>
+        public static bool UseCurrentFfmpeg = true;
+
+        private static readonly object currentLocker = new object();
+        private static string currentVersionOf;
+        private static string currentVersion;
+
+        /// <summary>
+        /// (2.55.0) The current ffmpeg beside the one of the program (ffmpeg-swim\ffmpeg.exe, a release build of FFmpeg put there by the
+        /// CI), for the making of «όλα μαζί» and of the video of all the cameras only: it reads the HEVC videos of the GoPro cameras about
+        /// three times faster and works on all the cores, with the same arguments (the same images, size, frames and settings of quality).
+        /// The ffmpeg of the program when it is not there or UseCurrentFfmpeg is off.
+        /// </summary>
+        public static string CurrentFfmpeg(string ffmpeg)
+        {
+            if (!UseCurrentFfmpeg || string.IsNullOrEmpty(ffmpeg))
+                return ffmpeg;
+
+            try
+            {
+                string folder = System.IO.Path.GetDirectoryName(ffmpeg);
+                string current = string.IsNullOrEmpty(folder) ? null : System.IO.Path.Combine(folder, "ffmpeg-swim", "ffmpeg.exe");
+                return current != null && File.Exists(current) ? current : ffmpeg;
+            }
+            catch (Exception)
+            {
+                return ffmpeg;
+            }
+        }
+
+        /// <summary>(2.55.0) The first line of «ffmpeg -version» of an ffmpeg (once per path), for the log.</summary>
+        public static string VersionOf(string ffmpeg)
+        {
+            lock (currentLocker)
+            {
+                if (currentVersionOf == ffmpeg && currentVersion != null)
+                    return currentVersion;
+            }
+
+            string text = RunForText(ffmpeg, "-hide_banner -version", 10000) ?? "";
+            string first = text.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("ffmpeg version", StringComparison.Ordinal)) ?? "?";
+            lock (currentLocker)
+            {
+                currentVersionOf = ffmpeg;
+                currentVersion = first;
+            }
+
+            return first;
+        }
+
         /// <summary>The camera label of the video of all the cameras in the names of the files.</summary>
         public const string FileLabel = "Ενοποιημένο";
 
@@ -478,12 +531,27 @@ namespace Kinovea.ScreenManager
                 double fps = OutputFps(views);
                 string arguments = Arguments(views, from, to - from, fps, overlay, partial);
                 log.DebugFormat("Video of all the cameras: {0}", string.Join(", ", views.Select(v => string.Format(CultureInfo.InvariantCulture, "{0} {1:0.000} s ({2})", v.Camera, v.Offset, v.Way))));
-                string error = Run(ffmpeg, arguments, partial, to - from, progress, token);
+
+                // (2.55.0) With the current ffmpeg (faster, the same arguments); the one of the program again if it fails.
+                string used = CurrentFfmpeg(ffmpeg);
+                Stopwatch watch = Stopwatch.StartNew();
+                string error = Run(used, arguments, partial, to - from, progress, token);
+                if (error != null && used != ffmpeg)
+                {
+                    log.ErrorFormat("The video of all the cameras with the current ffmpeg failed ({0}): again with the ffmpeg of the program.", error);
+                    TryDelete(partial);
+                    used = ffmpeg;
+                    error = Run(used, arguments, partial, to - from, progress, token);
+                }
+
                 if (error != null)
                 {
                     TryDelete(partial);
                     return error;
                 }
+
+                log.DebugFormat(CultureInfo.InvariantCulture, "Video of all the cameras made in {0:0.0} s ({1:0.00} × its {2:0.0} s) by {3}.", watch.Elapsed.TotalSeconds,
+                    watch.Elapsed.TotalSeconds / Math.Max(0.001, to - from), to - from, VersionOf(used));
 
                 if (!File.Exists(partial) || new FileInfo(partial).Length == 0)
                 {

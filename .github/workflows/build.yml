@@ -86,6 +86,41 @@ jobs:
           if ($chunk.Length -gt 0 -and $n -le 10) { Write-Output ('::error title=Build errors ' + $n + '::' + $chunk.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')) }
         }
 
+    # (2.55.0) A current ffmpeg beside the one of the program, for «όλα μαζί» and the video of all the cameras only (it reads the HEVC
+    # videos of the GoPro cameras about three times faster and works on all the cores: about twice as fast on the four of the CI, with
+    # the same arguments, so the same images, size, frames and settings of quality): the win64 gpl build of the newest release branch of
+    # BtbN, kept in the cache of the CI (the same build from run to run until the key changes), in Release\ffmpeg-swim with its license.
+    # Without it (no cache, no download) the program uses its own ffmpeg as before: said, not failed.
+    - name: Cache of the current ffmpeg
+      uses: actions/cache@v4
+      with:
+        path: swim-ffmpeg
+        key: swim-ffmpeg-win64-gpl-v1
+
+    - name: Current ffmpeg for all together
+      continue-on-error: true
+      shell: pwsh
+      run: |
+        if (-not (Test-Path 'swim-ffmpeg\ffmpeg.exe')) {
+          $rel = Invoke-RestMethod 'https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest' -Headers @{ Authorization = "Bearer ${{ secrets.GITHUB_TOKEN }}" }
+          $asset = $rel.assets | Where-Object { $_.name -match '^ffmpeg-n\d+\.\d+-latest-win64-gpl-\d+\.\d+\.zip$' } |
+            Sort-Object { [version]([regex]::Match($_.name, '^ffmpeg-n(\d+\.\d+)').Groups[1].Value) } -Descending | Select-Object -First 1
+          if (-not $asset) { throw 'no release build of ffmpeg for win64 at BtbN' }
+          Invoke-WebRequest $asset.browser_download_url -OutFile swim-ffmpeg.zip
+          Expand-Archive swim-ffmpeg.zip -DestinationPath swim-ffmpeg-all
+          New-Item -ItemType Directory -Force -Path swim-ffmpeg | Out-Null
+          Copy-Item (Get-ChildItem swim-ffmpeg-all -Recurse -Filter ffmpeg.exe | Select-Object -First 1).FullName swim-ffmpeg
+          Copy-Item (Get-ChildItem swim-ffmpeg-all -Recurse -Filter LICENSE.txt | Select-Object -First 1).FullName swim-ffmpeg
+          Set-Content -Path swim-ffmpeg\SOURCE.txt -Value ($asset.name + ', ' + $asset.updated_at + ', https://github.com/BtbN/FFmpeg-Builds')
+          Remove-Item swim-ffmpeg.zip, swim-ffmpeg-all -Recurse -Force
+        }
+        $dst = 'Kinovea\bin\x64\Release\ffmpeg-swim'
+        New-Item -ItemType Directory -Force -Path $dst | Out-Null
+        Copy-Item swim-ffmpeg\* $dst
+        $v = & "$dst\ffmpeg.exe" -hide_banner -version | Select-Object -First 1
+        Write-Output ('::notice title=Current ffmpeg::' + $v + ' · ' + (Get-Content "$dst\SOURCE.txt") + ' · ' + [math]::Round((Get-Item "$dst\ffmpeg.exe").Length / 1MB) + ' MB')
+        exit 0
+
     - name: Create Portable AppData Folder
       shell: cmd
       run: mkdir Kinovea\bin\x64\Release\AppData
@@ -1188,6 +1223,7 @@ jobs:
           if (Test-Path $p) { & $new -hide_banner -i $p 2>&1 | Select-String 'Duration|Stream' | ForEach-Object { Write-Output ('  ' + $f + ': ' + $_.ToString().Trim()) } }
         }
         Write-Output ('::notice title=Swim time of all together::' + ($script:results -join ' | '))
+        exit 0
 
     - name: Swim time of the drawing of all together
       shell: powershell
