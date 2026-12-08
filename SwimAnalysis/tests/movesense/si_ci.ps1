@@ -48,6 +48,8 @@ public class SynthAttempt
     public List<KeyValuePair<double, double>> Splits = new List<KeyValuePair<double, double>>();
     public int TrueStrokes;
     public double TrueHeave, TrueSway, TrueKicks;
+    /// <summary>(2.55.0) The height of the middle of the pelvis from where it was at the signal (m, up +).</summary>
+    public double[] TrueHeight;
 
     /// <summary>(2.55.0) The forward speed of the point of the sensor (on the back: the speed of the hips plus its arc as the body pitches).</summary>
     public double[] VAtSensor;
@@ -97,6 +99,12 @@ public static class SynthSwim
     /// </summary>
     public static SynthAttempt Make(bool push, int seed, double yaw, double[] drift, double[] accBias, double heave, double sway, double lever)
     {
+        return Make(push, seed, yaw, drift, accBias, heave, sway, lever, false);
+    }
+
+    /// <summary>(2.55.0) A dive that goes on down under the water after the entry and comes back up by the breakout (deep: some 0.6 m more).</summary>
+    public static SynthAttempt Make(bool push, int seed, double yaw, double[] drift, double[] accBias, double heave, double sway, double lever, bool deep)
+    {
         double fs = 208.0;
         int n = (int)(18.0 * fs);
         double[] t = new double[n], e = new double[n], roll = new double[n], v = new double[n], w = new double[n];
@@ -125,6 +133,15 @@ public static class SynthSwim
                 else if (x >= REL && x < ENT) w[i] = 0.5 - G * (x - REL);
                 else if (x >= ENT && x < ENT + 0.25) w[i] = (0.5 - G * (ENT - REL)) * (1 - S((x - ENT) / 0.25));
                 else if (x >= ENT + 0.6 && x < brk) w[i] = 0.1 * Math.Cos(2 * Math.PI * 2.4 * (x - ENT - 0.6));
+            }
+            if (deep)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    double u = (t[i] - ENT - 0.25) / (brk - ENT - 0.25);
+                    if (u >= 0 && u < 1)
+                        w[i] += -0.8 * Math.Sin(2 * Math.PI * u);
+                }
             }
         }
         else
@@ -186,6 +203,14 @@ public static class SynthSwim
         }
         r.TrueHeave = 2 * heave;
         r.TrueSway = 2 * sway;
+        r.TrueHeight = new double[n];
+        double zw = 0;
+        for (int i = 0; i < n; i++)
+        {
+            if (i > 0)
+                zw += 0.5 * (w[i] + w[i - 1]) / fs;
+            r.TrueHeight[i] = zw + zH[i];
+        }
         r.TrueKicks = push ? 0 : 2 * 0.1 / (2 * Math.PI * 2.4);
         r.VAtSensor = new double[n];
         for (int i = 0; i < n; i++)
@@ -294,6 +319,29 @@ public static class SynthSwim
             c++;
         }
         return c > 0 ? Math.Sqrt(sum / c) : double.NaN;
+    }
+
+    /// <summary>(2.55.0) The path of the hips against the truth, from the signal to half a second after the breakout: its rms (m), the
+    /// deepest point found less the true one (m), the true deepest (m from the signal).</summary>
+    public static void PathError(SynthAttempt s, SwimImuAnalysis a, out double rms, out double deepError, out double trueDeep)
+    {
+        double z0 = double.NaN, sum = 0, deep = double.MaxValue;
+        int c = 0, missing = 0;
+        for (int i = 0; i < s.T.Length; i++)
+        {
+            if (s.T[i] < s.Signal) continue;
+            if (double.IsNaN(z0)) z0 = s.TrueHeight[i];
+            if (s.T[i] <= s.Breakout) deep = Math.Min(deep, s.TrueHeight[i] - z0);
+            if (s.T[i] > s.Breakout + 0.5) continue;
+            double h = a.HeightAt(s.T[i]);
+            if (double.IsNaN(h)) { missing++; continue; }
+            double d = h - (s.TrueHeight[i] - z0);
+            sum += d * d;
+            c++;
+        }
+        rms = c > 0 && missing == 0 ? Math.Sqrt(sum / c) : double.NaN;
+        trueDeep = deep;
+        deepError = a.Deepest - deep;
     }
 
     /// <summary>The analysis with the distances of the video of a recording whose accelerometer was calibrated (its zero taken out).</summary>
@@ -740,6 +788,18 @@ public static class SynthSwim
     $rmsP = [SynthSwim]::SpeedRmsAtSensor($h, $anH)
     $atSensor = [SynthSwim]::CycleSpan($anH, $anH.SwayAtSensor)
     Check ($okH -and $rmsP -lt 0.03 -and $rmsH -lt 0.09) ($what + ', the hips: up-down ' + (R2 ($anH.HeaveSwim * 100)) + ' cm a cycle (truth ' + (R2 ($h.TrueHeave * 100)) + '), sideways ' + (R2 ($anH.SwaySwim * 100)) + ' cm (truth ' + (R2 ($h.TrueSway * 100)) + '; at the sensor, with its arc, ' + (R2 ($atSensor * 100)) + ')' + $kicksText + '; the speed of the point of the sensor within ' + (R2 $rmsP) + ' m/s (of the middle of the pelvis ' + (R2 $rmsH) + ': its arc as the body pitches)')
+  }
+
+  # ---- (2.55.0) The path of the hips from the side, from the signal: a dive as before and one that goes some 0.6 m on down under the
+  # water and back up by the breakout; the deepest point and the whole path to the breakout.
+  foreach ($deep in @($false, $true)) {
+    $sP = [SynthSwim]::Make($false, 6, 0.7, [double[]]@(0.0, 0.0, 0.0), [double[]]@(0.03, -0.02, 0.04), 0.025, 0.02, 0.10, $deep)
+    $anP = [SynthSwim]::Run($sP, $true)
+    $rmsZ = 0.0; $deepErr = 0.0; $trueDeep = 0.0
+    [SynthSwim]::PathError($sP, $anP, [ref]$rmsZ, [ref]$deepErr, [ref]$trueDeep)
+    $what = if ($deep) { 'a deep dive' } else { 'a dive' }
+    Check ([Math]::Abs($deepErr) -lt 0.05 -and $rmsZ -lt 0.05) ($what + ', the path of the hips from the signal: the deepest ' + (R2 (-$anP.Deepest)) + ' m under the signal (truth ' + (R2 (-$trueDeep)) +
+      ', ' + (R2 ($deepErr * 100)) + ' cm off), the path to the breakout within ' + (R2 ($rmsZ * 100)) + ' cm, the swim at ' + (R2 (-$anP.SwimLevel)) + ' m under the signal')
   }
 
   # ---- (2.55.0) The window of the data of the sensor right after the stop (a dive with its hips), drawn.

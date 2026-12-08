@@ -95,6 +95,19 @@ namespace Kinovea.ScreenManager
         /// <summary>(2.55.0) How far above the axis of the roll of the pelvis the sensor sits on the back (m): the radius of its arc as the body rolls.</summary>
         public const double SensorLever = 0.10;
 
+        /// <summary>
+        /// (2.55.0) The path of the hips from the side: their height from where they were at the signal (m, up +; else from the first
+        /// movement) at each sample, to the touch; NaN elsewhere. The deepest point before the breakout (m from the signal, below:
+        /// negative) and when; the level of the hips in the swim (m from the signal).
+        /// </summary>
+        public double[] Height = new double[0];
+        public double Deepest = double.NaN;
+        public double DeepestTime = double.NaN;
+        public double SwimLevel = double.NaN;
+
+        /// <summary>(2.55.0) How far under the surface the hips swim (taken: the surface is this much over their level in the swim).</summary>
+        public const double SwimUnderSurface = 0.08;
+
         /// <summary>The distances it was tied to (sensor time, head distance), empty when only the sensor gave them.</summary>
         public List<KeyValuePair<double, double>> Anchors = new List<KeyValuePair<double, double>>();
 
@@ -349,6 +362,7 @@ namespace Kinovea.ScreenManager
             a.Touch = !double.IsNaN(touch) ? touch : a.FindTouch();
             a.FindKicks();
             a.Hips(upAcc, leftAcc, backUp, backLeft);
+            a.Path(upAcc, backUp, signal);
 
             // ---- Tied to the distances of the video (or to the 25 m alone): the Kalman smoother.
             a.Smooth(splits, motion, rec.Calibrated);
@@ -571,6 +585,101 @@ namespace Kinovea.ScreenManager
             }
             if (!double.IsNaN(HeaveSwim) || !double.IsNaN(HeaveKicks))
                 Notes.Add("the hips: the sensor taken " + (SensorLever * 100).ToString("0") + " cm above the axis of the roll of the pelvis");
+        }
+
+        /// <summary>
+        /// (2.55.0) The path of the hips from the side, from the signal (else the first movement) to the touch: the up of the acceleration
+        /// in the pool integrated twice from rest (the swimmer still at the signal), less the arc of the sensor as the pelvis turns (it
+        /// sits SensorLever over its axis), its speed made to average 0 over the first seconds of the swim (the hips go neither up nor
+        /// down over its cycles) by a straight correction from the signal: the up and down is held by gravity, a tilt of a degree hardly
+        /// changes it, and a dive lasts a few seconds, so the path is good to a few centimetres. From the breakout on (over half a
+        /// second), the level of the swim with the up and down of each cycle (Heave).
+        /// </summary>
+        private void Path(double[] upAcc, double[] backUp, double signal)
+        {
+            int n = T.Length;
+            Height = Filled(n, double.NaN);
+            double start = !double.IsNaN(signal) && (double.IsNaN(Motion) || signal <= Motion) ? signal : Motion;
+            if (double.IsNaN(start) || double.IsNaN(Breakout) || double.IsNaN(Touch) || Breakout <= start)
+                return;
+
+            double w0 = Breakout + 0.5, w1 = Math.Min(Breakout + 3.5, Touch - 0.4);
+            if (w1 - w0 < 1.0)
+                return;
+
+            int i0 = IndexAt(start);
+            double[] vz = new double[n];
+            for (int i = i0 + 1; i < n; i++)
+                vz[i] = vz[i - 1] + 0.5 * (upAcc[i] + upAcc[i - 1]) * (T[i] - T[i - 1]);
+
+            // The mean of the speed over the window of the swim made 0 by a straight line from the start.
+            double sum = 0, sumT = 0;
+            int count = 0;
+            for (int i = i0; i < n && T[i] <= w1; i++)
+            {
+                if (T[i] < w0)
+                    continue;
+                sum += vz[i];
+                sumT += T[i] - start;
+                count++;
+            }
+
+            if (count < 10 || sumT <= 0)
+                return;
+
+            double slope = sum / sumT;
+            double[] h = new double[n];
+            for (int i = i0 + 1; i < n; i++)
+            {
+                double v = vz[i] - slope * (T[i] - start), vp = vz[i - 1] - slope * (T[i - 1] - start);
+                h[i] = h[i - 1] + 0.5 * (v + vp) * (T[i] - T[i - 1]);
+            }
+
+            // The pelvis, not the sensor: less the arc of the sensor (from where it was at the start).
+            if (backUp != null && backUp.Length == n)
+            {
+                for (int i = i0; i < n; i++)
+                    h[i] -= SensorLever * (backUp[i] - backUp[i0]);
+            }
+
+            double level = 0;
+            count = 0;
+            for (int i = i0; i < n && T[i] <= w1; i++)
+            {
+                if (T[i] < w0)
+                    continue;
+                level += h[i];
+                count++;
+            }
+
+            SwimLevel = level / count;
+            int iTouch = IndexAt(Touch);
+            for (int i = i0; i <= iTouch && i < n; i++)
+            {
+                double swim = SwimLevel + (Heave.Length == n && !double.IsNaN(Heave[i]) ? Heave[i] : 0);
+                double f = Math.Max(0, Math.Min(1, (T[i] - Breakout) / 0.5));
+                Height[i] = (1 - f) * h[i] + f * swim;
+            }
+
+            int iBreakout = IndexAt(Breakout);
+            int deepest = -1;
+            for (int i = i0; i <= iBreakout && i < n; i++)
+            {
+                if (deepest < 0 || Height[i] < Height[deepest])
+                    deepest = i;
+            }
+
+            if (deepest >= 0)
+            {
+                Deepest = Height[deepest];
+                DeepestTime = T[deepest];
+            }
+        }
+
+        /// <summary>(2.55.0) The height of the hips from the signal at a time (m; NaN out of the path).</summary>
+        public double HeightAt(double t)
+        {
+            return Height.Length == T.Length ? Interp(T, Height, t) : double.NaN;
         }
 
         /// <summary>
