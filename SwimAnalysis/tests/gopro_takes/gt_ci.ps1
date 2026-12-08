@@ -340,7 +340,7 @@ $tO1 = $t0.AddMinutes(140)
 $takesT::Started('K1', $s1, 'HERO9 Black', $tO1); $takesT::Started('K2', $s2, 'HERO12 Black', $tO1)
 $takesT::Stopped('K1', $tO1.AddSeconds(12)); $takesT::Stopped('K2', $tO1.AddSeconds(12))
 $takesT::Started('K1', $s1, 'HERO9 Black', $tO1.AddMinutes(2)); $takesT::Stopped('K1', $tO1.AddMinutes(2).AddSeconds(10))
-$tk = @($takesT::Takes | Where-Object { $_.Start -ge $tO1 })
+$tk = @($takesT::Takes | Where-Object { $_.Start -ge $tO1 -and $_.Start -lt $tO1.AddMinutes(10) })
 Check ($tk.Count -eq 2 -and @($tk | Where-Object { $_.IsContinuous -or $_.IsPart }).Count -eq 0 -and $tk[0].Cameras.Count -eq 2) 'two attempts: two recordings of their own (not continuous, no parts)'
 Check (@($tk | Where-Object { $_.Details.Athlete -eq 'Αθλητής Δείγμα' -and $_.Details.Queue.Count -eq 0 }).Count -eq 2) 'each recording of the athlete of the order, without the order itself'
 Check ($takesT::AttemptsBefore('Αθλητής Δείγμα', $tO1, [DateTime]::MaxValue) -eq 2 -and $takesT::AttemptsBefore('Αθλητής Δείγμα', $tO1, $tO1.AddMinutes(1)) -eq 1) 'the attempts of the athlete that day: 2 (1 before the second)'
@@ -352,7 +352,7 @@ $null = $takesT::NextInOrder([ref]$msg)
 Check (-not $takesT::NextInOrder([ref]$msg) -and $takesT::Next.Athlete -eq 'Αθλήτρια Δείγμα Β') ('at the end of the order: no further (' + $msg + ')')
 Check ($takesT::Next.Summary.EndsWith('3/3')) ('the button says the place in the order: ' + $takesT::Next.Summary)
 $orderNext = $takesT::Next
-$takesT::Remove([string[]]@($takesT::Takes | Where-Object { $_.Start -ge $tO1 } | ForEach-Object { $_.Id }))
+$takesT::Remove([string[]]@($takesT::Takes | Where-Object { $_.Start -ge $tO1 -and $_.Start -lt $tO1.AddMinutes(10) } | ForEach-Object { $_.Id }))
 $takesT::SetNext((Details 'start' '900002' 'ΔΕΥΤΕΡΟ ΠΑΡΑΔΕΙΓΜΑ' 'Α.Ο. Δοκιμής'))
 
 # ---- The names stay in Greek with the English interface.
