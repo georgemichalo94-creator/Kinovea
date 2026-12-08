@@ -508,12 +508,14 @@ public static string WindowsOf(int pid) {
 }
 '@
   $settings = @((Join-Path $bin 'AppData'), (Join-Path $env:APPDATA 'Kinovea')) | Where-Object { Test-Path $_ } | Select-Object -First 1
+  # What the program writes in the folder of its settings (portable: next to it, emptied before the installer) goes after it.
+  $settingsBefore = if ($settings) { @(Get-ChildItem $settings -Force | ForEach-Object { $_.Name }) } else { @() }
   $viewer = Start-Process -FilePath (Resolve-Path $exe).Path -ArgumentList ($viewerT::Arguments($v1)) -WorkingDirectory (Resolve-Path $bin).Path -PassThru
   $hw = [IntPtr]::Zero
   $waited = 0
   while ($waited -lt 90 -and $hw -eq [IntPtr]::Zero -and -not $viewer.HasExited) {
     Start-Sleep -Seconds 1; $waited++
-    $hw = [SwimCi.Win]::FindWindow($null, $viewerT::Title)
+    $hw = [SwimCi.Win]::FindWindow([NullString]::Value, $viewerT::Title)
     if ($waited % 15 -eq 0) { $viewer.Refresh(); Write-Output ('viewer after ' + $waited + ' s: responding ' + $viewer.Responding + '; windows: ' + [SwimCi.Win]::WindowsOf($viewer.Id)) }
   }
   if ($hw -ne [IntPtr]::Zero) {
@@ -546,6 +548,15 @@ public static string WindowsOf(int pid) {
   $saved = @()
   if ($settings -and (Test-Path (Join-Path $settings 'Windows'))) { $saved = @(Get-ChildItem (Join-Path $settings 'Windows') -Filter '5a1b7e2c*.xml') }
   Check ($saved.Count -eq 0) 'the window of the videos never saved (not the window of the next start)'
+  if ($settings) {
+    for ($i = 0; $i -lt 10; $i++) {
+      $left = @(Get-ChildItem $settings -Force | Where-Object { $settingsBefore -notcontains $_.Name })
+      if ($left.Count -eq 0) { break }
+      foreach ($l in $left) { try { Remove-Item $l.FullName -Recurse -Force -ErrorAction Stop } catch { } }
+      Start-Sleep -Seconds 1
+    }
+    Check (@(Get-ChildItem $settings -Force | Where-Object { $settingsBefore -notcontains $_.Name }).Count -eq 0) 'the folder of the settings as it was (the files of the window of the videos gone)'
+  }
 } else {
   Write-Output ('skip: no Kinovea.exe or ffmpeg here for the window of the videos (' + (Test-Path $exe) + ', ' + (Test-Path $v1) + ')')
 }
