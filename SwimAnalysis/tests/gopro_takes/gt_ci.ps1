@@ -488,8 +488,11 @@ $exe = Join-Path $bin 'Kinovea.exe'
 $v1 = Join-Path $work 'viewer-one.mp4'
 $v2 = Join-Path $work 'viewer-two.mp4'
 if (Test-Path $ff) {
-  & $ff -v error -f lavfi -i 'testsrc=duration=2:size=320x240:rate=25' -pix_fmt yuv420p -y $v1 2>&1 | Out-Null
-  & $ff -v error -f lavfi -i 'testsrc=duration=3:size=320x240:rate=25' -pix_fmt yuv420p -y $v2 2>&1 | Out-Null
+  # (2.55.0) Videos as big as the recordings (1280x720, 20 s: more than the 768 MB of a working zone kept whole in memory). The
+  # small ones of before were kept whole in memory and, in the CI, the start of their zone came out at their last image («Working
+  # zone start mismatch»): the window found its annotations changed and asked to save them, a question the CI cannot answer.
+  & $ff -v error -f lavfi -i 'testsrc=duration=20:size=1280x720:rate=25' -pix_fmt yuv420p -y $v1 2>&1 | Out-Null
+  & $ff -v error -f lavfi -i 'testsrc=duration=22:size=1280x720:rate=25' -pix_fmt yuv420p -y $v2 2>&1 | Out-Null
 }
 if ((Test-Path $exe) -and (Test-Path $v1) -and (Test-Path $v2)) {
   Add-Type -Namespace SwimCi -Name Win -MemberDefinition @'
@@ -529,7 +532,7 @@ public static string WindowsOf(int pid) {
         $lp = Join-Path (Join-Path $settings 'Logs') $name
         if (Test-Path $lp) {
           Write-Output ('  --- ' + $name + ' (last lines, without the decoding ones)')
-          try { @(Get-Content $lp | Where-Object { $_ -notmatch ' - (VideoReaderFFMpeg|PreBuffer) - ' }) | Select-Object -Last 30 | ForEach-Object { Write-Output ('    ' + $_) } } catch { Write-Output ('    not read: ' + $_.Exception.Message) }
+          try { @(Get-Content $lp | Where-Object { $_ -notmatch ' - DEBUG - \[[^\]]*\] - (VideoReaderFFMpeg|PreBuffer) - ' }) | Select-Object -Last 30 | ForEach-Object { Write-Output ('    ' + $_) } } catch { Write-Output ('    not read: ' + $_.Exception.Message) }
         }
       }
     }
