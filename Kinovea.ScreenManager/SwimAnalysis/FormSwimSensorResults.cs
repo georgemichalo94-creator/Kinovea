@@ -60,8 +60,8 @@ namespace Kinovea.ScreenManager
 
             installed = true;
 
-            // (2.55.0) «All together» made by itself after the videos, opened by the player of videos of Windows when made: not over a
-            // recording, nor an older one over a newer (its link stays in the window of the data of the sensor).
+            // (2.55.0) «All together» made by itself after the videos, opened in the window of the videos of Kinovea when made: not over
+            // a recording, nor an older one over a newer (its link stays in the window of the data of the sensor).
             SwimTogetherAuto.Install();
             SwimTogetherAuto.Made += (takeId, path) =>
             {
@@ -116,18 +116,13 @@ namespace Kinovea.ScreenManager
             return latest == null || latest.Id == takeId;
         }
 
-        /// <summary>(2.55.0) A video in the player of videos of Windows (it keeps the screens of Kinovea as they are).</summary>
+        /// <summary>
+        /// (2.55.0) A video in Kinovea, in the window of the videos of the recordings «Προβολή Swim» (the screens of the cameras stay as
+        /// they are in theirs); in the player of videos of Windows only when Kinovea cannot be started.
+        /// </summary>
         public static void OpenVideo(string path)
         {
-            try
-            {
-                if (!string.IsNullOrEmpty(path) && File.Exists(path))
-                    Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
-            }
-            catch (Exception e)
-            {
-                log.Error("Could not open the video «all together».", e);
-            }
+            SwimKinoveaViewer.Open(path);
         }
 
         /// <summary>The data of a log (its recording found by its path).</summary>

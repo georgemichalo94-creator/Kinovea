@@ -1028,7 +1028,7 @@ namespace Kinovea.ScreenManager
                 case PartSensor: return SwimLang.T("Ο αισθητήρας: ανοιχτός ή κλειστός, ποιος, η βαθμονόμηση.");
                 case PartAutoResults: return SwimLang.T("Πάτησε για να ανοίγουν (ή όχι) μόνα τους τα δεδομένα του αισθητήρα μετά το «Στοπ».");
                 case PartAutoVideos: return SwimLang.T("Πάτησε για να κατεβαίνουν (ή όχι) μόνα τους τα βίντεο με Wi-Fi μετά το «Στοπ».");
-                case PartTogether: return SwimLang.T("Ανοίγει το «όλα μαζί» της τελευταίας εγγραφής.");
+                case PartTogether: return SwimLang.T("Ανοίγει το «όλα μαζί» της τελευταίας εγγραφής στο παράθυρο «Προβολή Swim» του Kinovea.");
                 case PartPdf: return SwimLang.T("Ανοίγει το PDF της τελευταίας εγγραφής.");
                 case PartTakes: return SwimLang.T("Οι εγγραφές και τα βίντεό τους (από τις κάρτες ή με Wi-Fi).");
                 default: return null;
@@ -1125,7 +1125,7 @@ namespace Kinovea.ScreenManager
                     SwimSensorAttempts.SetAutoVideos(!SwimSensorAttempts.Settings.AutoVideos);
                     break;
                 case PartTogether:
-                    Open(state.Last != null ? state.Last.Together : "");
+                    SwimKinoveaViewer.Open(state.Last != null ? state.Last.Together : "");
                     break;
                 case PartPdf:
                     Open(state.Last != null ? state.Last.Pdf : "");

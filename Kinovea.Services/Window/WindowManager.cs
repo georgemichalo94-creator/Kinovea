@@ -42,6 +42,10 @@ namespace Kinovea.Services
         #endregion
 
         #region Members
+        /// <summary>(Swim 2.55.0) The window of the videos of the recordings (Kinovea Swim): its id and its name (its title).</summary>
+        public static readonly Guid SwimViewerId = new Guid("5a1b7e2c-55a0-4c9e-9d0b-2b5d7f3e8a61");
+        public const string SwimViewerName = "Προβολή Swim";
+
         private static XmlWriterSettings xmlWriterSettings;
         private static XmlReaderSettings xmlReaderSettings;
         private static List<WindowDescriptor> windowDescriptors = new List<WindowDescriptor>();
@@ -74,6 +78,16 @@ namespace Kinovea.Services
             log.Info("Window startup.");
 
             ReadAllDescriptors();
+
+            // (Swim 2.55.0) The window of the videos of the recordings: always the same one (its log, its title), never saved.
+            if (LaunchSettingsManager.SwimViewer)
+            {
+                ActiveWindow = new WindowDescriptor { Id = SwimViewerId, Name = SwimViewerName };
+                ImportLaunchSettings();
+                SetTitleName();
+                log.Debug("The window of the videos of the recordings.");
+                return;
+            }
 
             // Check we were started as a named instance from the command line.
             // At the end of this we should have updated LaunchSettingsManager.Name
@@ -345,6 +359,10 @@ namespace Kinovea.Services
         #region Save and delete
         public static void SaveActiveWindow()
         {
+            // (Swim 2.55.0) The window of the videos of the recordings is never saved.
+            if (LaunchSettingsManager.SwimViewer)
+                return;
+
             // Save the state and prefs of this instance.
             WindowDescriptor descriptor = ActiveWindow;
 

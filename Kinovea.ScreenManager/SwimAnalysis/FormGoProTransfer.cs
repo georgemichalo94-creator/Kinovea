@@ -958,7 +958,10 @@ namespace Kinovea.ScreenManager
             RunComposites();
         }
 
-        /// <summary>The video of all the cameras of the chosen recording, in the player of the computer.</summary>
+        /// <summary>
+        /// The video of all the cameras of the chosen recording, (2.55.0) in Kinovea: in the window of the videos of the recordings
+        /// «Προβολή Swim», the screens of the cameras staying as they are.
+        /// </summary>
         private void ViewSelected()
         {
             SwimTake take = SelectedTakes().FirstOrDefault(SwimTakeComposite.HasComposite);
@@ -968,14 +971,8 @@ namespace Kinovea.ScreenManager
                 return;
             }
 
-            try
-            {
-                Process.Start(new ProcessStartInfo(take.Composite) { UseShellExecute = true });
-            }
-            catch (Exception e)
-            {
-                Status(SwimLang.T("Το βίντεο δεν άνοιξε: ") + e.Message, true);
-            }
+            SwimKinoveaViewer.Open(take.Composite);
+            Status(SwimLang.T("Το ενοποιημένο βίντεο ανοίγει στο παράθυρο «Προβολή Swim» του Kinovea."), false);
         }
 
         private static string TakeLabel(SwimTake take)

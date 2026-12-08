@@ -475,6 +475,52 @@ $lang.GetProperty('English').SetValue($null, $true)
 $null = DeckPicture 'gt_deck_en.png' 1880 370
 $lang.GetProperty('English').SetValue($null, $false)
 
+# ---- (2.55.0) The videos of the recordings in Kinovea, not in the player of Windows: the window «Προβολή Swim» (Kinovea.exe -video …
+# -swimViewer) starts on a first video; a second video goes to it by a message of Windows (SwimKinoveaViewer.Open, as the buttons
+# and «όλα μαζί» do); the window is never saved (it never becomes the window of the next start).
+$viewerT = T 'SwimKinoveaViewer'
+$vPath = 'C:\Βίντεο\Όλα μαζί.v1.mp4'
+$vCmd = $viewerT::Command($vPath)
+$vParts = $vCmd.Split('.')
+Check ($vParts.Count -eq 2 -and $vParts[0] -eq 'Swim' -and $viewerT::PathOf($vParts[1]) -eq $vPath -and $null -eq $viewerT::PathOf('Close')) 'the command of a video: two parts, its path back whole'
+$ff = Join-Path $bin 'ffmpeg.exe'
+$exe = Join-Path $bin 'Kinovea.exe'
+$v1 = Join-Path $work 'viewer-one.mp4'
+$v2 = Join-Path $work 'viewer-two.mp4'
+if (Test-Path $ff) {
+  & $ff -v error -f lavfi -i 'testsrc=duration=2:size=320x240:rate=25' -pix_fmt yuv420p -y $v1 2>&1 | Out-Null
+  & $ff -v error -f lavfi -i 'testsrc=duration=3:size=320x240:rate=25' -pix_fmt yuv420p -y $v2 2>&1 | Out-Null
+}
+if ((Test-Path $exe) -and (Test-Path $v1) -and (Test-Path $v2)) {
+  Add-Type -Namespace SwimCi -Name Win -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);'
+  $settings = @((Join-Path $bin 'AppData'), (Join-Path $env:APPDATA 'Kinovea')) | Where-Object { Test-Path $_ } | Select-Object -First 1
+  $viewer = Start-Process -FilePath $exe -ArgumentList ($viewerT::Arguments($v1)) -WorkingDirectory $bin -PassThru
+  $hw = [IntPtr]::Zero
+  $waited = 0
+  while ($waited -lt 120 -and $hw -eq [IntPtr]::Zero -and -not $viewer.HasExited) { Start-Sleep -Seconds 1; $waited++; $hw = [SwimCi.Win]::FindWindow($null, $viewerT::Title) }
+  Check ($hw -ne [IntPtr]::Zero) ('the window «Προβολή Swim» of Kinovea on its first video (' + $waited + ' s)')
+  if ($hw -ne [IntPtr]::Zero) {
+    Start-Sleep -Seconds 5
+    $viewerT::Open($v2)
+    $prefs = if ($settings) { Join-Path $settings 'Preferences.xml' } else { '' }
+    $sent = $false
+    for ($i = 0; $i -lt 20 -and -not $sent; $i++) {
+      Start-Sleep -Seconds 1
+      if ($prefs -and (Test-Path $prefs)) { $sent = ([System.IO.File]::ReadAllText($prefs)).Contains('viewer-two.mp4') }
+    }
+    Check $sent 'a second video sent to that window by a message of Windows: loaded there (in its recent files)'
+    [SwimCi.Win]::PostMessage($hw, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+  }
+  $closed = $viewer.WaitForExit(40000)
+  if (-not $closed) { try { $viewer.Kill() } catch { } }
+  Check $closed 'the window of the videos closed'
+  $saved = @()
+  if ($settings -and (Test-Path (Join-Path $settings 'Windows'))) { $saved = @(Get-ChildItem (Join-Path $settings 'Windows') -Filter '5a1b7e2c*.xml') }
+  Check ($saved.Count -eq 0) 'the window of the videos never saved (not the window of the next start)'
+} else {
+  Write-Output ('skip: no Kinovea.exe or ffmpeg here for the window of the videos (' + (Test-Path $exe) + ', ' + (Test-Path $v1) + ')')
+}
+
 try { [System.IO.Directory]::Delete($work, $true) } catch { }
 if ($fails -gt 0) { Write-Output ("$fails checks failed"); exit 1 }
 Write-Output 'GoPro recordings and videos: all checks passed'

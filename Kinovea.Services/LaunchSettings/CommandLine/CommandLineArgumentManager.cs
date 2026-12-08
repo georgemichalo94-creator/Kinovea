@@ -67,7 +67,8 @@ namespace Kinovea.Services
             List<string> switches = new List<string>
             {
                 "-stretch",             // Fit the video to the screen size.
-                "-hideExplorer"         // Hide the navigation pane.
+                "-hideExplorer",        // Hide the navigation pane.
+                "-swimViewer"           // (Swim 2.55.0) The window of the videos of the recordings (with -video).
             };
             CommandLineArgumentParser.DefineSwitches(switches);
         }
@@ -175,6 +176,7 @@ namespace Kinovea.Services
                         }
 
                         LaunchSettingsManager.ExplorerVisible = !hideExplorer;
+                        LaunchSettingsManager.SwimViewer = CommandLineArgumentParser.IsSwitchOn("-swimViewer");
 
                         return;
                     }

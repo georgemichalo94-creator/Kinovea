@@ -4880,9 +4880,64 @@ namespace Kinovea.ScreenManager
 
                         break;
                     }
+                case "Swim":
+                    {
+                        // (Swim 2.55.0) "Swim.Open_<its path in base 64>": a video of the recordings sent by the window of the cameras.
+                        string path = SwimKinoveaViewer.PathOf(tokens[1]);
+                        if (path == null)
+                            log.ErrorFormat("Unsupported swim command.");
+                        else
+                            OpenSwimVideo(path, 0);
+
+                        break;
+                    }
                 default:
                     log.ErrorFormat("Unsupported handler in external command: \"{0}\"", tokens[0]);
                     break;
+            }
+        }
+
+        /// <summary>
+        /// (Swim 2.55.0) A video of the recordings sent to this window (the window of the videos): in its screen (the empty or the active
+        /// one), this window in front; again a moment later while a screen still loads its video (the first one, from the command line).
+        /// </summary>
+        private void OpenSwimVideo(string path, int attempt)
+        {
+            if (!File.Exists(path))
+            {
+                log.Error("The video sent to the window of the videos is not there.");
+                return;
+            }
+
+            if (playerScreens.Any(p => p.IsWaitingForIdle))
+            {
+                if (attempt >= 20)
+                {
+                    log.Error("The video sent to the window of the videos did not open: a screen still loads its video.");
+                    return;
+                }
+
+                System.Windows.Forms.Timer later = new System.Windows.Forms.Timer { Interval = 500 };
+                later.Tick += (s, e) =>
+                {
+                    later.Stop();
+                    later.Dispose();
+                    OpenSwimVideo(path, attempt + 1);
+                };
+                later.Start();
+                return;
+            }
+
+            log.Debug("A video of the recordings sent to the window of the videos.");
+            ScreenDescriptorPlayback sdp = new ScreenDescriptorPlayback { FullPath = path, Autoplay = true, Stretch = true, SpeedPercentage = 100 };
+            LoaderVideo.LoadVideoInScreen(this, path, -1, sdp);
+            Form form = view.FindForm();
+            if (form != null)
+            {
+                if (form.WindowState == FormWindowState.Minimized)
+                    form.WindowState = FormWindowState.Maximized;
+
+                form.Activate();
             }
         }
         #endregion

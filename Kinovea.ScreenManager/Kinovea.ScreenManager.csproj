@@ -1151,6 +1151,7 @@
     <Compile Include="SwimAnalysis\SwimGoProDeck.cs">
       <SubType>Component</SubType>
     </Compile>
+    <Compile Include="SwimAnalysis\SwimKinoveaViewer.cs" />
     <Compile Include="SwimAnalysis\SwimLineWatch.cs" />
     <Compile Include="SwimAnalysis\SwimLiveAttempts.cs" />
     <Compile Include="SwimAnalysis\SwimAttemptSpeed.cs" />

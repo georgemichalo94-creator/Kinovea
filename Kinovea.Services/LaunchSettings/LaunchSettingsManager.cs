@@ -58,5 +58,11 @@ namespace Kinovea.Services
         /// we don't care about the other UI elements like splitter distances.
         /// </summary>
         public static bool ExplorerVisible { get; set; } = true;
+
+        /// <summary>
+        /// (Swim 2.55.0) Started as the window that shows the videos of the recordings (-swimViewer with -video): always the same window,
+        /// never saved (it never becomes the window of the next start).
+        /// </summary>
+        public static bool SwimViewer { get; set; }
     }
 }
