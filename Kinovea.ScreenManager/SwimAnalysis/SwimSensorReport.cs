@@ -948,7 +948,7 @@ namespace Kinovea.ScreenManager
             if (!double.IsNaN(breakH))
             {
                 double bx = p.X(breakX), by = p.Y(breakH);
-                Mark(s, taken, curve, p, SwimLang.T("Έξοδος"), "≈ " + Num(breakX, "0.0") + " m  ·  " + Num(a.Breakout - at.Zero, "0.00") + " s",
+                Mark(s, taken, curve, p, SwimLang.T("Έξοδος"), Num(a.Breakout - at.Zero, "0.00") + " s",
                     new[] { bx + 8, by + 4, 0 }, new[] { bx + 8, ys - 13, 0 }, new[] { bx - 8, by + 4, 1 });
             }
 

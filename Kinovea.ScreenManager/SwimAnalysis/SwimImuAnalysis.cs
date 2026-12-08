@@ -601,8 +601,14 @@ namespace Kinovea.ScreenManager
         private void Path(double[] upAcc, double[] backUp, double signal, double[][] q)
         {
             int n = T.Length;
-            upAcc = BiasFree(upAcc, q);
             Height = Filled(n, double.NaN);
+
+            // A dive only (its flight and its entry found): from the water the body hardly turns and the push is short, too little
+            // for the up and down to stand out of what the sensor drifts (the CI drew a start from the water 0.4 m off).
+            if (double.IsNaN(Entry))
+                return;
+
+            upAcc = BiasFree(upAcc, q);
             double start = !double.IsNaN(signal) && (double.IsNaN(Motion) || signal <= Motion) ? signal : Motion;
             if (double.IsNaN(start) || double.IsNaN(Breakout) || double.IsNaN(Touch) || Breakout <= start)
                 return;

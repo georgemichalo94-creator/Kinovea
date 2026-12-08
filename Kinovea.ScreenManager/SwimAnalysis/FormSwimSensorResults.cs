@@ -762,7 +762,8 @@ namespace Kinovea.ScreenManager
                 new Spot(deepest.X - 24, deepest.Y + 7), new Spot(deepest.X + 12, deepest.Y - 7), new Spot(deepest.X - 12, deepest.Y + 7, true));
             if (!double.IsNaN(breakH))
             {
-                string bv = "≈ " + breakX.ToString("0.0", CultureInfo.InvariantCulture) + " m  ·  " + (a.Breakout - m.Origin).ToString("0.00", CultureInfo.InvariantCulture) + " s";
+                // Its time only: the distance of the breakout is the one of the head (the PDF), the path the one of the hips.
+                string bv = (a.Breakout - m.Origin).ToString("0.00", CultureInfo.InvariantCulture) + " s";
                 Mark(g, taken, curve, area, SwimLang.T("Έξοδος"), bv,
                     new Spot(breakout.X + 10, breakout.Y + 6), new Spot(breakout.X + 10, ys - 20), new Spot(breakout.X - 10, breakout.Y + 6, true));
             }
