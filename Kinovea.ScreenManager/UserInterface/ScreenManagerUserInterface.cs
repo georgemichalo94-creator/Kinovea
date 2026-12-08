@@ -153,9 +153,22 @@ namespace Kinovea.ScreenManager
             splitScreensPanel.Panel2.Controls.Clear();
 
             if (types.First == typeof(PlayerScreen))
+            {
                 splitScreensPanel.Panel2.Controls.Add(cctrlsPlayers);
+            }
             else
+            {
                 splitScreensPanel.Panel2.Controls.Add(cctrlsCapture);
+
+                // (Swim 2.55.0) The panel of the athlete in the row changes its height.
+                if (cctrlsCapture != null)
+                {
+                    cctrlsCapture.SwimHeightChanged -= CommonCapture_SwimHeightChanged;
+                    cctrlsCapture.SwimHeightChanged += CommonCapture_SwimHeightChanged;
+                }
+            }
+
+            pnlScreens_Resize(this, EventArgs.Empty);
         }
         public void ToggleCommonControls()
         {
@@ -245,6 +258,7 @@ namespace Kinovea.ScreenManager
             // (Swim 2.27.0) The wall of cameras keeps its row in full screen.
             splitScreensPanel.Panel2Collapsed = (fullScreen && !captureWall) || memoCommonControlsCollapsed;
             splitScreensPanel.BorderStyle = fullScreen || captureWall ? BorderStyle.None : BorderStyle.FixedSingle;
+            pnlScreens_Resize(this, EventArgs.Empty);
             UncoverScreens();
 
             // (Swim 2.16.1) The playback bar at the bottom: shown now and when the mouse moves, hidden 5 s after it stopped.
@@ -366,6 +380,9 @@ namespace Kinovea.ScreenManager
             splitScreensPanel.BorderStyle = fullScreen || captureWall ? BorderStyle.None : BorderStyle.FixedSingle;
             if (fullScreen)
                 splitScreensPanel.Panel2Collapsed = !captureWall || memoCommonControlsCollapsed;
+
+            // (Swim 2.55.0) No panel of the athlete on the wall of cameras.
+            pnlScreens_Resize(this, EventArgs.Empty);
         }
 
         /// <summary>
@@ -439,8 +456,33 @@ namespace Kinovea.ScreenManager
         private void pnlScreens_Resize(object sender, EventArgs e)
         {
             // Reposition Common Controls panel so it doesn't take more space than necessary.
-            splitScreensPanel.SplitterDistance = pnlScreens.Height - 50;
+            // (Swim 2.55.0) More with the panel of the athlete above the row of the capture screens (a screen of a GoPro open).
+            int common = 50;
+            CommonControlsCapture capture = SwimCommonCapture();
+            if (capture != null)
+                common = capture.SwimLayout(pnlScreens.Height, !fullScreen && !captureWall);
+
+            try
+            {
+                splitScreensPanel.SplitterDistance = pnlScreens.Height - common;
+            }
+            catch (Exception ex) when (ex is ArgumentOutOfRangeException || ex is InvalidOperationException)
+            {
+                // Too small for now: placed again at its next size.
+            }
+
             UncoverScreens();
+        }
+
+        /// <summary>(Swim 2.55.0) The row of the capture screens when it is the one shown under the screens, else null.</summary>
+        private CommonControlsCapture SwimCommonCapture()
+        {
+            return splitScreensPanel.Panel2.Controls.Count > 0 ? splitScreensPanel.Panel2.Controls[0] as CommonControlsCapture : null;
+        }
+
+        private void CommonCapture_SwimHeightChanged(object sender, EventArgs e)
+        {
+            pnlScreens_Resize(this, EventArgs.Empty);
         }
         
         #region Screen management

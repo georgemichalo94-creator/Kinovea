@@ -1124,6 +1124,66 @@ namespace Kinovea.ScreenManager
             }
         }
 
+        /// <summary>
+        /// (2.55.0) The recordings of an athlete on a day, the first first (copies; not the parts of a continuous recording): his attempts,
+        /// the one going on included.
+        /// </summary>
+        public static List<SwimTake> DayOf(string swimmer, DateTime day)
+        {
+            if (string.IsNullOrWhiteSpace(swimmer))
+                return new List<SwimTake>();
+
+            string who = swimmer.Trim();
+            lock (locker)
+            {
+                return Data.Takes.Where(t => !t.IsPart && !t.IsContinuous && t.Start.Date == day.Date && t.Details != null &&
+                    string.Equals((t.Details.SwimmerName ?? "").Trim(), who, StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(t => t.Start).Select(t => JsonConvert.DeserializeObject<SwimTake>(JsonConvert.SerializeObject(t))).ToList();
+            }
+        }
+
+        /// <summary>(2.55.0) The latest recording (a copy; not a part of a continuous recording), null when none.</summary>
+        public static SwimTake Latest()
+        {
+            lock (locker)
+            {
+                SwimTake take = Data.Takes.Where(t => !t.IsPart).OrderByDescending(t => t.Start).FirstOrDefault();
+                return take == null ? null : JsonConvert.DeserializeObject<SwimTake>(JsonConvert.SerializeObject(take));
+            }
+        }
+
+        /// <summary>
+        /// (2.55.0) An athlete of the order one at a time becomes the athlete of the next recordings (a double click on his name under the
+        /// screens). False (and why) while the cameras record or without such an order.
+        /// </summary>
+        public static bool SetCurrent(int index, out string message)
+        {
+            if (AnyRecording())
+            {
+                message = SwimLang.T("Σταμάτησε πρώτα την εγγραφή: ο επόμενος αθλητής μετά το «Στοπ».");
+                return false;
+            }
+
+            lock (locker)
+            {
+                SwimTakeDetails next = Data.Next;
+                if (!next.HasOrder || index < 0 || index >= next.Queue.Count)
+                {
+                    message = SwimLang.T("Δεν υπάρχει σειρά αθλητών «ένας τη φορά» (📝 Στοιχεία εγγραφής).");
+                    return false;
+                }
+
+                next.Current = index;
+                next.ApplyCurrent();
+                message = string.Format(CultureInfo.InvariantCulture, SwimLang.T("✓ Τώρα: {0} ({1}/{2})"), next.SwimmerName, next.Current + 1, next.Queue.Count);
+            }
+
+            log.Debug("An athlete of the order chosen (one at a time).");
+            Save();
+            RaiseChanged();
+            return true;
+        }
+
         /// <summary>«🏁 Ολοκλήρωση συνεδρίας»: the order of the athletes is emptied (the next recordings are of one athlete each).</summary>
         public static void EndSession()
         {
@@ -1139,17 +1199,57 @@ namespace Kinovea.ScreenManager
         /// <summary>A capture screen with a camera that gives its files (a GoPro): the Wi-Fi downloads go through it.</summary>
         public static void Register(CaptureScreen screen)
         {
+            bool added = false;
             lock (locker)
             {
                 if (!screens.Contains(screen))
+                {
                     screens.Add(screen);
+                    added = true;
+                }
             }
+
+            if (added)
+                RaiseScreensChanged();
         }
 
         public static void Unregister(CaptureScreen screen)
         {
+            bool removed;
             lock (locker)
-                screens.Remove(screen);
+                removed = screens.Remove(screen);
+
+            if (removed)
+                RaiseScreensChanged();
+        }
+
+        /// <summary>(2.55.0) A screen of a GoPro came or went (the panel of the athlete under the screens). Raised on the thread of the change.</summary>
+        public static event EventHandler ScreensChanged;
+
+        /// <summary>(2.55.0) The screens of the GoPro cameras now.</summary>
+        public static int ScreenCount
+        {
+            get { lock (locker) return screens.Count; }
+        }
+
+        /// <summary>(2.55.0) The name of the camera of the first screen of a GoPro (the example of the names of the videos), "" when none.</summary>
+        public static string FirstAlias
+        {
+            get
+            {
+                CaptureScreen first;
+                lock (locker)
+                    first = screens.FirstOrDefault();
+
+                return first != null ? (first.CameraAlias ?? "") : "";
+            }
+        }
+
+        private static void RaiseScreensChanged()
+        {
+            EventHandler handler = ScreensChanged;
+            if (handler != null)
+                handler(null, EventArgs.Empty);
         }
 
         /// <summary>(2.55.0) The camera of a screen records now (its name).</summary>

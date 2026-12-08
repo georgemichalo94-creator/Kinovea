@@ -43,6 +43,9 @@ namespace Kinovea.ScreenManager
         /// <summary>(2.55.0) The window of the data of the sensor opens by itself when the log of a recording came down.</summary>
         public bool AutoResults = true;
 
+        /// <summary>(2.55.0) The panel of the athlete under the screens of the GoPro cameras in one line.</summary>
+        public bool DeckFolded;
+
         private static string FilePath
         {
             get { return Path.Combine(Software.SettingsDirectory, "SwimSensor.json"); }
@@ -244,6 +247,26 @@ namespace Kinovea.ScreenManager
         {
             get { lock (locker) return session; }
         }
+
+        /// <summary>(2.55.0) The battery of the sensor connected now (%), -1 when not known.</summary>
+        public static int Battery
+        {
+            get
+            {
+                SwimSensorSession s = Current;
+                return s != null ? s.Battery : -1;
+            }
+        }
+
+        /// <summary>(2.55.0) The calibration of the sensor connected now (null: none yet, or not connected).</summary>
+        public static SwimImuCalibration CalibrationNow
+        {
+            get
+            {
+                SwimSensorSession s = Current;
+                return s != null && s.Hello != null ? CalibrationOf(s.Hello.Serial) : null;
+            }
+        }
         #endregion
 
         #region Settings
@@ -314,6 +337,16 @@ namespace Kinovea.ScreenManager
 
             s.Save();
             Raise();
+        }
+
+        /// <summary>(2.55.0) The panel of the athlete under the screens of the GoPro cameras in one line, or whole.</summary>
+        public static void SetDeckFolded(bool folded)
+        {
+            SwimSensorSettings s = Settings;
+            lock (locker)
+                s.DeckFolded = folded;
+
+            s.Save();
         }
 
         /// <summary>Connects now (to see its battery before the recordings).</summary>

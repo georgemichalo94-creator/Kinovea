@@ -386,6 +386,52 @@ $orderNext.Current = 1
 $detailsForm = (T 'FormGoProTakeDetails').GetConstructor([Type[]]@($detT, [string], [string])).Invoke(@($orderNext, $root, 'K1'))
 Draw $detailsForm 'gt_details_order.png'
 
+# ---- (2.55.0) The panel of the athlete under the screens of the GoPro cameras (fictional): the athlete now and his attempts of today,
+# the order one at a time, the sensor, after «Στοπ» with the last recording and its files; a double click on a name makes him the
+# athlete now; folded into one line; in English; a narrow row without the last card.
+$deckT = T 'SwimGoProDeck'
+$sensorT = T 'SwimSensorAttempts'
+$orderNext.Current = 0
+$takesT::SetNext($orderNext)
+$tD = [DateTime]::Today.AddMinutes(1)
+$takesT::Started('K1', $s1, 'HERO9 Black', $tD); $takesT::Started('K2', $s2, 'HERO12 Black', $tD)
+$takesT::Stopped('K1', $tD.AddSeconds(8.4)); $takesT::Stopped('K2', $tD.AddSeconds(8.4))
+$tD2 = [DateTime]::Today.AddMinutes(5)
+$takesT::Started('K1', $s1, 'HERO9 Black', $tD2); $takesT::Started('K2', $s2, 'HERO12 Black', $tD2)
+$takesT::Stopped('K1', $tD2.AddSeconds(7.2)); $takesT::Stopped('K2', $tD2.AddSeconds(7.2))
+$dayTakes = @($takesT::DayOf('Αθλητής Δείγμα', [DateTime]::Today))
+$latest = $takesT::Latest()
+Check ($dayTakes.Count -eq 2 -and $null -ne $latest -and $latest.Start -eq $tD2 -and $dayTakes[1].Id -eq $latest.Id) ('the attempts of today of the athlete now: ' + $dayTakes.Count + ', the latest last')
+$together = [System.IO.Path]::Combine($work, 'together-sample.mp4')
+[System.IO.File]::WriteAllBytes($together, [byte[]]@(0))
+$takesT::SetTogether($latest.Id, $together)
+[System.IO.File]::WriteAllBytes((T 'SwimSensorReport')::OutputPath($together), [byte[]]@(0))
+function DeckPicture([string]$file, [int]$w, [int]$h) {
+  $deck = [Activator]::CreateInstance($deckT)
+  $bmp = New-Object System.Drawing.Bitmap $w, $h
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  try {
+    $deck.Rebuild()
+    $deck.Draw($g, [System.Drawing.Rectangle]::new(0, 0, $w, $h))
+    if ($out) { $bmp.Save([System.IO.Path]::Combine($out, $file), [System.Drawing.Imaging.ImageFormat]::Png) }
+    return @{ Next = $deck.PartPlace(0); Details = $deck.PartPlace(1); Fold = $deck.PartPlace(2); Sensor = $deck.PartPlace(3); Pdf = $deck.PartPlace(7); Takes = $deck.PartPlace(8); Row0 = $deck.PartPlace(100); Row2 = $deck.PartPlace(102) }
+  } finally { $g.Dispose(); $bmp.Dispose(); $deck.Dispose() }
+}
+$p = DeckPicture 'gt_deck.png' 1880 370
+Check (-not $p.Next.IsEmpty -and -not $p.Details.IsEmpty -and -not $p.Row0.IsEmpty -and -not $p.Row2.IsEmpty -and -not $p.Fold.IsEmpty -and -not $p.Sensor.IsEmpty -and -not $p.Pdf.IsEmpty -and -not $p.Takes.IsEmpty) 'the panel of the athlete: «⏭ Επόμενος αθλητής», the details, the order, the sensor, the files of the last recording, folding'
+$msg = ''
+Check ($takesT::SetCurrent(2, [ref]$msg) -and $takesT::Next.Athlete -eq 'Αθλήτρια Δείγμα Β' -and $takesT::Next.Current -eq 2) ('a double click on a name of the order: ' + $msg)
+$null = $takesT::SetCurrent(0, [ref]$msg)
+$sensorT::SetDeckFolded($true)
+$p = DeckPicture 'gt_deck_folded.png' 1880 46
+Check (-not $p.Fold.IsEmpty -and $p.Next.IsEmpty -and $p.Row0.IsEmpty) 'folded: one line with its arrow'
+$sensorT::SetDeckFolded($false)
+$p = DeckPicture 'gt_deck_narrow.png' 1180 330
+Check (-not $p.Next.IsEmpty -and -not $p.Sensor.IsEmpty -and $p.Takes.IsEmpty) 'a narrow row: the athlete, the order and the sensor (after «Στοπ» left out)'
+$lang.GetProperty('English').SetValue($null, $true)
+$null = DeckPicture 'gt_deck_en.png' 1880 370
+$lang.GetProperty('English').SetValue($null, $false)
+
 try { [System.IO.Directory]::Delete($work, $true) } catch { }
 if ($fails -gt 0) { Write-Output ("$fails checks failed"); exit 1 }
 Write-Output 'GoPro recordings and videos: all checks passed'

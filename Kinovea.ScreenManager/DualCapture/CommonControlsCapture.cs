@@ -70,6 +70,9 @@ namespace Kinovea.ScreenManager
 
         // (Swim 2.27.0) The row drawn in the colors of Kinovea Swim (the buttons of the designer stay, hidden).
         private SwimCaptureBar bar;
+
+        // (Swim 2.55.0) The panel of the athlete above the row, while a screen of a GoPro is open.
+        private SwimGoProDeck deck;
         #endregion
 
         public CommonControlsCapture()
@@ -89,6 +92,58 @@ namespace Kinovea.ScreenManager
             bar.PartClicked += Bar_PartClicked;
             Controls.Add(bar);
             bar.BringToFront();
+
+            // (Swim 2.55.0) The panel of the athlete (technique, one athlete at a time) above the row: the row then asks for more room.
+            deck = new SwimGoProDeck();
+            deck.Dock = DockStyle.Top;
+            deck.Visible = false;
+            deck.HeightWanted += (s, e) => RaiseSwimHeightChanged();
+            Controls.Add(deck);
+            bar.BringToFront();
+            SwimGoProTakes.ScreensChanged += SwimGoProTakes_ScreensChanged;
+            Disposed += (s, e) => SwimGoProTakes.ScreensChanged -= SwimGoProTakes_ScreensChanged;
+        }
+
+        /// <summary>(Swim 2.55.0) The row wants more or less room: the panel of the athlete shown, hidden or folded.</summary>
+        public event EventHandler SwimHeightChanged;
+
+        /// <summary>
+        /// (Swim 2.55.0) The height of the row in the room of the screens: the bar, and the panel of the athlete above it when a screen
+        /// of a GoPro is open and the panel is allowed (not in full screen nor on the wall of cameras), when the screens keep room enough.
+        /// </summary>
+        public int SwimLayout(int room, bool deckAllowed)
+        {
+            int row = 50;
+            if (deck == null)
+                return row;
+
+            int wanted = deckAllowed ? deck.WantedHeight(room) : 0;
+            if (wanted > 0 && room - row - wanted < 240)
+                wanted = 0;
+
+            if (wanted > 0)
+                deck.Height = wanted;
+
+            deck.Visible = wanted > 0;
+            return row + wanted;
+        }
+
+        private void SwimGoProTakes_ScreensChanged(object sender, EventArgs e)
+        {
+            try
+            {
+                if (IsHandleCreated && !IsDisposed)
+                    BeginInvoke(new Action(RaiseSwimHeightChanged));
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        private void RaiseSwimHeightChanged()
+        {
+            if (SwimHeightChanged != null)
+                SwimHeightChanged(this, EventArgs.Empty);
         }
 
         public void RefreshUICulture()
