@@ -72,10 +72,47 @@ namespace Kinovea.ScreenManager
         /// </summary>
         public List<SwimTakeAthlete> Queue = new List<SwimTakeAthlete>();
 
-        /// <summary>(2.22.0) A continuous recording of the athletes of the order (never a race).</summary>
+        /// <summary>
+        /// (2.55.0) The order is of athletes one at a time: each attempt a recording of its own of the athlete of the order now
+        /// (`Current`), as many as wanted, «⏭ Επόμενος αθλητής» between them. False: one continuous recording of all of them (2.22.0;
+        /// the orders kept before 2.55.0).
+        /// </summary>
+        public bool OneAtATime;
+
+        /// <summary>(2.55.0) The place in the order of the athlete of the next recordings (one at a time).</summary>
+        public int Current;
+
+        /// <summary>(2.22.0) A continuous recording of the athletes of the order (never a race; (2.55.0) not an order one at a time).</summary>
         public bool IsContinuous
         {
-            get { return !IsRace && Queue != null && Queue.Count > 0; }
+            get { return !IsRace && Queue != null && Queue.Count > 0 && !OneAtATime; }
+        }
+
+        /// <summary>(2.55.0) An order of athletes one at a time (not a race): the next recordings are of its athlete now.</summary>
+        [JsonIgnore]
+        public bool HasOrder
+        {
+            get { return !IsRace && OneAtATime && Queue != null && Queue.Count > 0; }
+        }
+
+        /// <summary>(2.55.0) The athlete of the order now (one at a time), null without such an order.</summary>
+        [JsonIgnore]
+        public SwimTakeAthlete CurrentAthlete
+        {
+            get { return HasOrder ? Queue[Math.Max(0, Math.Min(Queue.Count - 1, Current))] : null; }
+        }
+
+        /// <summary>(2.55.0) The athlete of the order now in the fields of the details (one at a time); the place kept within the order.</summary>
+        public void ApplyCurrent()
+        {
+            if (!HasOrder)
+                return;
+
+            Current = Math.Max(0, Math.Min(Queue.Count - 1, Current));
+            SwimTakeAthlete a = Queue[Current];
+            AthleteId = (a.AthleteId ?? "").Trim();
+            Athlete = (a.Athlete ?? "").Trim();
+            Club = (a.Club ?? "").Trim();
         }
 
         /// <summary>(2.22.0) The details of one athlete of the order (null: none, named afterwards), without an order of their own.</summary>
@@ -83,6 +120,8 @@ namespace Kinovea.ScreenManager
         {
             SwimTakeDetails d = Clone();
             d.Queue = new List<SwimTakeAthlete>();
+            d.OneAtATime = false;
+            d.Current = 0;
             d.AthleteId = athlete != null ? (athlete.AthleteId ?? "").Trim() : "";
             d.Athlete = athlete != null ? (athlete.Athlete ?? "").Trim() : "";
             d.Club = athlete != null ? (athlete.Club ?? "").Trim() : "";
@@ -210,7 +249,9 @@ namespace Kinovea.ScreenManager
                 if (who.Length == 0)
                     return KindName + " · " + SwimLang.T("χωρίς αθλητή");
 
-                return (string.IsNullOrWhiteSpace(AthleteId) ? "" : AthleteId.Trim() + " ") + who + " · " + KindName;
+                // (2.55.0) An order one at a time: the place of the athlete in it.
+                string place = HasOrder ? string.Format(CultureInfo.InvariantCulture, " · {0}/{1}", Math.Max(0, Math.Min(Queue.Count - 1, Current)) + 1, Queue.Count) : "";
+                return (string.IsNullOrWhiteSpace(AthleteId) ? "" : AthleteId.Trim() + " ") + who + " · " + KindName + place;
             }
         }
     }
@@ -470,7 +511,12 @@ namespace Kinovea.ScreenManager
                 return;
 
             lock (locker)
+            {
                 Data.Next = details.Clone();
+
+                // (2.55.0) An order one at a time: the athlete of its place now is the athlete of the next recordings.
+                Data.Next.ApplyCurrent();
+            }
 
             Save();
             RaiseChanged();
@@ -517,6 +563,16 @@ namespace Kinovea.ScreenManager
                 if (created)
                 {
                     take = new SwimTake { Start = commandTime, Details = d.Next.Clone() };
+
+                    // (2.55.0) An order one at a time: a recording of its athlete now, without the order itself.
+                    if (take.Details.HasOrder)
+                    {
+                        take.Details.ApplyCurrent();
+                        take.Details.Queue = new List<SwimTakeAthlete>();
+                        take.Details.OneAtATime = false;
+                        take.Details.Current = 0;
+                    }
+
                     d.Takes.Add(take);
                 }
 
@@ -1011,6 +1067,61 @@ namespace Kinovea.ScreenManager
             }
 
             Save();
+        }
+
+        /// <summary>
+        /// (2.55.0) «⏭ Επόμενος αθλητής» between the recordings of an order one at a time: the next athlete of the order is the athlete
+        /// of the next recordings. False (and why in `message`) without such an order, while a camera records, or at its end.
+        /// </summary>
+        public static bool NextInOrder(out string message)
+        {
+            if (AnyRecording())
+            {
+                message = SwimLang.T("Σταμάτησε πρώτα την εγγραφή: ο επόμενος αθλητής μετά το «Στοπ».");
+                return false;
+            }
+
+            lock (locker)
+            {
+                SwimTakeDetails next = Data.Next;
+                if (!next.HasOrder)
+                {
+                    message = SwimLang.T("Δεν υπάρχει σειρά αθλητών «ένας τη φορά» (📝 Στοιχεία εγγραφής).");
+                    return false;
+                }
+
+                if (next.Current >= next.Queue.Count - 1)
+                {
+                    message = string.Format(CultureInfo.InvariantCulture, SwimLang.T("Τέλος της σειράς: ο {0} είναι ο τελευταίος ({1}/{1})."), next.SwimmerName, next.Queue.Count);
+                    return false;
+                }
+
+                next.Current++;
+                next.ApplyCurrent();
+                message = string.Format(CultureInfo.InvariantCulture, SwimLang.T("✓ Τώρα: {0} ({1}/{2})"), next.SwimmerName, next.Current + 1, next.Queue.Count);
+            }
+
+            log.Debug("The next athlete of the order (one at a time).");
+            Save();
+            RaiseChanged();
+            return true;
+        }
+
+        /// <summary>
+        /// (2.55.0) The recordings of an athlete on a day before a moment (by the name of the swimmer; not the parts of a continuous
+        /// recording): the attempts before it. DateTime.MaxValue: all those of the day (the next recording is one more).
+        /// </summary>
+        public static int AttemptsBefore(string swimmer, DateTime day, DateTime before)
+        {
+            if (string.IsNullOrWhiteSpace(swimmer))
+                return 0;
+
+            string who = swimmer.Trim();
+            lock (locker)
+            {
+                return Data.Takes.Count(t => !t.IsPart && !t.IsContinuous && t.Start.Date == day.Date && t.Start < before && t.Details != null &&
+                    string.Equals((t.Details.SwimmerName ?? "").Trim(), who, StringComparison.OrdinalIgnoreCase));
+            }
         }
 
         /// <summary>«🏁 Ολοκλήρωση συνεδρίας»: the order of the athletes is emptied (the next recordings are of one athlete each).</summary>

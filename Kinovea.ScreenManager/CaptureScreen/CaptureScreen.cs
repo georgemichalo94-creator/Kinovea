@@ -1086,6 +1086,12 @@ namespace Kinovea.ScreenManager
             return SwimGoProTakes.NextAthlete(DateTime.Now, out message);
         }
 
+        /// <summary>(Swim 2.55.0) «⏭ Επόμενος αθλητής» between the recordings of an order one at a time. False (and why) when not taken.</summary>
+        public bool View_NextInOrder(out string message)
+        {
+            return SwimGoProTakes.NextInOrder(out message);
+        }
+
         /// <summary>
         /// (Swim 2.22.0) «📣»: the start signal of the computer («Take your marks», ~2 s, the horn), only when the user presses it; kept with
         /// the recording going on. False while one plays.

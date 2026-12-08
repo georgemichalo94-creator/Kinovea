@@ -43,6 +43,10 @@ namespace Kinovea.ScreenManager
         private string loading = "";
         private volatile bool dirty;
         private readonly List<KeyValuePair<RectangleF, Action>> links = new List<KeyValuePair<RectangleF, Action>>();
+
+        // (2.55.0) What «⏭ Επόμενος αθλητής» of the header said, for a few seconds.
+        private string nextNote = "";
+        private DateTime nextNoteUntil = DateTime.MinValue;
         private float scale = 1f;
         private PointF shift = PointF.Empty;
 
@@ -364,12 +368,30 @@ namespace Kinovea.ScreenManager
         private void Header(Graphics g, Model m)
         {
             SwimTake take = m.Take;
+
+            // (2.55.0) The attempt: its number among those of the athlete that day, and its kind.
+            string attempt = SwimLang.Upper(SwimLang.T("Προσπάθεια"));
+            if (take != null)
+            {
+                if (take.Details != null && !take.Details.IsRace)
+                {
+                    string swimmer = take.Details.SwimmerName;
+                    if (swimmer.Length > 0)
+                        attempt += " " + (SwimGoProTakes.AttemptsBefore(swimmer, take.Start, take.Start) + 1).ToString(CultureInfo.InvariantCulture);
+
+                    attempt += " · " + SwimLang.Upper(take.Details.KindName);
+                }
+
+                attempt += " · " + take.Start.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+            }
+
             using (SolidBrush amber = new SolidBrush(SwimTheme.Amber))
-                SwimTheme.Tracked(g, SwimLang.Upper(SwimLang.T("Προσπάθεια")) + (take != null ? " · " + take.Start.ToString("HH:mm:ss", CultureInfo.InvariantCulture) : ""), Px(13, FontStyle.Bold), amber, 24, 18, 0.16f);
+                SwimTheme.Tracked(g, attempt, Px(13, FontStyle.Bold), amber, 24, 18, 0.16f);
 
             string who = !string.IsNullOrEmpty(m.Who) ? m.Who :
                 take != null && take.Details != null && !string.IsNullOrWhiteSpace(take.Details.Athlete) ? take.Details.Athlete.Trim() : Path.GetFileNameWithoutExtension(m.Path);
             Say(g, who, Display(32), SwimTheme.Text, 24, 36);
+            NextAthlete(g, 24 + Width(g, who, Display(32)));
             string what = m.Describe();
             Say(g, what, Px(15), SwimTheme.Dim, 24, 80);
 
@@ -405,6 +427,64 @@ namespace Kinovea.ScreenManager
             Font lf = Px(11, FontStyle.Bold);
             using (SolidBrush dim = new SolidBrush(SwimTheme.Dim))
                 SwimTheme.Tracked(g, label, lf, dim, PageWidth - 24 - SwimTheme.TrackedWidth(g, label, lf, 0.14f), 84, 0.14f);
+        }
+
+        /// <summary>
+        /// (2.55.0) «⏭ Επόμενος αθλητής» in the header, with an order of athletes one at a time: who comes next (or what the press did,
+        /// for a few seconds). `nameEnd`: where the name of the athlete ends.
+        /// </summary>
+        private void NextAthlete(Graphics g, float nameEnd)
+        {
+            SwimTakeDetails order = SwimGoProTakes.Next;
+            if (!order.HasOrder)
+                return;
+
+            int place = Math.Max(0, Math.Min(order.Queue.Count - 1, order.Current));
+            string sub = DateTime.UtcNow < nextNoteUntil && nextNote.Length > 0 ? nextNote :
+                place + 1 < order.Queue.Count ?
+                string.Format(CultureInfo.InvariantCulture, SwimLang.T("μετά: {0} · {1} από {2}"), order.Queue[place + 1].Athlete, place + 2, order.Queue.Count) :
+                SwimLang.T("τέλος της σειράς");
+
+            float w = 390, h = 54;
+            float x = Math.Max(300, nameEnd + 36);
+            if (x + w > 740)
+                w = Math.Max(300, 740 - x);
+
+            RectangleF box = new RectangleF(x, 16, w, h);
+            float cut = 8;
+            using (GraphicsPath path = new GraphicsPath())
+            {
+                path.AddPolygon(new[] { new PointF(box.Left + cut, box.Top), new PointF(box.Right, box.Top), new PointF(box.Right, box.Bottom - cut),
+                    new PointF(box.Right - cut, box.Bottom), new PointF(box.Left, box.Bottom), new PointF(box.Left, box.Top + cut) });
+                using (SolidBrush fill = new SolidBrush(SwimTheme.AccentDark))
+                using (Pen pen = new Pen(SwimTheme.Accent, 2f))
+                {
+                    g.FillPath(fill, path);
+                    g.DrawPath(pen, path);
+                }
+            }
+
+            // ⏭: two triangles and a bar.
+            RectangleF icon = new RectangleF(box.Left + 16, box.Top + 15, 26, 24);
+            using (SolidBrush b = new SolidBrush(SwimTheme.AccentLight))
+            {
+                float tw = icon.Width * 0.4f;
+                g.FillPolygon(b, new[] { new PointF(icon.Left, icon.Top), new PointF(icon.Left + tw, icon.Top + icon.Height / 2f), new PointF(icon.Left, icon.Bottom) });
+                g.FillPolygon(b, new[] { new PointF(icon.Left + tw, icon.Top), new PointF(icon.Left + 2 * tw, icon.Top + icon.Height / 2f), new PointF(icon.Left + tw, icon.Bottom) });
+                g.FillRectangle(b, icon.Left + 2 * tw + 1, icon.Top, 3.5f, icon.Height);
+            }
+
+            using (SolidBrush ink = new SolidBrush(SwimTheme.Text))
+                SwimTheme.Tracked(g, SwimLang.Upper(SwimLang.T("Επόμενος αθλητής")), Px(18, FontStyle.Bold), ink, icon.Right + 12, box.Top + 6, 0.10f);
+            Say(g, sub, Px(13.5f), SwimTheme.AccentLight, icon.Right + 13, box.Top + 31);
+            links.Add(new KeyValuePair<RectangleF, Action>(box, () =>
+            {
+                string message;
+                SwimGoProTakes.NextInOrder(out message);
+                nextNote = message ?? "";
+                nextNoteUntil = DateTime.UtcNow.AddSeconds(4);
+                Invalidate();
+            }));
         }
 
         private void Values(Graphics g, Model m)

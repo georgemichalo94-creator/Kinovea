@@ -50,6 +50,11 @@ namespace Kinovea.ScreenManager
         private readonly Label lblQueueCount = new Label();
         private readonly Panel queuePanel = new Panel();
         private readonly ToolTip queueTips = new ToolTip();
+        private readonly RadioButton rbOneAtATime = new RadioButton();
+        private readonly RadioButton rbContinuous = new RadioButton();
+        private readonly Label lblQueueHelp = new Label();
+        private readonly Label lblFromOrder = new Label();
+        private TableLayoutPanel table;
         private readonly bool withOrder;
         private bool updating;
 
@@ -79,11 +84,16 @@ namespace Kinovea.ScreenManager
             MaximizeBox = false;
             ShowInTaskbar = false;
             AutoScaleMode = AutoScaleMode.Font;
-            Font = new Font("Segoe UI", 9f);
+            Font = SwimTheme.Ui(9f, FontStyle.Regular);
             ClientSize = new Size(1090, 740);
             KeyPreview = true;
 
-            TableLayoutPanel table = new TableLayoutPanel
+            // (2.55.0) The dark colors of the program.
+            BackColor = SwimTheme.Back;
+            ForeColor = SwimTheme.Text;
+            HandleCreated += (s, e) => SwimTheme.DarkTitleBar(Handle);
+
+            table = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 2,
@@ -141,7 +151,7 @@ namespace Kinovea.ScreenManager
             Label searchHelp = new Label
             {
                 AutoSize = true,
-                ForeColor = Color.DimGray,
+                ForeColor = SwimTheme.Faint,
                 MaximumSize = new Size(440, 0),
                 Text = SwimLang.T("Γράψε μέρος του ονόματος ή τον ΑΜ. Enter: ο πρώτος της λίστας και «Εντάξει». Διπλό κλικ: διαλέγεις άλλον.")
             };
@@ -150,7 +160,16 @@ namespace Kinovea.ScreenManager
             tbAthleteId.Width = 120;
             tbAthlete.Width = 440;
             tbClub.Width = 440;
-            AddRow(table, SwimLang.T("ΑΜ"), tbAthleteId);
+
+            // (2.55.0) The athlete of an order one at a time: said beside his number.
+            FlowLayoutPanel idPanel = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+            lblFromOrder.AutoSize = true;
+            lblFromOrder.ForeColor = SwimTheme.Accent;
+            lblFromOrder.Margin = new Padding(10, 6, 0, 0);
+            tbAthleteId.Margin = new Padding(0);
+            idPanel.Controls.Add(tbAthleteId);
+            idPanel.Controls.Add(lblFromOrder);
+            AddRow(table, SwimLang.T("ΑΜ"), idPanel);
             AddRow(table, SwimLang.T("Ονοματεπώνυμο"), tbAthlete);
             AddRow(table, SwimLang.T("Σωματείο"), tbClub);
             foreach (TextBox tb in new[] { tbAthleteId, tbAthlete, tbClub })
@@ -198,16 +217,16 @@ namespace Kinovea.ScreenManager
             raceOnly.Add(AddRow(table, "", heatLane));
 
             FlowLayoutPanel pastePanel = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-            Button btnPaste = new Button { Text = SwimLang.T("📋 Επικόλληση αποτελεσμάτων ή λίστας εκκίνησης…"), AutoSize = true };
+            Button btnPaste = new SwimButton(true) { Text = SwimLang.T("📋 Επικόλληση αποτελεσμάτων ή λίστας εκκίνησης…"), AutoSize = true, Height = 30 };
             btnPaste.Click += (s, e) => PasteList();
             lblSwimmers.AutoSize = true;
             lblSwimmers.MaximumSize = new Size(440, 0);
-            lblSwimmers.ForeColor = Color.DimGray;
+            lblSwimmers.ForeColor = SwimTheme.Dim;
             pastePanel.Controls.Add(btnPaste);
             raceOnly.Add(AddRow(table, "", pastePanel));
             AddRow(table, "", lblSwimmers);
 
-            Button btnFromAnalysis = new Button { Text = SwimLang.T("↙ Από τα στοιχεία της ανάλυσης"), AutoSize = true };
+            Button btnFromAnalysis = new SwimButton(true) { Text = SwimLang.T("↙ Από τα στοιχεία της ανάλυσης"), AutoSize = true, Height = 30 };
             btnFromAnalysis.Click += (s, e) => FromAnalysis();
             AddRow(table, "", btnFromAnalysis);
 
@@ -216,7 +235,7 @@ namespace Kinovea.ScreenManager
             tbRoot.Width = 380;
             tbRoot.Text = root ?? "";
             tbRoot.TextChanged += (s, e) => FieldsChanged();
-            Button btnRoot = new Button { Text = "…", Width = 40 };
+            Button btnRoot = new SwimButton(true) { Text = "…", Width = 40, Height = 26 };
             btnRoot.Click += (s, e) => ChooseRoot();
             rootPanel.Controls.Add(tbRoot);
             rootPanel.Controls.Add(btnRoot);
@@ -224,12 +243,12 @@ namespace Kinovea.ScreenManager
 
             lblPreview.AutoSize = true;
             lblPreview.MaximumSize = new Size(460, 0);
-            lblPreview.ForeColor = Color.FromArgb(30, 90, 140);
+            lblPreview.ForeColor = SwimTheme.AccentLight;
             AddRow(table, SwimLang.T("Το επόμενο βίντεο"), lblPreview);
 
             FlowLayoutPanel buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, Height = 44, Padding = new Padding(8) };
-            Button ok = new Button { Text = SwimLang.T("Εντάξει"), DialogResult = DialogResult.OK, Width = 100 };
-            Button cancel = new Button { Text = SwimLang.T("Άκυρο"), DialogResult = DialogResult.Cancel, Width = 100 };
+            SwimButton ok = new SwimButton(true) { Text = SwimLang.T("Εντάξει"), DialogResult = DialogResult.OK, Width = 110, Height = 30, Primary = true };
+            SwimButton cancel = new SwimButton(true) { Text = SwimLang.T("Άκυρο"), DialogResult = DialogResult.Cancel, Width = 100, Height = 30 };
             buttons.Controls.Add(cancel);
             buttons.Controls.Add(ok);
             CancelButton = cancel;
@@ -242,6 +261,7 @@ namespace Kinovea.ScreenManager
             else
                 ClientSize = new Size(660, 740);
 
+            SwimTheme.Apply(this);
             ShowDetails();
             FormClosing += (s, e) =>
             {
@@ -296,6 +316,7 @@ namespace Kinovea.ScreenManager
 
             KindChanged();
             ShowSwimmers();
+            ApplyCurrentToFields();
             ShowQueue();
             ShowPreview();
         }
@@ -337,8 +358,16 @@ namespace Kinovea.ScreenManager
         private void KindChanged()
         {
             bool race = rbRace.Checked;
+
+            // (2.55.0) The fields of a race only for a race (hidden, with their labels, for a start or a turn).
             foreach (Control c in raceOnly)
+            {
                 c.Enabled = race;
+                c.Visible = race;
+                Control label = table != null ? table.GetControlFromPosition(0, table.GetRow(c)) : null;
+                if (label != null)
+                    label.Visible = race;
+            }
 
             // (2.22.0) A race is never a continuous recording.
             queuePanel.Enabled = !race;
@@ -366,7 +395,13 @@ namespace Kinovea.ScreenManager
             }
 
             SwimTake sample = new SwimTake { Start = DateTime.Now, Details = details.Clone() };
+            sample.Details.ApplyCurrent();
             lblPreview.Text = SwimGoProTakes.TargetPath(root, sample, sampleCamera, 1);
+
+            // (2.55.0) The attempt of the athlete that the next recording is.
+            string who = sample.Details.SwimmerName;
+            if (!sample.Details.IsRace && who.Length > 0)
+                lblPreview.Text += "\n" + string.Format(CultureInfo.InvariantCulture, SwimLang.T("(η {0}η προσπάθεια του αθλητή σήμερα)"), SwimGoProTakes.AttemptsBefore(who, DateTime.Today, DateTime.MaxValue) + 1);
         }
 
         private void ShowSwimmers()
@@ -473,21 +508,36 @@ namespace Kinovea.ScreenManager
             Label title = new Label
             {
                 Dock = DockStyle.Top,
-                Height = 24,
-                Font = new Font(Font, FontStyle.Bold),
-                Text = SwimLang.T("👥 Σειρά αθλητών (συνεχόμενη εγγραφή)")
+                Height = 26,
+                Font = SwimTheme.Display(11f),
+                ForeColor = SwimTheme.Accent,
+                Text = SwimLang.T("👥 Σειρά αθλητών")
             };
-            Label help = new Label
+
+            // (2.55.0) One at a time (each attempt a recording of its own, «⏭ Επόμενος αθλητής» between them), or all in one video.
+            bool one = details.Queue == null || details.Queue.Count == 0 || details.OneAtATime;
+            details.OneAtATime = one;
+            FlowLayoutPanel modes = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 54, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+            rbOneAtATime.Text = SwimLang.T("Ένας τη φορά · ξεχωριστή εγγραφή για κάθε προσπάθεια");
+            rbContinuous.Text = SwimLang.T("Όλοι σε ένα βίντεο · συνεχόμενη εγγραφή");
+            foreach (RadioButton rb in new[] { rbOneAtATime, rbContinuous })
             {
-                Dock = DockStyle.Top,
-                Height = 96,
-                ForeColor = Color.DimGray,
-                Text = SwimLang.T("Πολλοί αθλητές στο ίδιο βίντεο, ο ένας μετά τον άλλον: βάλε τους με τη σειρά που θα κολυμπήσουν. Στην εγγραφή πατάς «⏭ Επόμενος» στο τέλος κάθε προσπάθειας· από τις κάρτες, το βίντεο κάθε κάμερας κόβεται για κάθε αθλητή. Άδεια σειρά: ένα βίντεο για τον αθλητή των πεδίων.")
-            };
+                rb.AutoSize = true;
+                rb.Margin = new Padding(0, 1, 0, 1);
+                modes.Controls.Add(rb);
+            }
+
+            rbOneAtATime.Checked = one;
+            rbContinuous.Checked = !one;
+            rbOneAtATime.CheckedChanged += (s, e) => OrderModeChanged();
+
+            lblQueueHelp.Dock = DockStyle.Top;
+            lblQueueHelp.Height = 84;
+            lblQueueHelp.ForeColor = SwimTheme.Dim;
             cbQueueEnter.Dock = DockStyle.Top;
             cbQueueEnter.Height = 26;
             cbQueueEnter.Text = SwimLang.T("Enter στην αναζήτηση: ο αθλητής μπαίνει στη σειρά");
-            cbQueueEnter.Checked = details.IsContinuous;
+            cbQueueEnter.Checked = details.Queue != null && details.Queue.Count > 0;
 
             lbQueue.Dock = DockStyle.Fill;
             lbQueue.IntegralHeight = false;
@@ -500,6 +550,9 @@ namespace Kinovea.ScreenManager
                     e.Handled = true;
                 }
             };
+
+            // (2.55.0) One at a time: a double click makes an athlete the one of the next recordings.
+            lbQueue.DoubleClick += (s, e) => MakeCurrent(lbQueue.SelectedIndex);
 
             FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 70, Padding = new Padding(0, 6, 0, 0), WrapContents = true };
             Button add = QueueButton(actions, SwimLang.T("➕ Ο αθλητής των πεδίων"), SwimLang.T("Ο αθλητής των πεδίων (ΑΜ, όνομα, σωματείο) στο τέλος της σειράς."));
@@ -522,25 +575,84 @@ namespace Kinovea.ScreenManager
                     return;
 
                 details.Queue = new List<SwimTakeAthlete>();
+                details.Current = 0;
+                lblFromOrder.Text = "";
                 ShowQueue();
                 ShowPreview();
             };
 
             lblQueueCount.Dock = DockStyle.Bottom;
             lblQueueCount.Height = 22;
-            lblQueueCount.ForeColor = Color.FromArgb(30, 90, 140);
+            lblQueueCount.ForeColor = SwimTheme.Accent;
 
             queuePanel.Controls.Add(lbQueue);
             queuePanel.Controls.Add(cbQueueEnter);
-            queuePanel.Controls.Add(help);
+            queuePanel.Controls.Add(lblQueueHelp);
+            queuePanel.Controls.Add(modes);
             queuePanel.Controls.Add(title);
             queuePanel.Controls.Add(actions);
             queuePanel.Controls.Add(lblQueueCount);
+            ShowQueueHelp();
+        }
+
+        /// <summary>(2.55.0) What the order does in its mode.</summary>
+        private void ShowQueueHelp()
+        {
+            lblQueueHelp.Text = rbOneAtATime.Checked ?
+                SwimLang.T("Ο αθλητής με ▶ είναι ο αθλητής των εγγραφών: όσες προσπάθειες θέλεις, κάθε μία ξεχωριστό βίντεο (ο αισθητήρας και τα βίντεο κατεβαίνουν μόνα τους). «⏭ Επόμενος αθλητής» στις οθόνες των καμερών: περνάς στον επόμενο. Διπλό κλικ σε όνομα: αυτός τώρα.") :
+                SwimLang.T("Πολλοί αθλητές στο ίδιο βίντεο, ο ένας μετά τον άλλον: βάλε τους με τη σειρά που θα κολυμπήσουν. Στην εγγραφή πατάς «⏭ Επόμενος» στο τέλος κάθε προσπάθειας· από τις κάρτες, το βίντεο κάθε κάμερας κόβεται για κάθε αθλητή. Άδεια σειρά: ένα βίντεο για τον αθλητή των πεδίων.");
+        }
+
+        /// <summary>(2.55.0) One at a time or all in one video.</summary>
+        private void OrderModeChanged()
+        {
+            details.OneAtATime = rbOneAtATime.Checked;
+            ShowQueueHelp();
+            ApplyCurrentToFields();
+            ShowQueue();
+            ShowPreview();
+        }
+
+        /// <summary>(2.55.0) One at a time: the athlete at this place of the order is the one of the next recordings.</summary>
+        private void MakeCurrent(int index)
+        {
+            if (!rbOneAtATime.Checked || details.Queue == null || index < 0 || index >= details.Queue.Count)
+                return;
+
+            details.Current = index;
+            ApplyCurrentToFields();
+            ShowQueue();
+            ShowPreview();
+        }
+
+        /// <summary>(2.55.0) The athlete of the order now in the fields (one at a time).</summary>
+        private void ApplyCurrentToFields()
+        {
+            if (!details.HasOrder)
+            {
+                lblFromOrder.Text = "";
+                return;
+            }
+
+            details.ApplyCurrent();
+            updating = true;
+            try
+            {
+                tbAthleteId.Text = details.AthleteId ?? "";
+                tbAthlete.Text = details.Athlete ?? "";
+                tbClub.Text = details.Club ?? "";
+            }
+            finally
+            {
+                updating = false;
+            }
+
+            lblFromOrder.Text = string.Format(CultureInfo.InvariantCulture, SwimLang.T("▶ από τη σειρά: {0}/{1}"), details.Current + 1, details.Queue.Count);
         }
 
         private Button QueueButton(FlowLayoutPanel panel, string text, string tip)
         {
-            Button b = new Button { Text = text, AutoSize = true, Margin = new Padding(0, 0, 6, 4) };
+            Button b = new SwimButton(true) { Text = text, AutoSize = true, Height = 30, Margin = new Padding(0, 0, 6, 4) };
             queueTips.SetToolTip(b, tip);
             panel.Controls.Add(b);
             return b;
@@ -551,11 +663,25 @@ namespace Kinovea.ScreenManager
             if (details.Queue == null)
                 details.Queue = new List<SwimTakeAthlete>();
 
+            // (2.55.0) One at a time: ▶ the athlete of the next recordings, and the attempts of each today.
+            bool one = rbOneAtATime.Checked;
+            int current = Math.Max(0, Math.Min(details.Queue.Count - 1, details.Current));
             int selected = lbQueue.SelectedIndex;
             lbQueue.BeginUpdate();
             lbQueue.Items.Clear();
             for (int i = 0; i < details.Queue.Count; i++)
-                lbQueue.Items.Add((i + 1).ToString(CultureInfo.InvariantCulture) + ".  " + details.Queue[i]);
+            {
+                SwimTakeAthlete a = details.Queue[i];
+                string line = (one ? (i == current ? "▶ " : "     ") : "") + (i + 1).ToString(CultureInfo.InvariantCulture) + ".  " + a;
+                if (one)
+                {
+                    int today = SwimGoProTakes.AttemptsBefore(a.Athlete, DateTime.Today, DateTime.MaxValue);
+                    if (today > 0)
+                        line += "   (" + string.Format(CultureInfo.InvariantCulture, SwimLang.T("{0} σήμερα"), today) + ")";
+                }
+
+                lbQueue.Items.Add(line);
+            }
 
             lbQueue.EndUpdate();
             if (lbQueue.Items.Count > 0)
@@ -563,6 +689,7 @@ namespace Kinovea.ScreenManager
 
             lblQueueCount.Text = details.Queue.Count == 0 ?
                 SwimLang.T("Χωρίς σειρά: ένα βίντεο για τον αθλητή των πεδίων.") :
+                one ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("{0} αθλητές · ένας τη φορά · τώρα: {1}/{0}"), details.Queue.Count, current + 1) :
                 string.Format(CultureInfo.InvariantCulture, SwimLang.T("{0} αθλητές · συνεχόμενη εγγραφή"), details.Queue.Count);
         }
 
@@ -573,6 +700,7 @@ namespace Kinovea.ScreenManager
 
             details.Queue.Add(athlete);
             cbQueueEnter.Checked = true;
+            ApplyCurrentToFields();
             ShowQueue();
             lbQueue.SelectedIndex = lbQueue.Items.Count - 1;
             ShowPreview();
@@ -614,6 +742,14 @@ namespace Kinovea.ScreenManager
             SwimTakeAthlete a = details.Queue[i];
             details.Queue.RemoveAt(i);
             details.Queue.Insert(j, a);
+
+            // (2.55.0) The athlete of the next recordings stays the same one.
+            if (details.Current == i)
+                details.Current = j;
+            else if (details.Current == j)
+                details.Current = i;
+
+            ApplyCurrentToFields();
             ShowQueue();
             lbQueue.SelectedIndex = j;
             ShowPreview();
@@ -626,6 +762,13 @@ namespace Kinovea.ScreenManager
                 return;
 
             details.Queue.RemoveAt(i);
+
+            // (2.55.0) The athlete of the next recordings stays the same one (the next of the order when he leaves it).
+            if (i < details.Current)
+                details.Current--;
+
+            details.Current = Math.Max(0, Math.Min(Math.Max(0, details.Queue.Count - 1), details.Current));
+            ApplyCurrentToFields();
             ShowQueue();
             ShowPreview();
         }
@@ -674,6 +817,7 @@ namespace Kinovea.ScreenManager
                 foreach (SwimTakeAthlete a in read)
                     details.Queue.Add(a);
 
+                ApplyCurrentToFields();
                 ShowQueue();
                 ShowPreview();
                 if (read.Count == 0)

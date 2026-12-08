@@ -3759,6 +3759,28 @@ namespace Kinovea.ScreenManager
             { "Ταχύτητα, ρολάρισμα, ισχίο, χεριές: αισθητήρας", "Speed, roll, hips, strokes: sensor" },
             { "ΡΟΛΑΡΙΣΜΑ", "ROLL" },
             { "ΙΣΧΙΟ", "HIPS" },
+            // (2.55.0) The order of the athletes one at a time, «⏭ Επόμενος αθλητής».
+            { "Σταμάτησε πρώτα την εγγραφή: ο επόμενος αθλητής μετά το «Στοπ».", "Stop the recording first: the next athlete after \"Stop\"." },
+            { "Δεν υπάρχει σειρά αθλητών «ένας τη φορά» (📝 Στοιχεία εγγραφής).", "There is no order of athletes \"one at a time\" (📝 Recording details)." },
+            { "Τέλος της σειράς: ο {0} είναι ο τελευταίος ({1}/{1}).", "End of the order: {0} is the last one ({1}/{1})." },
+            { "✓ Τώρα: {0} ({1}/{2})", "✓ Now: {0} ({1}/{2})" },
+            { "⏭ Επόμενος αθλητής", "⏭ Next athlete" },
+            { "Οι επόμενες εγγραφές του επόμενου της σειράς: {0} ({1}/{2}).", "The next recordings of the next one of the order: {0} ({1}/{2})." },
+            { "Τέλος της σειράς: αυτός είναι ο τελευταίος αθλητής.", "End of the order: this is the last athlete." },
+            { " · {0}η", " · #{0}" },
+            { "Επόμενος αθλητής", "Next athlete" },
+            { "Τώρα: {0} ({1}/{2}).", "Now: {0} ({1}/{2})." },
+            { "Πάτησε: οι επόμενες εγγραφές του {0} ({1}/{2}).", "Press: the next recordings of {0} ({1}/{2})." },
+            { "👥 Σειρά αθλητών", "👥 Order of the athletes" },
+            { "Ένας τη φορά · ξεχωριστή εγγραφή για κάθε προσπάθεια", "One at a time · a recording of its own for each attempt" },
+            { "Όλοι σε ένα βίντεο · συνεχόμενη εγγραφή", "All in one video · continuous recording" },
+            { "Ο αθλητής με ▶ είναι ο αθλητής των εγγραφών: όσες προσπάθειες θέλεις, κάθε μία ξεχωριστό βίντεο (ο αισθητήρας και τα βίντεο κατεβαίνουν μόνα τους). «⏭ Επόμενος αθλητής» στις οθόνες των καμερών: περνάς στον επόμενο. Διπλό κλικ σε όνομα: αυτός τώρα.", "The athlete with ▶ is the athlete of the recordings: as many attempts as you want, each a video of its own (the sensor and the videos come down by themselves). «⏭ Next athlete» on the screens of the cameras: on to the next one. Double click on a name: this one now." },
+            { "▶ από τη σειρά: {0}/{1}", "▶ from the order: {0}/{1}" },
+            { "{0} σήμερα", "{0} today" },
+            { "{0} αθλητές · ένας τη φορά · τώρα: {1}/{0}", "{0} athletes · one at a time · now: {1}/{0}" },
+            { "(η {0}η προσπάθεια του αθλητή σήμερα)", "(attempt {0} of the athlete today)" },
+            { "μετά: {0} · {1} από {2}", "next: {0} · {1} of {2}" },
+            { "τέλος της σειράς", "end of the order" },
         };
     }
 }

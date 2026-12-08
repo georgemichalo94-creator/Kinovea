@@ -292,7 +292,7 @@ function WifiList([object[]]$entries) {
   return ,($filesT::FromRemote($media.GetMethod('ParseList', $all).Invoke($null, @($json))))
 }
 function TakeList([object[]]$items) {
-  $l = [Activator]::CreateInstance(([type]'System.Collections.Generic.List`1').MakeGenericType((T 'SwimTake')))
+  $l = [Activator]::CreateInstance($takesT::Takes.GetType())
   foreach ($i in $items) { $l.Add($i) }
   return ,$l
 }
@@ -325,6 +325,36 @@ Check ($foundU.Count -eq 1 -and $foundU[0].Files[0].Name -eq 'GX010082.MP4' -and
 Check ($filesT::Match($takeQ, 'K2', $listU).Count -eq 0) 'without the recordings already found: not taken'
 $takesT::Remove([string[]]@($takeP.Id, $takeQ[0].Id))
 
+# ---- (2.55.0) An order of athletes one at a time (fictional): each attempt a recording of its own of the athlete of the order now,
+# «⏭ Επόμενος αθλητής» between them; an order kept before 2.55.0 (without the mode) stays a continuous recording.
+$athT = T 'SwimTakeAthlete'
+function Athlete([string]$id, [string]$name) { $x = [Activator]::CreateInstance($athT); $x.AthleteId = $id; $x.Athlete = $name; $x.Club = 'Όμιλος Δείγμα'; return $x }
+$ord = Details 'turn' '' '' ''
+foreach ($p in @(@('900101', 'Αθλητής Δείγμα'), @('900102', 'Αθλήτρια Δείγμα'), @('900103', 'Αθλήτρια Δείγμα Β'))) { $ord.Queue.Add((Athlete $p[0] $p[1])) }
+Check ($ord.IsContinuous -and -not $ord.HasOrder) 'an order without the mode (kept before 2.55.0): a continuous recording, as before'
+$ord.OneAtATime = $true
+$takesT::SetNext($ord)
+$nx = $takesT::Next
+Check (-not $nx.IsContinuous -and $nx.HasOrder -and $nx.Athlete -eq 'Αθλητής Δείγμα' -and $nx.AthleteId -eq '900101') ('one at a time: the first of the order is the athlete of the next recordings: ' + $nx.Summary)
+$tO1 = $t0.AddMinutes(140)
+$takesT::Started('K1', $s1, 'HERO9 Black', $tO1); $takesT::Started('K2', $s2, 'HERO12 Black', $tO1)
+$takesT::Stopped('K1', $tO1.AddSeconds(12)); $takesT::Stopped('K2', $tO1.AddSeconds(12))
+$takesT::Started('K1', $s1, 'HERO9 Black', $tO1.AddMinutes(2)); $takesT::Stopped('K1', $tO1.AddMinutes(2).AddSeconds(10))
+$tk = @($takesT::Takes | Where-Object { $_.Start -ge $tO1 })
+Check ($tk.Count -eq 2 -and @($tk | Where-Object { $_.IsContinuous -or $_.IsPart }).Count -eq 0 -and $tk[0].Cameras.Count -eq 2) 'two attempts: two recordings of their own (not continuous, no parts)'
+Check (@($tk | Where-Object { $_.Details.Athlete -eq 'Αθλητής Δείγμα' -and $_.Details.Queue.Count -eq 0 }).Count -eq 2) 'each recording of the athlete of the order, without the order itself'
+Check ($takesT::AttemptsBefore('Αθλητής Δείγμα', $tO1, [DateTime]::MaxValue) -eq 2 -and $takesT::AttemptsBefore('Αθλητής Δείγμα', $tO1, $tO1.AddMinutes(1)) -eq 1) 'the attempts of the athlete that day: 2 (1 before the second)'
+$msg = ''
+Check ($takesT::NextInOrder([ref]$msg) -and $takesT::Next.Athlete -eq 'Αθλήτρια Δείγμα' -and $takesT::Next.Current -eq 1) ('«⏭ Επόμενος αθλητής»: ' + $msg)
+$takesT::Started('K1', $s1, 'HERO9 Black', $tO1.AddMinutes(5)); $takesT::Stopped('K1', $tO1.AddMinutes(5).AddSeconds(9))
+Check (@($takesT::Takes | Where-Object { $_.Start -eq $tO1.AddMinutes(5) })[0].Details.Athlete -eq 'Αθλήτρια Δείγμα') 'the next recording is of the next athlete'
+$null = $takesT::NextInOrder([ref]$msg)
+Check (-not $takesT::NextInOrder([ref]$msg) -and $takesT::Next.Athlete -eq 'Αθλήτρια Δείγμα Β') ('at the end of the order: no further (' + $msg + ')')
+Check ($takesT::Next.Summary.EndsWith('3/3')) ('the button says the place in the order: ' + $takesT::Next.Summary)
+$orderNext = $takesT::Next
+$takesT::Remove([string[]]@($takesT::Takes | Where-Object { $_.Start -ge $tO1 } | ForEach-Object { $_.Id }))
+$takesT::SetNext((Details 'start' '900002' 'ΔΕΥΤΕΡΟ ΠΑΡΑΔΕΙΓΜΑ' 'Α.Ο. Δοκιμής'))
+
 # ---- The names stay in Greek with the English interface.
 $lang = T 'SwimLang'
 $lang.GetProperty('English').SetValue($null, $true)
@@ -352,6 +382,9 @@ $detailsForm = (T 'FormGoProTakeDetails').GetConstructor([Type[]]@($detT, [strin
 Draw $detailsForm 'gt_details_race.png'
 $detailsForm = (T 'FormGoProTakeDetails').GetConstructor([Type[]]@($detT, [string], [string])).Invoke(@((Details 'turn' '900001' 'Παράδειγμα Αθλητής' 'Ν.Ο. Δοκιμής'), $root, 'K1'))
 Draw $detailsForm 'gt_details_turn.png'
+$orderNext.Current = 1
+$detailsForm = (T 'FormGoProTakeDetails').GetConstructor([Type[]]@($detT, [string], [string])).Invoke(@($orderNext, $root, 'K1'))
+Draw $detailsForm 'gt_details_order.png'
 
 try { [System.IO.Directory]::Delete($work, $true) } catch { }
 if ($fails -gt 0) { Write-Output ("$fails checks failed"); exit 1 }

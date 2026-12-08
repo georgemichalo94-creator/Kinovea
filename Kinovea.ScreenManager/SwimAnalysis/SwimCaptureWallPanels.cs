@@ -605,7 +605,7 @@ namespace Kinovea.ScreenManager
     public sealed class SwimCaptureBar : Control
     {
         public const int PartRecord = 0, PartGrab = 1, PartSnapshot = 2, PartSwap = 3, PartWall = 4, PartFolder = 5, PartSignal = 6, PartReport = 7,
-            PartAutoStop = 8, PartSensor = 9, PartCount = 10;
+            PartAutoStop = 8, PartSensor = 9, PartNext = 10, PartCount = 11;
 
         /// <summary>(2.55.0) The motion sensor can be reached (the Bluetooth of Windows): its button, with its state.</summary>
         public bool SensorAvailable;
@@ -646,6 +646,20 @@ namespace Kinovea.ScreenManager
             timer.Interval = 100;
             timer.Tick += (s, e) => Invalidate();
             SwimSensorAttempts.Changed += Sensor_Changed;
+            SwimGoProTakes.Changed += Takes_Changed;
+        }
+
+        /// <summary>(2.55.0) The details of the next recordings changed (the athlete of the order): the row shows it.</summary>
+        private void Takes_Changed(object sender, EventArgs e)
+        {
+            try
+            {
+                if (IsHandleCreated && !IsDisposed)
+                    BeginInvoke(new Action(Invalidate));
+            }
+            catch (InvalidOperationException)
+            {
+            }
         }
 
         /// <summary>(2.55.0) The sensor moved on (from its own thread): the row shows it.</summary>
@@ -728,6 +742,18 @@ namespace Kinovea.ScreenManager
                 return;
 
             int part = Hit(e.Location);
+
+            // (2.55.0) «⏭ Επόμενος αθλητής»: here (what happened in its tip).
+            if (part == PartNext)
+            {
+                string message;
+                SwimGoProTakes.NextInOrder(out message);
+                tip = message;
+                toolTip.Show(message, this, e.Location.X, Math.Max(0, e.Location.Y - 40), 3000);
+                Invalidate();
+                return;
+            }
+
             if (part >= 0 && PartEnabled(part) && PartClicked != null)
                 PartClicked(part);
         }
@@ -737,6 +763,7 @@ namespace Kinovea.ScreenManager
             if (disposing)
             {
                 SwimSensorAttempts.Changed -= Sensor_Changed;
+                SwimGoProTakes.Changed -= Takes_Changed;
                 timer.Stop();
                 timer.Dispose();
                 toolTip.Dispose();
@@ -788,6 +815,18 @@ namespace Kinovea.ScreenManager
                 case PartSensor: return SwimSensorAttempts.On ? SwimSensorAttempts.Status :
                     SwimLang.T("Αισθητήρας κίνησης (Movesense) στον κολυμβητή: γράφει με τις κάμερες και κατεβαίνει μόλις βγει από το νερό. Πάτησε για να τον ενεργοποιήσεις και να διαλέξεις ποιον.");
                 case PartSwap: return SwimLang.T("Οι δύο οθόνες αλλάζουν θέση.");
+                case PartNext:
+                    {
+                        SwimTakeDetails d = SwimGoProTakes.Next;
+                        if (!d.HasOrder)
+                            return null;
+
+                        int place = Math.Max(0, Math.Min(d.Queue.Count - 1, d.Current));
+                        string now = string.Format(CultureInfo.InvariantCulture, SwimLang.T("Τώρα: {0} ({1}/{2})."), d.SwimmerName, place + 1, d.Queue.Count);
+                        return place + 1 < d.Queue.Count ?
+                            now + "\n" + string.Format(CultureInfo.InvariantCulture, SwimLang.T("Πάτησε: οι επόμενες εγγραφές του {0} ({1}/{2})."), d.Queue[place + 1].Athlete, place + 2, d.Queue.Count) :
+                            now + "\n" + SwimLang.T("Τέλος της σειράς: αυτός είναι ο τελευταίος αθλητής.");
+                    }
                 case PartReport: return ReportOn ? SwimLang.T("Η αναφορά των προσπαθειών. Πάτησε για τις κάμερες.") :
                     SwimLang.T("Η αναφορά των προσπαθειών: η ταχύτητα κατά μήκος της πισίνας και οι χρόνοι των τελευταίων 5.");
                 case PartAutoStop: return AutoStopOn ? SwimLang.T("Η εγγραφή σταματά μόνη της 2 s μετά την τελευταία γραμμή (το πολύ 25 s μετά την κόρνα). Πάτησε για να το σβήσεις.") :
@@ -903,6 +942,18 @@ namespace Kinovea.ScreenManager
                     wallLeft = autoLeft;
                 }
 
+                // (2.55.0) «⏭ Επόμενος αθλητής» of an order one at a time, between the recordings, left of the parts of the right.
+                SwimTakeDetails nextDetails = SwimGoProTakes.Next;
+                bool nextShown = !recording && nextDetails.HasOrder;
+                string nextText = SwimLang.Upper(SwimLang.T("Επόμενος αθλητής"));
+                if (nextShown)
+                {
+                    float nextWidth = SwimTheme.TrackedWidth(g, nextText, font, 0.08f) + 52 * s;
+                    float nextLeft = Math.Max(x + 8 * s, wallLeft - 12 * s - nextWidth);
+                    next[PartNext] = new RectangleF(nextLeft, top, nextWidth, height);
+                    wallLeft = nextLeft;
+                }
+
                 // (2.55.0) The motion sensor, left of the parts of the right.
                 string sensorShort = SensorAvailable ? SwimSensorAttempts.Short : "";
                 string sensorText = sensorName + (sensorShort.Length > 0 ? "  " + sensorShort : "");
@@ -989,6 +1040,21 @@ namespace Kinovea.ScreenManager
 
                 if (!next[PartSensor].IsEmpty)
                     DrawSensor(g, next[PartSensor], sensorText, font, hover == PartSensor, s);
+
+                if (!next[PartNext].IsEmpty)
+                {
+                    DrawButton(g, next[PartNext], SwimTheme.AccentDark, SwimTheme.Accent, SwimTheme.Text, nextText, font, s, (gg, icon, ink) =>
+                    {
+                        // ⏭: two triangles and a bar.
+                        using (SolidBrush b = new SolidBrush(SwimTheme.AccentLight))
+                        {
+                            float w = icon.Width * 0.4f;
+                            gg.FillPolygon(b, new[] { new PointF(icon.Left, icon.Top), new PointF(icon.Left + w, icon.Top + icon.Height / 2f), new PointF(icon.Left, icon.Bottom) });
+                            gg.FillPolygon(b, new[] { new PointF(icon.Left + w, icon.Top), new PointF(icon.Left + 2 * w, icon.Top + icon.Height / 2f), new PointF(icon.Left + w, icon.Bottom) });
+                            gg.FillRectangle(b, icon.Left + 2 * w + 0.5f * s, icon.Top, Math.Max(1.5f, icon.Width * 0.14f), icon.Height);
+                        }
+                    }, hover == PartNext);
+                }
 
                 if (wallParts)
                 {

@@ -702,8 +702,12 @@ namespace Kinovea.ScreenManager
             if (presenter == null || btnNextAthlete == null)
                 return;
 
+            // (2.55.0) While a continuous recording goes on: the next part; else the next athlete of an order one at a time.
             string message;
-            bool ok = presenter.View_NextAthlete(out message);
+            SwimTake open;
+            int parts;
+            SwimTake current = recording ? SwimGoProTakes.Continuous(out open, out parts) : null;
+            bool ok = current != null ? presenter.View_NextAthlete(out message) : presenter.View_NextInOrder(out message);
             Flash(btnNextAthlete, ok);
             toolTips.SetToolTip(btnNextAthlete, message);
         }
@@ -820,7 +824,25 @@ namespace Kinovea.ScreenManager
                     ShowGoProButton(b, !continuous);
             }
 
-            ShowGoProButton(btnNextAthlete, continuous);
+            // (2.55.0) An order of athletes one at a time: «⏭ Επόμενος αθλητής» between the recordings.
+            bool order = !continuous && !recording && next.HasOrder;
+            ShowGoProButton(btnNextAthlete, continuous || order);
+            if (btnNextAthlete != null && !btnNextAthlete.IsDisposed)
+            {
+                btnNextAthlete.Text = continuous ? SwimLang.T("⏭ Επόμενος") : SwimLang.T("⏭ Επόμενος αθλητής");
+                if (order)
+                {
+                    int place = Math.Max(0, Math.Min(next.Queue.Count - 1, next.Current));
+                    toolTips.SetToolTip(btnNextAthlete, place + 1 < next.Queue.Count ?
+                        string.Format(CultureInfo.InvariantCulture, SwimLang.T("Οι επόμενες εγγραφές του επόμενου της σειράς: {0} ({1}/{2})."), next.Queue[place + 1].Athlete, place + 2, next.Queue.Count) :
+                        SwimLang.T("Τέλος της σειράς: αυτός είναι ο τελευταίος αθλητής."));
+                }
+                else
+                {
+                    toolTips.SetToolTip(btnNextAthlete, SwimLang.T("Στο τέλος της προσπάθειας του αθλητή: τελειώνει το κομμάτι του, αρχίζει του επόμενου της σειράς (και το «επόμενο» ενός presenter)."));
+                }
+            }
+
             ShowGoProButton(btnSignal, true);
             ShowGoProButton(btnUndoAthlete, continuous && current.Marks != null && current.Marks.Count > 0);
             ShowGoProButton(btnEndSession, !continuous && next.IsContinuous);
@@ -838,7 +860,12 @@ namespace Kinovea.ScreenManager
             else
             {
                 string summary = next.Summary;
-                string shown = summary.Length > 34 ? summary.Substring(0, 33) + "…" : summary;
+
+                // (2.55.0) The attempt of the athlete that the next recording is (the recordings of the day of the same athlete).
+                if (!next.IsRace && !next.IsContinuous && next.SwimmerName.Length > 0)
+                    summary += string.Format(CultureInfo.InvariantCulture, SwimLang.T(" · {0}η"), SwimGoProTakes.AttemptsBefore(next.SwimmerName, DateTime.Today, DateTime.MaxValue) + 1);
+
+                string shown = summary.Length > 44 ? summary.Substring(0, 43) + "…" : summary;
                 button.Text = "📝 " + shown;
                 SwimTakeDetails sample = next.IsContinuous ? next.ForAthlete(next.Queue[0]) : next;
                 string root = SwimGoProTakes.Root;
