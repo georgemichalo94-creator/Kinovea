@@ -30,6 +30,7 @@ namespace Kinovea.ScreenManager
         private static readonly object locker = new object();
         private static Process starting;
         private static DateTime startedAt = DateTime.MinValue;
+        private static string first;
         private static string waiting;
         private static System.Threading.Timer poll;
 
@@ -121,15 +122,16 @@ namespace Kinovea.ScreenManager
                     if (starting != null && !starting.HasExited && DateTime.Now - startedAt < TimeSpan.FromSeconds(60))
                     {
                         waiting = path;
-                        if (poll == null)
-                            poll = new System.Threading.Timer(Poll, null, 1000, 1000);
-
                         return;
                     }
 
                     string exe = Application.ExecutablePath;
                     starting = Process.Start(new ProcessStartInfo(exe, Arguments(path)) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) });
                     startedAt = DateTime.Now;
+                    first = path;
+                    waiting = null;
+                    if (poll == null)
+                        poll = new System.Threading.Timer(Poll, null, 1000, 1000);
                 }
 
                 log.Debug("The window of the videos of the recordings started on a video.");
@@ -148,27 +150,35 @@ namespace Kinovea.ScreenManager
             }
         }
 
-        /// <summary>The window started: the video asked meanwhile goes to it as soon as it is shown (it shows its first video first).</summary>
+        /// <summary>
+        /// The window started: the video asked meanwhile goes to it as soon as it is shown (it shows its first video first). A window
+        /// that does not show within 60 s is stopped (it never showed: nothing of the user in it) and the video goes to the player of
+        /// Windows.
+        /// </summary>
         private static void Poll(object state)
         {
             string path;
+            string firstPath;
             Process process;
             lock (locker)
             {
                 path = waiting;
+                firstPath = first;
                 process = starting;
             }
 
             try
             {
-                IntPtr window = path == null ? IntPtr.Zero : FindWindow(null, Title);
-                bool late = process == null || process.HasExited || DateTime.Now - startedAt > TimeSpan.FromSeconds(60);
-                if (path != null && window == IntPtr.Zero && !late)
+                IntPtr window = FindWindow(null, Title);
+                bool exited = process == null || process.HasExited;
+                bool late = DateTime.Now - startedAt > TimeSpan.FromSeconds(60);
+                if (window == IntPtr.Zero && !exited && !late)
                     return;
 
                 lock (locker)
                 {
                     waiting = null;
+                    first = null;
                     if (poll != null)
                     {
                         poll.Dispose();
@@ -177,9 +187,34 @@ namespace Kinovea.ScreenManager
                 }
 
                 if (window != IntPtr.Zero)
-                    Send(window, path);
-                else if (path != null)
-                    log.Error("The window of the videos of the recordings did not show: a video not sent to it.");
+                {
+                    log.DebugFormat("The window of the videos of the recordings shown after {0:0} s.", (DateTime.Now - startedAt).TotalSeconds);
+                    if (path != null)
+                        Send(window, path);
+
+                    return;
+                }
+
+                if (!exited)
+                {
+                    log.Error("The window of the videos of the recordings did not show in 60 s: stopped, the video in the player of Windows.");
+                    try
+                    {
+                        process.Kill();
+                    }
+                    catch (Exception e)
+                    {
+                        log.Error("Could not stop the window of the videos.", e);
+                    }
+                }
+                else
+                {
+                    log.Error("The window of the videos of the recordings closed before it showed: the video in the player of Windows.");
+                }
+
+                string video = path ?? firstPath;
+                if (!string.IsNullOrEmpty(video) && File.Exists(video))
+                    Process.Start(new ProcessStartInfo(video) { UseShellExecute = true });
             }
             catch (Exception e)
             {

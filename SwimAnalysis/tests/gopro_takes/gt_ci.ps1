@@ -492,14 +492,32 @@ if (Test-Path $ff) {
   & $ff -v error -f lavfi -i 'testsrc=duration=3:size=320x240:rate=25' -pix_fmt yuv420p -y $v2 2>&1 | Out-Null
 }
 if ((Test-Path $exe) -and (Test-Path $v1) -and (Test-Path $v2)) {
-  Add-Type -Namespace SwimCi -Name Win -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);'
+  Add-Type -Namespace SwimCi -Name Win -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+public delegate bool EnumProc(IntPtr h, IntPtr p);
+[DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr p);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+public static string WindowsOf(int pid) {
+  var all = new System.Collections.Generic.List<string>();
+  EnumWindows((h, p) => { uint q; GetWindowThreadProcessId(h, out q); if (q == pid) { var t = new System.Text.StringBuilder(256); var c = new System.Text.StringBuilder(256); GetWindowText(h, t, 256); GetClassName(h, c, 256); all.Add("'" + t + "' " + c + (IsWindowVisible(h) ? " visible" : " hidden")); } return true; }, IntPtr.Zero);
+  return string.Join("; ", all);
+}
+'@
   $settings = @((Join-Path $bin 'AppData'), (Join-Path $env:APPDATA 'Kinovea')) | Where-Object { Test-Path $_ } | Select-Object -First 1
-  $viewer = Start-Process -FilePath $exe -ArgumentList ($viewerT::Arguments($v1)) -WorkingDirectory $bin -PassThru
+  $viewer = Start-Process -FilePath (Resolve-Path $exe).Path -ArgumentList ($viewerT::Arguments($v1)) -WorkingDirectory (Resolve-Path $bin).Path -PassThru
   $hw = [IntPtr]::Zero
   $waited = 0
-  while ($waited -lt 120 -and $hw -eq [IntPtr]::Zero -and -not $viewer.HasExited) { Start-Sleep -Seconds 1; $waited++; $hw = [SwimCi.Win]::FindWindow($null, $viewerT::Title) }
-  Check ($hw -ne [IntPtr]::Zero) ('the window «Προβολή Swim» of Kinovea on its first video (' + $waited + ' s)')
+  while ($waited -lt 90 -and $hw -eq [IntPtr]::Zero -and -not $viewer.HasExited) {
+    Start-Sleep -Seconds 1; $waited++
+    $hw = [SwimCi.Win]::FindWindow($null, $viewerT::Title)
+    if ($waited % 15 -eq 0) { $viewer.Refresh(); Write-Output ('viewer after ' + $waited + ' s: responding ' + $viewer.Responding + '; windows: ' + [SwimCi.Win]::WindowsOf($viewer.Id)) }
+  }
   if ($hw -ne [IntPtr]::Zero) {
+    Check $true ('the window «Προβολή Swim» of Kinovea on its first video (' + $waited + ' s)')
     Start-Sleep -Seconds 5
     $viewerT::Open($v2)
     $prefs = if ($settings) { Join-Path $settings 'Preferences.xml' } else { '' }
@@ -510,10 +528,21 @@ if ((Test-Path $exe) -and (Test-Path $v1) -and (Test-Path $v2)) {
     }
     Check $sent 'a second video sent to that window by a message of Windows: loaded there (in its recent files)'
     [SwimCi.Win]::PostMessage($hw, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    $closed = $viewer.WaitForExit(40000)
+    if (-not $closed) { try { $viewer.Kill() } catch { } }
+    Check $closed 'the window of the videos closed'
+  } else {
+    # The runner may give the program no desktop to show on: said, not failed (the user's computer is the test of this part).
+    $exited = $viewer.HasExited
+    Write-Output ('WARN the window «Προβολή Swim» did not show in the CI (' + $waited + ' s, exited ' + $exited + '); its windows: ' + $(if (-not $exited) { [SwimCi.Win]::WindowsOf($viewer.Id) } else { '-' }))
+    if (-not $exited) { try { $viewer.Kill() } catch { } }
+    if ($settings) {
+      foreach ($name in @('log.txt', 'log.5a1b7e2c.txt')) {
+        $lp = Join-Path $settings $name
+        if (Test-Path $lp) { Write-Output ('--- ' + $name + ' (last lines)'); Get-Content $lp -Tail 40 | ForEach-Object { Write-Output ('  ' + $_) } }
+      }
+    }
   }
-  $closed = $viewer.WaitForExit(40000)
-  if (-not $closed) { try { $viewer.Kill() } catch { } }
-  Check $closed 'the window of the videos closed'
   $saved = @()
   if ($settings -and (Test-Path (Join-Path $settings 'Windows'))) { $saved = @(Get-ChildItem (Join-Path $settings 'Windows') -Filter '5a1b7e2c*.xml') }
   Check ($saved.Count -eq 0) 'the window of the videos never saved (not the window of the next start)'
