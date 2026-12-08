@@ -22,7 +22,8 @@ namespace Kinovea.ScreenManager
 {
     /// <summary>
     /// (2.55.0) The data of the motion sensor of an attempt right after it (its log came down once the swimmer was out of the water),
-    /// while the videos of the recording come down behind: the speed of the hips with its band, the distance, the roll of the pelvis,
+    /// while the videos of the recording come down behind: the speed of the hips with its band, the path of the hips from the side
+    /// (else the distance), the roll of the pelvis,
     /// the hips across the swim (their path in a cycle, as seen from behind), the values of the attempt. The sensor alone for now:
     /// what needs the video is an estimate, marked «≈» (set by the video when the videos are there). At the bottom the videos of the
     /// recording coming down by themselves (SwimTakeAutoVideos). It opens by itself after the stop (the menu of the sensor); one window,
@@ -348,7 +349,8 @@ namespace Kinovea.ScreenManager
                 Header(g, m);
                 Values(g, m);
                 SpeedChart(g, m);
-                DistanceChart(g, m);
+                if (!PathChart(g, m))
+                    DistanceChart(g, m);
                 RollChart(g, m);
                 Hips(g, m);
                 Downloads(g, m);
@@ -580,6 +582,269 @@ namespace Kinovea.ScreenManager
             }
 
             Say(g, SwimLang.T("με το βίντεο: ακριβώς στα 5 · 10 · 15 · 20 · 25 μ."), Px(12.5f), SwimTheme.Dim, p.Area.Left + 12, p.Area.Top + 2);
+        }
+
+        /// <summary>
+        /// (2.55.0) The path of the hips from the side, in the place of the distance (mockup P6): their height from where they were at
+        /// the signal (else at the first movement; m) over how far they went forward from there (≈ m: the sensor alone), the surface
+        /// (≈: a little over their level in the swim), the block of a dive, the signal, the hips into the water, the deepest point and
+        /// the breakout; from the breakout on, the level of the swim with the up and down of each cycle. False, nothing drawn, without
+        /// a path (the distance is drawn instead).
+        /// </summary>
+        private bool PathChart(Graphics g, Model m)
+        {
+            SwimImuAnalysis a = m.A;
+            int n = a.T.Length;
+            if (a.Height.Length != n || a.Distance.Length != n || double.IsNaN(a.SwimLevel) || double.IsNaN(a.Deepest) || double.IsNaN(a.DeepestTime))
+                return false;
+
+            List<int> path = new List<int>();
+            for (int i = 0; i < n; i++)
+            {
+                if (!double.IsNaN(a.Height[i]) && a.T[i] <= m.End)
+                    path.Add(i);
+            }
+
+            if (path.Count < 20)
+                return false;
+
+            double surface = a.SwimLevel + SwimImuAnalysis.SwimUnderSurface;
+            bool dive = !double.IsNaN(a.Entry) && surface <= -0.25;
+            double blockTop = Math.Min(surface + 0.75, -0.25);
+            double high = Math.Max(0, path.Max(i => a.Height[i])), low = Math.Min(surface, path.Min(i => a.Height[i]));
+            if (dive)
+                high = Math.Max(high, blockTop);
+            double maxX = path.Max(i => a.Distance[i]);
+
+            RectangleF box = new RectangleF(24, 560, 1198, 234);
+            Card(g, box, Color.FromArgb(9, 17, 29), Color.FromArgb(30, 60, 80));
+            string caps = SwimLang.Upper(SwimLang.T("Τροχιά ισχίου"));
+            Font tf = Px(13, FontStyle.Bold);
+            using (SolidBrush amber = new SolidBrush(SwimTheme.Amber))
+                SwimTheme.Tracked(g, caps, tf, amber, box.X + 18, box.Y + 12, 0.14f);
+            string unit = SwimLang.T("από το πλάι") + "  ·  " + (m.FromHorn ? SwimLang.T("0: το ισχίο στο σήμα") : SwimLang.T("0: το ισχίο στην πρώτη κίνηση")) +
+                "  ·  " + SwimLang.T("ύψος m, απόσταση ≈ m");
+            Say(g, unit, Px(13), SwimTheme.Dim, box.X + 18 + SwimTheme.TrackedWidth(g, caps, tf, 0.14f) + 12, box.Y + 10);
+
+            // How far down: from the signal, and ≈ under the surface.
+            string right = string.Format(m.FromHorn ? SwimLang.T("{0} m κάτω από το σήμα") : SwimLang.T("{0} m κάτω από την αρχή"), (-a.Deepest).ToString("0.00", CultureInfo.InvariantCulture));
+            if (surface - a.Deepest > 0.02)
+                right += "  ·  " + string.Format(SwimLang.T("≈ {0} m κάτω από την επιφάνεια"), (surface - a.Deepest).ToString("0.00", CultureInfo.InvariantCulture));
+            Font rf = Px(13, FontStyle.Bold);
+            Say(g, right, rf, SwimTheme.Text, box.Right - 18 - Width(g, right, rf), box.Y + 10);
+
+            // The scales: room over the highest and under the lowest for the names of the marks.
+            RectangleF area = new RectangleF(box.X + 64, box.Y + 40, box.Width - 84, box.Height - 70);
+            const float topRoom = 30f, bottomRoom = 26f;
+            double perMetre = (area.Height - topRoom - bottomRoom) / Math.Max(0.5, high - low);
+            double y0 = high + topRoom / perMetre, y1 = low - bottomRoom / perMetre;
+            double x0 = dive ? -1.3 : -0.4, x1 = Math.Max(5, Math.Ceiling(maxX / 5 - 1e-9) * 5);
+            Func<double, float> X = x => area.Left + (float)((x - x0) / (x1 - x0) * area.Width);
+            Func<double, float> Y = y => area.Top + (float)((y0 - y) / (y0 - y1) * area.Height);
+
+            // The water under the surface, the grid, the axes.
+            float ys = Y(surface);
+            if (ys < area.Bottom)
+            {
+                using (SolidBrush water = new SolidBrush(Color.FromArgb(11, 33, 50)))
+                    g.FillRectangle(water, area.Left, Math.Max(area.Top, ys), area.Width, area.Bottom - Math.Max(area.Top, ys));
+            }
+
+            Font sf = Px(11);
+            double step = y0 - y1 > 4 ? 1.0 : 0.5;
+            using (Pen grid = new Pen(SwimTheme.GridLine))
+            using (Pen zeroLine = new Pen(Color.FromArgb(40, 90, 110)))
+            {
+                for (double v = Math.Ceiling(y1 / step) * step; v <= y0 + 1e-9; v += step)
+                {
+                    float gy = Y(v);
+                    bool zero = Math.Abs(v) < 1e-9;
+                    g.DrawLine(zero ? zeroLine : grid, area.Left, gy, area.Right, gy);
+                    string s = zero ? "0" : (v > 0 ? "+" : "") + v.ToString("0.0", CultureInfo.InvariantCulture);
+                    Say(g, s, sf, SwimTheme.Dim, area.Left - 8 - Width(g, s, sf), gy - 8);
+                }
+            }
+
+            using (Pen tick = new Pen(SwimTheme.Faint))
+            {
+                for (double metres = 0; metres <= x1 + 1e-9; metres += 5)
+                {
+                    float px = X(metres);
+                    g.DrawLine(tick, px, area.Bottom, px, area.Bottom + 4);
+                    string s = metres.ToString("0", CultureInfo.InvariantCulture);
+                    Say(g, s + (Math.Abs(metres - x1) < 1e-9 ? " m" : ""), sf, SwimTheme.Faint, px - Width(g, s, sf) / 2, area.Bottom + 6);
+                }
+            }
+
+            List<RectangleF> taken = new List<RectangleF>();
+            if (ys > area.Top && ys < area.Bottom)
+            {
+                using (Pen line = new Pen(Color.FromArgb(70, 140, 170)))
+                    g.DrawLine(line, area.Left, ys, area.Right, ys);
+                string s = SwimLang.T("επιφάνεια ≈");
+                Font lf = Px(11.5f);
+                RectangleF r = new RectangleF(area.Right - 6 - Width(g, s, lf), ys - 18, Width(g, s, lf), 15);
+                Say(g, s, lf, SwimTheme.Dim, r.X, r.Y);
+                taken.Add(r);
+            }
+
+            if (dive)
+            {
+                float bx0 = X(-1.2), bx1 = X(-0.1), bt = Y(blockTop);
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(30, 58, 74)))
+                    g.FillRectangle(b, bx0, bt, bx1 - bx0, ys - bt);
+                using (Pen p = new Pen(Color.FromArgb(60, 100, 120)))
+                    g.DrawRectangle(p, bx0, bt, bx1 - bx0, ys - bt);
+                Font bf = Px(10.5f);
+                Say(g, SwimLang.T("βατήρας"), bf, SwimTheme.Dim, bx0 + 3, bt + 2);
+                taken.Add(new RectangleF(bx0, bt, bx1 - bx0, ys - bt));
+            }
+
+            // The path.
+            List<PointF> curve = new List<PointF>();
+            for (int k = 0; k < path.Count; k += 2)
+                curve.Add(new PointF(X(a.Distance[path[k]]), Y(a.Height[path[k]])));
+            Curve(g, curve, SwimTheme.AccentPale, 2, false, 0);
+
+            // The marks: the start, the hips into the water (a dive), the deepest, the breakout; then the swim.
+            int first = path[0];
+            PointF start = new PointF(X(a.Distance[first]), Y(a.Height[first]));
+            PointF entry = PointF.Empty, deepest, breakout = PointF.Empty;
+            double entryX = double.NaN, entryT = double.NaN;
+            if (dive)
+            {
+                for (int k = 1; k < path.Count; k++)
+                {
+                    int i = path[k], j = path[k - 1];
+                    if (a.T[i] > a.DeepestTime)
+                        break;
+
+                    if (a.Height[j] > surface && a.Height[i] <= surface)
+                    {
+                        double f = (a.Height[j] - surface) / Math.Max(1e-9, a.Height[j] - a.Height[i]);
+                        entryX = a.Distance[j] + f * (a.Distance[i] - a.Distance[j]);
+                        entryT = a.T[j] + f * (a.T[i] - a.T[j]);
+                        entry = new PointF(X(entryX), ys);
+                        break;
+                    }
+                }
+            }
+
+            double deepX = SwimImuAnalysis.Interp(a.T, a.Distance, a.DeepestTime);
+            deepest = new PointF(X(deepX), Y(a.Deepest));
+            double breakX = double.NaN, breakH = double.NaN;
+            if (!double.IsNaN(a.Breakout))
+            {
+                breakX = SwimImuAnalysis.Interp(a.T, a.Distance, a.Breakout);
+                breakH = a.HeightAt(a.Breakout);
+                if (!double.IsNaN(breakH))
+                    breakout = new PointF(X(breakX), Y(breakH));
+            }
+
+            Dot(g, start);
+            if (!double.IsNaN(entryX))
+                Dot(g, entry);
+            Dot(g, deepest);
+            if (!double.IsNaN(breakH))
+                Dot(g, breakout);
+
+            Mark(g, taken, curve, area, m.FromHorn ? SwimLang.T("Σήμα") : SwimLang.T("Αρχή"), "",
+                new Spot(start.X + 8, Y(high) - 26), new Spot(start.X + 10, start.Y - 22), new Spot(start.X + 10, start.Y + 8));
+            if (!double.IsNaN(entryX))
+            {
+                string v = "≈ " + entryX.ToString("0.0", CultureInfo.InvariantCulture) + " m  ·  " + (entryT - m.Origin).ToString("0.00", CultureInfo.InvariantCulture) + " s";
+                Mark(g, taken, curve, area, SwimLang.T("Το ισχίο στο νερό"), v,
+                    new Spot(entry.X + 12, ys - 20), new Spot(entry.X + 12, ys + 6), new Spot(entry.X - 12, ys - 20, true));
+            }
+
+            string dv = "≈ " + deepX.ToString("0.0", CultureInfo.InvariantCulture) + " m  ·  " + (a.DeepestTime - m.Origin).ToString("0.00", CultureInfo.InvariantCulture) + " s";
+            Mark(g, taken, curve, area, SwimLang.T("Το βαθύτερο"), dv,
+                new Spot(deepest.X - 24, deepest.Y + 7), new Spot(deepest.X + 12, deepest.Y - 7), new Spot(deepest.X - 12, deepest.Y + 7, true));
+            if (!double.IsNaN(breakH))
+            {
+                string bv = "≈ " + breakX.ToString("0.0", CultureInfo.InvariantCulture) + " m  ·  " + (a.Breakout - m.Origin).ToString("0.00", CultureInfo.InvariantCulture) + " s";
+                Mark(g, taken, curve, area, SwimLang.T("Έξοδος"), bv,
+                    new Spot(breakout.X + 10, breakout.Y + 6), new Spot(breakout.X + 10, ys - 20), new Spot(breakout.X - 10, breakout.Y + 6, true));
+            }
+
+            if (!double.IsNaN(a.HeaveSwim) && !double.IsNaN(breakH))
+            {
+                string s = SwimLang.T("κολύμβηση: το πάνω - κάτω κάθε κύκλου") + " (" + (a.HeaveSwim * 100).ToString("0.0", CultureInfo.InvariantCulture) + " cm)";
+                Font nf = Px(11.5f);
+                float w = Width(g, s, nf), yl = Y(a.SwimLevel);
+                RectangleF r = Free(taken, curve, area, new SizeF(w, 15), new PointF(area.Right - 10 - w, yl + 8), new PointF(area.Right - 10 - w, ys - 38));
+                if (!r.IsEmpty)
+                {
+                    Say(g, s, nf, SwimTheme.Faint, r.X, r.Y);
+                    taken.Add(r);
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>(2.55.0) A mark on the path of the hips.</summary>
+        private static void Dot(Graphics g, PointF p)
+        {
+            using (SolidBrush fill = new SolidBrush(SwimTheme.Amber))
+            using (Pen ring = new Pen(Color.FromArgb(9, 17, 29), 2f))
+            {
+                g.FillEllipse(fill, p.X - 5, p.Y - 5, 10, 10);
+                g.DrawEllipse(ring, p.X - 5, p.Y - 5, 10, 10);
+            }
+        }
+
+        /// <summary>(2.55.0) A place for the name of a mark: its top left, or its top right (EndsAt).</summary>
+        private struct Spot
+        {
+            public readonly float X, Y;
+            public readonly bool EndsAt;
+
+            public Spot(float x, float y, bool endsAt = false)
+            {
+                X = x;
+                Y = y;
+                EndsAt = endsAt;
+            }
+        }
+
+        /// <summary>
+        /// (2.55.0) The name of a mark (amber capitals) and its values after it, at the first of the places given where it hides neither
+        /// the path nor another name (else at the first).
+        /// </summary>
+        private void Mark(Graphics g, List<RectangleF> taken, List<PointF> curve, RectangleF area, string name, string values, params Spot[] places)
+        {
+            Font nf = Px(11, FontStyle.Bold), vf = Px(12);
+            string caps = SwimLang.Upper(name);
+            float nw = SwimTheme.TrackedWidth(g, caps, nf, 0.08f), w = nw + (string.IsNullOrEmpty(values) ? 0 : 8 + Width(g, values, vf));
+            PointF[] tops = places.Select(p => new PointF(p.EndsAt ? p.X - w : p.X, p.Y)).ToArray();
+            RectangleF r = Free(taken, curve, area, new SizeF(w, 16), tops);
+            if (r.IsEmpty)
+                r = new RectangleF(tops[0], new SizeF(w, 16));
+            using (SolidBrush amber = new SolidBrush(SwimTheme.Amber))
+                SwimTheme.Tracked(g, caps, nf, amber, r.X, r.Y + 1, 0.08f);
+            if (!string.IsNullOrEmpty(values))
+                Say(g, values, vf, SwimTheme.Dim, r.X + nw + 8, r.Y);
+            taken.Add(r);
+        }
+
+        /// <summary>The first place where a box of this size stays in the area and hides neither the path nor what is taken; empty: none.</summary>
+        private static RectangleF Free(List<RectangleF> taken, List<PointF> curve, RectangleF area, SizeF size, params PointF[] places)
+        {
+            foreach (PointF p in places)
+            {
+                RectangleF r = new RectangleF(p, size);
+                if (r.Left < area.Left - 2 || r.Right > area.Right + 2 || r.Top < area.Top - 4 || r.Bottom > area.Bottom + 2)
+                    continue;
+
+                RectangleF grown = RectangleF.Inflate(r, 4, 2);
+                if (taken.Any(t => t.IntersectsWith(grown)) || curve.Any(c => grown.Contains(c)))
+                    continue;
+
+                return r;
+            }
+
+            return RectangleF.Empty;
         }
 
         private void RollChart(Graphics g, Model m)

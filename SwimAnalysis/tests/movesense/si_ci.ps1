@@ -802,14 +802,17 @@ public static class SynthSwim
       ', ' + (R2 ($deepErr * 100)) + ' cm off), the path to the breakout within ' + (R2 ($rmsZ * 100)) + ' cm, the swim at ' + (R2 (-$anP.SwimLevel)) + ' m under the signal')
   }
 
-  # ---- (2.55.0) The window of the data of the sensor right after the stop (a dive with its hips), drawn.
+  # ---- (2.55.0) The window of the data of the sensor right after the stop (a dive with its hips, its path from the side), drawn; and
+  # of a dive that does not go on down, and of a start from the water (no block, no signal).
   if ($out) {
-    try {
-      $pg = [SynthSwim]::Make($false, 4, 0.7, [double[]]@(0.0, 0.0, 0.0), [double[]]@(0.03, -0.02, 0.04), 0.025, 0.02, 0.10)
-      $file = [System.IO.Path]::Combine($out, 'sensor-results.png')
-      [SynthSwim]::Page($pg, $file)
-      Check ([System.IO.File]::Exists($file) -and (Get-Item $file).Length -gt 50000) ('the window of the data of the sensor right after the stop, drawn: ' + [System.IO.Path]::GetFileName($file) + ' (' + [Math]::Round((Get-Item $file).Length / 1024) + ' kB)')
-    } catch { Check $false ('the window of the data of the sensor: ' + (Cause $_.Exception)) }
+    foreach ($pc in @(@('sensor-results.png', $false, $true), @('sensor-results-shallow.png', $false, $false), @('sensor-results-push.png', $true, $false))) {
+      try {
+        $pg = [SynthSwim]::Make($pc[1], 4, 0.7, [double[]]@(0.0, 0.0, 0.0), [double[]]@(0.03, -0.02, 0.04), 0.025, 0.02, 0.10, $pc[2])
+        $file = [System.IO.Path]::Combine($out, $pc[0])
+        [SynthSwim]::Page($pg, $file)
+        Check ([System.IO.File]::Exists($file) -and (Get-Item $file).Length -gt 50000) ('the window of the data of the sensor right after the stop, drawn: ' + [System.IO.Path]::GetFileName($file) + ' (' + [Math]::Round((Get-Item $file).Length / 1024) + ' kB)')
+      } catch { Check $false ('the window of the data of the sensor (' + $pc[0] + '): ' + (Cause $_.Exception)) }
+    }
   }
 
   # ---- (2.55.0) Two horns in a recording (a false start, the horn again): each beep a camera heard paired with its own horn on the
