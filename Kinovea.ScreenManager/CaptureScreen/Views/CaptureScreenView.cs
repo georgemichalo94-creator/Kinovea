@@ -809,6 +809,29 @@ namespace Kinovea.ScreenManager
                 lblRecordsOnCamera.ForeColor = SwimTheme.Dim;
 
             SwimTheme.Apply(pnlControls);
+
+            // The place of the screens around this one too (its borders and the gap between two screens), now and when it moves.
+            DarkenContainers();
+            ParentChanged += (s, e) => DarkenContainers();
+        }
+
+        /// <summary>
+        /// (Swim 2.55.0) The panels that hold the screens of the cameras in the dark of the program, up to the place of all the screens
+        /// (not further: the rest of the window keeps its colors).
+        /// </summary>
+        private void DarkenContainers()
+        {
+            Control p = Parent;
+            while (p != null && !(p is Form))
+            {
+                if (p is Panel || p is SplitContainer || p is UserControl)
+                    p.BackColor = SwimTheme.Back;
+
+                if (p.GetType().Name == "ScreenManagerUserInterface")
+                    break;
+
+                p = p.Parent;
+            }
         }
 
         /// <summary>(Swim 2.55.0) A flat button of the second line in the dark colors (with the screen of a GoPro).</summary>

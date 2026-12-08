@@ -542,6 +542,11 @@ namespace Kinovea.ScreenManager
             lbQueue.Dock = DockStyle.Fill;
             lbQueue.IntegralHeight = false;
             lbQueue.HorizontalScrollbar = true;
+
+            // (2.55.0) Drawn in the dark colors: ▶ the athlete of the next recordings (one at a time), the chosen line in the accent.
+            lbQueue.DrawMode = DrawMode.OwnerDrawFixed;
+            lbQueue.ItemHeight = 24;
+            lbQueue.DrawItem += DrawQueueItem;
             lbQueue.KeyDown += (s, e) =>
             {
                 if (e.KeyCode == Keys.Delete)
@@ -593,6 +598,30 @@ namespace Kinovea.ScreenManager
             queuePanel.Controls.Add(actions);
             queuePanel.Controls.Add(lblQueueCount);
             ShowQueueHelp();
+        }
+
+        /// <summary>(2.55.0) A line of the order: ▶ and bright for the athlete of the next recordings (one at a time), the chosen one in the accent.</summary>
+        private void DrawQueueItem(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= lbQueue.Items.Count)
+                return;
+
+            bool chosen = (e.State & DrawItemState.Selected) != 0;
+            bool now = rbOneAtATime.Checked && details.Queue != null && e.Index == Math.Max(0, Math.Min(details.Queue.Count - 1, details.Current));
+            using (SolidBrush back = new SolidBrush(chosen ? SwimTheme.AccentDark : SwimTheme.Input))
+                e.Graphics.FillRectangle(back, e.Bounds);
+
+            if (now)
+            {
+                float cy = e.Bounds.Top + e.Bounds.Height / 2f;
+                using (SolidBrush mark = new SolidBrush(SwimTheme.Accent))
+                    e.Graphics.FillPolygon(mark, new[] { new PointF(e.Bounds.Left + 6, cy - 6), new PointF(e.Bounds.Left + 16, cy), new PointF(e.Bounds.Left + 6, cy + 6) });
+            }
+
+            Rectangle text = new Rectangle(e.Bounds.Left + 22, e.Bounds.Top, e.Bounds.Width - 24, e.Bounds.Height);
+            using (Font f = new Font(lbQueue.Font, now ? FontStyle.Bold : FontStyle.Regular))
+                TextRenderer.DrawText(e.Graphics, Convert.ToString(lbQueue.Items[e.Index], CultureInfo.InvariantCulture), f, text,
+                    now || chosen ? SwimTheme.Text : SwimTheme.Dim, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
         /// <summary>(2.55.0) What the order does in its mode.</summary>
@@ -672,7 +701,7 @@ namespace Kinovea.ScreenManager
             for (int i = 0; i < details.Queue.Count; i++)
             {
                 SwimTakeAthlete a = details.Queue[i];
-                string line = (one ? (i == current ? "▶ " : "     ") : "") + (i + 1).ToString(CultureInfo.InvariantCulture) + ".  " + a;
+                string line = (i + 1).ToString(CultureInfo.InvariantCulture) + ".  " + a;
                 if (one)
                 {
                     int today = SwimGoProTakes.AttemptsBefore(a.Athlete, DateTime.Today, DateTime.MaxValue);
@@ -685,7 +714,7 @@ namespace Kinovea.ScreenManager
 
             lbQueue.EndUpdate();
             if (lbQueue.Items.Count > 0)
-                lbQueue.SelectedIndex = Math.Max(0, Math.Min(lbQueue.Items.Count - 1, selected));
+                lbQueue.SelectedIndex = one && selected < 0 ? current : Math.Max(0, Math.Min(lbQueue.Items.Count - 1, selected));
 
             lblQueueCount.Text = details.Queue.Count == 0 ?
                 SwimLang.T("Χωρίς σειρά: ένα βίντεο για τον αθλητή των πεδίων.") :
