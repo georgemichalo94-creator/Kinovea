@@ -57,6 +57,12 @@ public class SynthAttempt
 public static class SynthSwim
 {
     const double G = 9.80665;
+
+    /// <summary>
+    /// (2.55.0) The gyroscope as a real one gives it: the rate of each moment (from the turn between the samples on either side);
+    /// else the turn to the next sample (as the checks before the path of the hips were made with).
+    /// </summary>
+    public static bool RateOfTheMoment;
     static double S(double x) { x = Math.Max(0, Math.Min(1, x)); return x * x * (3 - 2 * x); }
     static double[,] Rx(double a) { double c = Math.Cos(a), s = Math.Sin(a); return new double[,] { { 1, 0, 0 }, { 0, c, -s }, { 0, s, c } }; }
     static double[,] Ry(double a) { double c = Math.Cos(a), s = Math.Sin(a); return new double[,] { { c, 0, s }, { 0, 1, 0 }, { -s, 0, c } }; }
@@ -239,7 +245,12 @@ public static class SynthSwim
             }
             double[] fb = MulT(R[i], aw);
             double[] om = new double[3];
-            if (i < n - 1)
+            if (RateOfTheMoment && i > 0 && i < n - 1)
+            {
+                double[,] dR = Mul(Transpose(R[i - 1]), R[i + 1]);
+                om[0] = (dR[2, 1] - dR[1, 2]) / 4 * fs; om[1] = (dR[0, 2] - dR[2, 0]) / 4 * fs; om[2] = (dR[1, 0] - dR[0, 1]) / 4 * fs;
+            }
+            else if (i < n - 1)
             {
                 double[,] dR = Mul(Transpose(R[i]), R[i + 1]);
                 om[0] = (dR[2, 1] - dR[1, 2]) / 2 * fs; om[1] = (dR[0, 2] - dR[2, 0]) / 2 * fs; om[2] = (dR[1, 0] - dR[0, 1]) / 2 * fs;
@@ -872,6 +883,8 @@ public static class SynthSwim
     @('a deep dive', $true, [double[]]@(0.03, -0.02, 0.04), $null, $true),
     @('a deep dive, a zero of 0.3 – 0.4 m/s² calibrated', $true, [double[]]@(0.3, -0.2, 0.4), [double[]]@(0.29, -0.21, 0.385), $true),
     @('a deep dive, a zero of 0.3 – 0.4 m/s² not calibrated', $true, [double[]]@(0.3, -0.2, 0.4), $null, $false))
+  # (The gyroscope as a real one: the rate of each moment.)
+  [SynthSwim]::RateOfTheMoment = $true
   foreach ($pc in $pathCases) {
     $sP = [SynthSwim]::Make($false, 6, 0.7, [double[]]@(0.0, 0.0, 0.0), $pc[2], 0.025, 0.02, 0.10, $pc[1])
     $anP = if ($null -ne $pc[3]) { [SynthSwim]::RunCalibrated($sP, $pc[3]) } else { [SynthSwim]::Run($sP, $true) }
@@ -914,6 +927,9 @@ public static class SynthSwim
       Check ($pr.Ok -and $pr.Pages -eq 3) ('the PDF of an attempt (three of a day): ' + $(if ($pr.Ok) { [string]$pr.Pages + ' pages, ' + [Math]::Round($pr.Pdf.Length / 1024) + ' kB in ' + (R2 $pr.Seconds) + ' s (' + $pr.Method + ')' } else { $pr.Error }))
     } catch { Check $false ('the PDF of an attempt: ' + (Cause $_.Exception)) }
   }
+
+  # (The gyroscope as the checks before the path of the hips were made with, from here on.)
+  [SynthSwim]::RateOfTheMoment = $false
 
   # ---- (2.55.0) Two horns in a recording (a false start, the horn again): each beep a camera heard paired with its own horn on the
   # sensor (the spacing of the horns is the one of their beeps; one beep: the clocks of the cameras, else the last with the last).

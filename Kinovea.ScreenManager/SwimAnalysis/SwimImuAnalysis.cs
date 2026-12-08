@@ -365,9 +365,11 @@ namespace Kinovea.ScreenManager
             a.Touch = !double.IsNaN(touch) ? touch : a.FindTouch();
             a.FindKicks();
             a.Hips(upAcc, leftAcc, backUp, backLeft);
-            // (2.55.0) The path of the hips on the gyroscope alone from the still before the start: the slow pull of the orientation
-            // towards gravity takes the braking of the glide (its 1 g within 10 %) for a tilt and leaks the braking into the up (the
-            // CI: the swim some 15 cm too high); the gyroscope drifts a tenth of a degree in the seconds of a dive.
+            // (2.55.0) The path of the hips on the gyroscope alone from the still before the start, each step turned by the mean of
+            // the rates at its two ends (a rate is the one of its moment): turned by the rate at its end, the orientation runs half a
+            // sample ahead, and in the turn of the push (some 80°/s, 13 m/s² forward) that leaks into the up (the CI: the swim some
+            // 10 cm too high). Without the slow pull towards gravity either: it takes the braking of the glide for a tilt; the
+            // gyroscope drifts a tenth of a degree in the seconds of a dive.
             double[][] qg = new double[n][];
             double[] upGyro = new double[n];
             for (int i = 0; i < n; i++)
@@ -378,8 +380,9 @@ namespace Kinovea.ScreenManager
                 }
                 else
                 {
-                    double gx = (rec.Gyro[3 * i] - bias[0]) * Math.PI / 180, gy = (rec.Gyro[3 * i + 1] - bias[1]) * Math.PI / 180,
-                        gz = (rec.Gyro[3 * i + 2] - bias[2]) * Math.PI / 180;
+                    double gx = (0.5 * (rec.Gyro[3 * i] + rec.Gyro[3 * i - 3]) - bias[0]) * Math.PI / 180,
+                        gy = (0.5 * (rec.Gyro[3 * i + 1] + rec.Gyro[3 * i - 2]) - bias[1]) * Math.PI / 180,
+                        gz = (0.5 * (rec.Gyro[3 * i + 2] + rec.Gyro[3 * i - 1]) - bias[2]) * Math.PI / 180;
                     double step = Math.Max(1e-4, Math.Min(0.05, rec.Time[i] - rec.Time[i - 1]));
                     qg[i] = Madgwick(qg[i - 1], gx, gy, gz, 0, 0, 0, 0, step);
                 }
