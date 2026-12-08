@@ -52,7 +52,24 @@ namespace Kinovea.Camera.GoPro
 
                 Report(progress, alias + ": " + GoProText.T("ανοίγει το Wi-Fi της κάμερας…", "turning the Wi-Fi of the camera on…"), 0, 0);
                 device.SetPreviewWanted(true);
-                await device.SetWifiAsync(true).ConfigureAwait(false);
+
+                // (2.55.0) Right after the stop the camera still closes its video: its Wi-Fi asked then did not come up and the computer
+                // waited 30 s for nothing (the HERO9 at each recording, then 15 s more before it came again). Asked once the camera is
+                // free (not busy, not recording; up to 15 s), again until the camera takes it (up to 10 times), then until it says it is
+                // on (up to 8 s).
+                DateTime asked = DateTime.UtcNow;
+                long free = await device.WaitFreeAsync(15000, token).ConfigureAwait(false);
+                bool taken = false;
+                for (int i = 0; i < 10 && !taken && !token.IsCancellationRequested; i++)
+                {
+                    taken = await device.SetWifiAsync(true).ConfigureAwait(false);
+                    if (!taken)
+                        await Task.Delay(1000, token).ConfigureAwait(false);
+                }
+
+                bool on = taken && await device.WaitWifiOnAsync(8000, token).ConfigureAwait(false);
+                log.DebugFormat("The Wi-Fi of the GoPro {0:X12}: the camera free after {1} ms, its Wi-Fi {2} after {3:0} ms.", device.Address, free,
+                    on ? "on" : (taken ? "asked (not said on)" : "not taken"), (DateTime.UtcNow - asked).TotalMilliseconds);
                 string[] credentials = null;
                 for (int i = 0; i < 6 && credentials == null && !token.IsCancellationRequested; i++)
                 {
@@ -110,6 +127,7 @@ namespace Kinovea.Camera.GoPro
                                 (total > 0 ? ((before + bytes) * 100 / total).ToString(CultureInfo.InvariantCulture) + " %" : "…"), false, 20);
                         };
 
+                        DateTime fileStart = DateTime.UtcNow;
                         string failed = await DownloadFileAsync(http, d, token, onBytes).ConfigureAwait(false);
 
                         // (2.55.0) A download cut in the middle (Windows left the network of the camera, which has no internet): once more,
@@ -138,6 +156,11 @@ namespace Kinovea.Camera.GoPro
 
                         if (failed != null)
                             return d.File.Name + ": " + failed;
+
+                        // (2.55.0) How fast the Wi-Fi of the camera gave it (the band of the camera: 2.4 or 5 GHz).
+                        double seconds = Math.Max(0.001, (DateTime.UtcNow - fileStart).TotalSeconds);
+                        log.DebugFormat(CultureInfo.InvariantCulture, "{0}: {1:0.0} MB in {2:0.0} s ({3:0.0} MB/s).", d.File.Name, Math.Max(0, d.File.Size) / 1048576.0, seconds,
+                            Math.Max(0, d.File.Size) / 1048576.0 / seconds);
 
                         done += Math.Max(0, d.File.Size);
                     }

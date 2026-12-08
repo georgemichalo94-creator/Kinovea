@@ -25,6 +25,7 @@ namespace Kinovea.Camera.GoPro
         private const uint ClientVersion = 2;
         private const uint ProfileUser = 0x00000002;
         private const int OpcodeCurrentConnection = 7;
+        private const int OpcodeChannelNumber = 8;
         private const int StateConnected = 1;
         private const int StateDisconnected = 4;
         private const int ModeProfile = 0;
@@ -165,7 +166,7 @@ namespace Kinovea.Camera.GoPro
             {
                 if (CurrentProfile(used) == ssid)
                 {
-                    log.DebugFormat("On the Wi-Fi of the camera after {0} ms.", watch.ElapsedMilliseconds);
+                    log.DebugFormat("On the Wi-Fi of the camera after {0} ms ({1}).", watch.ElapsedMilliseconds, LinkText(used));
                     return null;
                 }
 
@@ -379,6 +380,59 @@ namespace Kinovea.Camera.GoPro
         }
 
         /// <summary>The profile (network) an adapter is connected to, or null.</summary>
+        /// <summary>
+        /// (2.55.0) The link to the camera for the log: its channel and band, the kind of Wi-Fi, the signal and the rates (kbit/s from
+        /// Windows): a camera on 2.4 GHz gives its videos at about 5 MB/s.
+        /// </summary>
+        private string LinkText(Guid id)
+        {
+            try
+            {
+                string channelText = "channel ?";
+                uint size;
+                IntPtr data;
+                int type;
+                if (WlanQueryInterface(handle, ref id, OpcodeChannelNumber, IntPtr.Zero, out size, out data, out type) == 0 && data != IntPtr.Zero)
+                {
+                    try
+                    {
+                        int channel = Marshal.ReadInt32(data, 0);
+                        channelText = "channel " + channel + (channel >= 1 && channel <= 14 ? ", 2.4 GHz" : (channel >= 32 ? ", 5 GHz" : ""));
+                    }
+                    finally
+                    {
+                        WlanFreeMemory(data);
+                    }
+                }
+
+                if (WlanQueryInterface(handle, ref id, OpcodeCurrentConnection, IntPtr.Zero, out size, out data, out type) != 0 || data == IntPtr.Zero)
+                    return channelText;
+
+                try
+                {
+                    if (size < 588)
+                        return channelText;
+
+                    // WLAN_CONNECTION_ATTRIBUTES: its association attributes at 520 (the kind at 568, the signal at 576, the rates at 580).
+                    int phy = Marshal.ReadInt32(data, 568);
+                    int signal = Marshal.ReadInt32(data, 576);
+                    int rx = Marshal.ReadInt32(data, 580);
+                    int tx = Marshal.ReadInt32(data, 584);
+                    string kind = phy == 4 ? "802.11a" : phy == 6 ? "802.11g" : phy == 7 ? "802.11n" : phy == 8 ? "802.11ac" : phy == 10 ? "802.11ax" : phy == 11 ? "802.11be" : "phy " + phy;
+                    return string.Format("{0}, {1}, signal {2} %, {3}/{4} Mbit/s", channelText, kind, signal, rx / 1000, tx / 1000);
+                }
+                finally
+                {
+                    WlanFreeMemory(data);
+                }
+            }
+            catch (Exception e)
+            {
+                log.Debug("Could not read the link to the camera.", e);
+                return "?";
+            }
+        }
+
         private string CurrentProfile(Guid id)
         {
             uint size;

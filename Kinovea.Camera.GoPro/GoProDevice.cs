@@ -1349,6 +1349,73 @@ namespace Kinovea.Camera.GoPro
             await RequestAsync(Get(c => c.query), GoProIds.QueryResponse, GoProIds.QueryGetStatuses, message, 2000).ConfigureAwait(false);
         }
 
+        /// <summary>(2.55.0) Some statuses as the camera answers them now (empty when it does not answer).</summary>
+        private async Task<Dictionary<int, byte[]>> StatusesNowAsync(byte[] ids)
+        {
+            byte[] message = new byte[ids.Length + 1];
+            message[0] = GoProIds.QueryGetStatuses;
+            Array.Copy(ids, 0, message, 1, ids.Length);
+            byte[] response = await RequestAsync(Get(c => c.query), GoProIds.QueryResponse, GoProIds.QueryGetStatuses, message, 2000).ConfigureAwait(false);
+            return response != null && response.Length >= 2 && response[1] == 0 ? GoProPackets.ParseTlv(response, 2) : new Dictionary<int, byte[]>();
+        }
+
+        /// <summary>
+        /// (2.55.0) Waits until the camera is free: not busy, not recording (it closes its video a moment after the stop), up to
+        /// `timeoutMs`. The milliseconds it took, -1 when it is still busy.
+        /// </summary>
+        public async Task<long> WaitFreeAsync(int timeoutMs, CancellationToken token)
+        {
+            DateTime start = DateTime.UtcNow;
+            while (!token.IsCancellationRequested && IsConnected)
+            {
+                Dictionary<int, byte[]> values = await StatusesNowAsync(new byte[] { GoProIds.StatusBusy, GoProIds.StatusEncoding }).ConfigureAwait(false);
+                byte[] v;
+                bool busyNow = values.TryGetValue(GoProIds.StatusBusy, out v) && GoProPackets.Number(v) > 0;
+                bool encodingNow = values.TryGetValue(GoProIds.StatusEncoding, out v) && GoProPackets.Number(v) > 0;
+                long elapsed = (long)(DateTime.UtcNow - start).TotalMilliseconds;
+                if (values.Count > 0 && !busyNow && !encodingNow)
+                    return elapsed;
+
+                if (elapsed >= timeoutMs)
+                    break;
+
+                await Task.Delay(400, token).ConfigureAwait(false);
+            }
+
+            return -1;
+        }
+
+        /// <summary>
+        /// (2.55.0) Waits until the camera says its Wi-Fi is on (status 69), up to `timeoutMs`: true when it says so, or when it never
+        /// answers that status (nothing to wait for).
+        /// </summary>
+        public async Task<bool> WaitWifiOnAsync(int timeoutMs, CancellationToken token)
+        {
+            DateTime start = DateTime.UtcNow;
+            while (!token.IsCancellationRequested && IsConnected)
+            {
+                Dictionary<int, byte[]> values = await StatusesNowAsync(new byte[] { GoProIds.StatusApMode }).ConfigureAwait(false);
+                byte[] v;
+                if (!values.TryGetValue(GoProIds.StatusApMode, out v))
+                    return true;
+
+                if (GoProPackets.Number(v) > 0)
+                {
+                    lock (locker)
+                        apOn = true;
+
+                    return true;
+                }
+
+                if ((DateTime.UtcNow - start).TotalMilliseconds >= timeoutMs)
+                    break;
+
+                await Task.Delay(400, token).ConfigureAwait(false);
+            }
+
+            return false;
+        }
+
         private void ApplyStatuses(Dictionary<int, byte[]> values)
         {
             lock (locker)
