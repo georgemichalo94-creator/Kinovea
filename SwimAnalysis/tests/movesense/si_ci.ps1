@@ -1011,8 +1011,11 @@ public static class SynthSwim
       Check ($null -eq $err -and [System.IO.File]::Exists($output) -and $info -like '*1920x1080*' -and [Math]::Abs($dur - 13.2) -lt 0.3) ('«όλα μαζί» made in ' + [Math]::Round($watch.Elapsed.TotalSeconds) + ' s: 1920 × 1080, ' + (R2 $dur) + ' s (the part all the cameras have: 13.2)' + $(if ($err) { ' · ' + $err } else { '' }))
 
       # (2.55.0) The current ffmpeg beside the program (ffmpeg-swim, put there by the CI) makes «όλα μαζί» faster with the same
-      # arguments: the same video with the ffmpeg of the program, the same number of images, the same size and rate, the images alike
-      # (PSNR between the two: only the versions of x264 differ), and the two times.
+      # arguments: the same video with the ffmpeg of the program and again with the current one (its first start above is slowed by
+      # the first reading of its file), the same number of images, the same size and rate, the images alike (PSNR between the two:
+      # only the versions of x264 differ), each made by its own ffmpeg (the muxer in the file: Lavf 56 against a current one), and the
+      # times. The switch of the program set through reflection (an assignment to a static field of a type in a variable of PowerShell
+      # did not reach it: both videos came from the same ffmpeg, PSNR 83 dB).
       $cur = [System.IO.Path]::Combine($bin, 'ffmpeg-swim', 'ffmpeg.exe')
       if (Test-Path $cur) {
         function Cur($argList) {
@@ -1020,17 +1023,25 @@ public static class SynthSwim
           try { return (& $cur @argList 2>&1 | ForEach-Object { "$_" }) } finally { $ErrorActionPreference = $old }
         }
         $byProgram = [System.IO.Path]::Combine($videos, 'together-program.mp4')
-        $compT::UseCurrentFfmpeg = $false
+        $byCurrent = [System.IO.Path]::Combine($videos, 'together-current.mp4')
+        $useField = $compT.GetField('UseCurrentFfmpeg')
+        $useField.SetValue($null, $false)
         $watch2 = [System.Diagnostics.Stopwatch]::StartNew()
-        try { $err2 = $togT::MakeFrom($ff, $tk.psobject.BaseObject, $views, $rec, $sw.Signal, 'fs', $byProgram, $null, $none) } finally { $compT::UseCurrentFfmpeg = $true }
+        try { $err2 = $togT::MakeFrom($ff, $tk.psobject.BaseObject, $views, $rec, $sw.Signal, 'fs', $byProgram, $null, $none) } finally { $useField.SetValue($null, $true) }
         $watch2.Stop()
-        $nNew = @(Cur @('-hide_banner', '-nostdin', '-v', 'error', '-i', $output, '-map', '0:v:0', '-f', 'framecrc', '-') | Where-Object { $_ -match '^\s*0,' }).Count
+        $watch3 = [System.Diagnostics.Stopwatch]::StartNew()
+        $err3 = $togT::MakeFrom($ff, $tk.psobject.BaseObject, $views, $rec, $sw.Signal, 'fs', $byCurrent, $null, $none)
+        $watch3.Stop()
+        $nNew = @(Cur @('-hide_banner', '-nostdin', '-v', 'error', '-i', $byCurrent, '-map', '0:v:0', '-f', 'framecrc', '-') | Where-Object { $_ -match '^\s*0,' }).Count
         $nOld = @(Cur @('-hide_banner', '-nostdin', '-v', 'error', '-i', $byProgram, '-map', '0:v:0', '-f', 'framecrc', '-') | Where-Object { $_ -match '^\s*0,' }).Count
-        $streams = @(Cur @('-hide_banner', '-nostdin', '-i', $output, '-i', $byProgram) | Where-Object { $_ -match 'Stream #\d+:0.*Video' } | ForEach-Object { if ($_ -match '(\d{3,4}x\d{3,4}).*?(\d+(?:\.\d+)?) fps') { $Matches[1] + ' ' + $Matches[2] } })
-        $psnr = @(Cur @('-hide_banner', '-nostdin', '-i', $output, '-i', $byProgram, '-lavfi', '[0:v][1:v]psnr', '-f', 'null', '-') | Where-Object { $_ -match 'PSNR' }) -join ' '
+        $heads = @(Cur @('-hide_banner', '-nostdin', '-i', $byCurrent, '-i', $byProgram))
+        $streams = @($heads | Where-Object { $_ -match 'Stream #\d+:0.*Video' } | ForEach-Object { if ($_ -match '(\d{3,4}x\d{3,4}).*?(\d+(?:\.\d+)?) fps') { $Matches[1] + ' ' + $Matches[2] } })
+        $muxers = @($heads | Where-Object { $_ -match '^\s*encoder\s*:\s*(Lavf[\d.]+)' } | ForEach-Object { if ($_ -match '(Lavf[\d.]+)') { $Matches[1] } })
+        $psnr = @(Cur @('-hide_banner', '-nostdin', '-i', $byCurrent, '-i', $byProgram, '-lavfi', '[0:v][1:v]psnr', '-f', 'null', '-') | Where-Object { $_ -match 'PSNR' }) -join ' '
         $avg = if ($psnr -match 'average:(inf|[0-9.]+)') { $Matches[1] } else { '?' }
         $alike = $avg -eq 'inf' -or ($avg -ne '?' -and [double]::Parse($avg, $ci) -ge 35)
-        Check ($null -eq $err2 -and $nNew -gt 300 -and $nNew -eq $nOld -and $streams.Count -eq 2 -and $streams[0] -eq $streams[1] -and $alike) ('«όλα μαζί» with the current ffmpeg as with the one of the program: ' + $nNew + ' and ' + $nOld + ' images, ' + ($streams -join ' and ') + ', PSNR ' + $avg + ' dB; made in ' + [Math]::Round($watch.Elapsed.TotalSeconds, 1) + ' s against ' + [Math]::Round($watch2.Elapsed.TotalSeconds, 1) + ' s · ' + (@(Cur @('-hide_banner', '-version'))[0]) + $(if ($err2) { ' · ' + $err2 } else { '' }))
+        $two = $muxers.Count -ge 2 -and $muxers[0] -ne $muxers[1] -and $muxers[1] -like 'Lavf56*'
+        Check ($null -eq $err2 -and $null -eq $err3 -and $nNew -gt 300 -and $nNew -eq $nOld -and $streams.Count -eq 2 -and $streams[0] -eq $streams[1] -and $alike -and $two) ('«όλα μαζί» with the current ffmpeg as with the one of the program: ' + $nNew + ' and ' + $nOld + ' images, ' + ($streams -join ' and ') + ', PSNR ' + $avg + ' dB, muxers ' + ($muxers -join ' and ') + '; made in ' + [Math]::Round($watch3.Elapsed.TotalSeconds, 1) + ' s (its first start ' + [Math]::Round($watch.Elapsed.TotalSeconds, 1) + ' s) against ' + [Math]::Round($watch2.Elapsed.TotalSeconds, 1) + ' s · ' + (@(Cur @('-hide_banner', '-version'))[0]) + $(if ($err2) { ' · ' + $err2 } else { '' }) + $(if ($err3) { ' · ' + $err3 } else { '' }))
       } else {
         Write-Output 'WARN no current ffmpeg beside the program (ffmpeg-swim): «όλα μαζί» with the one of the program only'
       }
