@@ -294,6 +294,11 @@ $made = $null
 $watch = [System.Diagnostics.Stopwatch]::StartNew()
 $err = $compT::Make($ff, $take, $output, $null, $none, [ref]$made)
 Write-Output ('     made in ' + $watch.Elapsed.TotalSeconds.ToString('0.0', $ci) + ' s ' + $err)
+# (2.55.0) With the current ffmpeg beside the program (ffmpeg-swim, from the CI): made by it, not again by the one of the program.
+if (Test-Path ([System.IO.Path]::Combine($bin, 'ffmpeg-swim', 'ffmpeg.exe'))) {
+  $fell = [string]$compT.GetField('LastCurrentError').GetValue($null)
+  Check ($fell -eq '') ('the video of all the cameras made by the current ffmpeg' + $(if ($fell) { ' · it failed: ' + $fell } else { '' }))
+}
 Check ($err -eq $null -and [System.IO.File]::Exists($output)) 'the video of all the cameras made'
 Check (-not [System.IO.File]::Exists($output + '.part')) 'no temporary file is left'
 if ([System.IO.File]::Exists($output)) {

@@ -321,9 +321,10 @@ namespace Kinovea.ScreenManager
                 a.AppendFormat(ci, "-seek_timestamp 1 -ss {0:0.0000} -t {1:0.000} -i \"{2}\" ", seek, length + 1 / v.Fps, v.Path);
             }
 
-            // (2.55.0) BGRA with straight alpha, as a bitmap of .NET keeps its pixels (sent as they are, no swap of their bytes); a few
-            // images ahead at most (8 MB each).
-            a.AppendFormat(ci, "-thread_queue_size 8 -f rawvideo -pix_fmt bgra -s {0}x{1} -framerate {2:0.###} -i \"{3}\" ", Width, Height, DrawFps, drawing);
+            // (2.55.0) BGRA with straight alpha, as a bitmap of .NET keeps its pixels (sent as they are, no swap of their bytes). Without
+            // -thread_queue_size: the current ffmpeg refuses it on this input («Error parsing options for input file … Invalid argument»,
+            // then «όλα μαζί» was made again by the ffmpeg of the program), and 8 images ahead were already the default of the old one.
+            a.AppendFormat(ci, "-f rawvideo -pix_fmt bgra -s {0}x{1} -framerate {2:0.###} -i \"{3}\" ", Width, Height, DrawFps, drawing);
 
             StringBuilder f = new StringBuilder();
             f.AppendFormat(ci, "color=c=0x030E17:s={0}x{1}:r={2:0.###}:d={3:0.000}[bg];", Width, Height, fps, length);
