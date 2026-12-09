@@ -77,6 +77,12 @@ namespace Kinovea.ScreenManager
         /// </summary>
         public static bool UseCurrentFfmpeg = true;
 
+        /// <summary>
+        /// (2.55.0) What the current ffmpeg said the last time it failed and the ffmpeg of the program made the video instead; "" when the
+        /// last video was made by the ffmpeg it began with (for the checks, and in the log).
+        /// </summary>
+        public static string LastCurrentError = "";
+
         private static readonly object currentLocker = new object();
         private static string currentVersionOf;
         private static string currentVersion;
@@ -536,9 +542,11 @@ namespace Kinovea.ScreenManager
                 string used = CurrentFfmpeg(ffmpeg);
                 Stopwatch watch = Stopwatch.StartNew();
                 string error = Run(used, arguments, partial, to - from, progress, token);
+                LastCurrentError = "";
                 if (error != null && used != ffmpeg)
                 {
                     log.ErrorFormat("The video of all the cameras with the current ffmpeg failed ({0}): again with the ffmpeg of the program.", error);
+                    LastCurrentError = error;
                     TryDelete(partial);
                     used = ffmpeg;
                     error = Run(used, arguments, partial, to - from, progress, token);

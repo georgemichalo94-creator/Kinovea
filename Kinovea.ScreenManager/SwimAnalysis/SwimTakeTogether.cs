@@ -158,9 +158,11 @@ namespace Kinovea.ScreenManager
                 string timing;
                 Stopwatch watch = Stopwatch.StartNew();
                 string error = Run(used, arguments, pipe, page, length, partial, progress, token, out timing);
+                SwimTakeComposite.LastCurrentError = "";
                 if (error != null && used != ffmpeg)
                 {
                     log.ErrorFormat("«All together» with the current ffmpeg failed ({0}): again with the ffmpeg of the program.", error);
+                    SwimTakeComposite.LastCurrentError = error;
                     TryDelete(partial);
                     used = ffmpeg;
                     pipe = "kinovea_swim_together_" + Guid.NewGuid().ToString("N");

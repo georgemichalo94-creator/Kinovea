@@ -1032,6 +1032,10 @@ public static class SynthSwim
         $watch3 = [System.Diagnostics.Stopwatch]::StartNew()
         $err3 = $togT::MakeFrom($ff, $tk.psobject.BaseObject, $views, $rec, $sw.Signal, 'fs', $byCurrent, $null, $none)
         $watch3.Stop()
+        $fellBack = [string]$compT.GetField('LastCurrentError').GetValue($null)
+        if ($fellBack) { Write-Output ('  the current ffmpeg failed, «όλα μαζί» made by the one of the program: ' + $fellBack) }
+        $okCurPipe = $false
+        Write-Output ('  the drawing through a named pipe to the current ffmpeg: ' + [SynthSwim]::PipeProbe($cur, $work, 'named', [ref]$okCurPipe))
         $nNew = @(Cur @('-hide_banner', '-nostdin', '-v', 'error', '-i', $byCurrent, '-map', '0:v:0', '-f', 'framecrc', '-') | Where-Object { $_ -match '^\s*0,' }).Count
         $nOld = @(Cur @('-hide_banner', '-nostdin', '-v', 'error', '-i', $byProgram, '-map', '0:v:0', '-f', 'framecrc', '-') | Where-Object { $_ -match '^\s*0,' }).Count
         $heads = @(Cur @('-hide_banner', '-nostdin', '-i', $byCurrent, '-i', $byProgram))
@@ -1040,7 +1044,7 @@ public static class SynthSwim
         $psnr = @(Cur @('-hide_banner', '-nostdin', '-i', $byCurrent, '-i', $byProgram, '-lavfi', '[0:v][1:v]psnr', '-f', 'null', '-') | Where-Object { $_ -match 'PSNR' }) -join ' '
         $avg = if ($psnr -match 'average:(inf|[0-9.]+)') { $Matches[1] } else { '?' }
         $alike = $avg -eq 'inf' -or ($avg -ne '?' -and [double]::Parse($avg, $ci) -ge 35)
-        $two = $muxers.Count -ge 2 -and $muxers[0] -ne $muxers[1] -and $muxers[1] -like 'Lavf56*'
+        $two = $muxers.Count -ge 2 -and $muxers[0] -ne $muxers[1] -and $muxers[1] -like 'Lavf56*' -and -not $fellBack
         Check ($null -eq $err2 -and $null -eq $err3 -and $nNew -gt 300 -and $nNew -eq $nOld -and $streams.Count -eq 2 -and $streams[0] -eq $streams[1] -and $alike -and $two) ('«όλα μαζί» with the current ffmpeg as with the one of the program: ' + $nNew + ' and ' + $nOld + ' images, ' + ($streams -join ' and ') + ', PSNR ' + $avg + ' dB, muxers ' + ($muxers -join ' and ') + '; made in ' + [Math]::Round($watch3.Elapsed.TotalSeconds, 1) + ' s (its first start ' + [Math]::Round($watch.Elapsed.TotalSeconds, 1) + ' s) against ' + [Math]::Round($watch2.Elapsed.TotalSeconds, 1) + ' s · ' + (@(Cur @('-hide_banner', '-version'))[0]) + $(if ($err2) { ' · ' + $err2 } else { '' }) + $(if ($err3) { ' · ' + $err3 } else { '' }))
       } else {
         Write-Output 'WARN no current ffmpeg beside the program (ffmpeg-swim): «όλα μαζί» with the one of the program only'
