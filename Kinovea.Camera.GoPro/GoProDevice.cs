@@ -262,6 +262,10 @@ namespace Kinovea.Camera.GoPro
         private bool reportedRecording;
         private bool previewWanted;
 
+        // (2.55.1) The Wi-Fi of the camera is on for a download of its videos (from the moment it is asked until the download ends): a
+        // recording asked meanwhile turns it off before it starts.
+        private bool downloadWifi;
+
         // (2.22.0) A stop asked while the camera could not be reached (under the water): it waits and goes as soon as the camera is
         // connected again, and the screens show the recording stopped from the press. The moment the connection was lost, the last
         // time the search was written to the log (every 30 s), and a wake of the search when the camera is heard (out of the water).
@@ -861,8 +865,11 @@ namespace Kinovea.Camera.GoPro
             lock (locker)
                 preview = previewWanted;
 
-            if (!preview)
-                await SetWifiAsync(false).ConfigureAwait(false);
+            if (!preview && await SetWifiAsync(false).ConfigureAwait(false))
+            {
+                lock (locker)
+                    downloadWifi = false;
+            }
         }
 
         /// <summary>The clock of the camera from the computer, sent at the start of a second (the files of all the cameras then share it).</summary>
@@ -1634,6 +1641,7 @@ namespace Kinovea.Camera.GoPro
         {
             bool accepted = false;
             bool refused = false;
+            bool wifiChecked = false;
             try
             {
                 for (int attempt = 0; attempt < 4 && !accepted; attempt++)
@@ -1644,6 +1652,19 @@ namespace Kinovea.Camera.GoPro
 
                     if (!IsConnected)
                         break;
+
+                    // (2.55.1) The Wi-Fi of a download off before the start (once); a stop pressed meanwhile replaces this start.
+                    if (record && !wifiChecked)
+                    {
+                        wifiChecked = true;
+                        await WifiOffBeforeRecordingAsync().ConfigureAwait(false);
+                        bool replaced;
+                        lock (locker)
+                            replaced = !desiredRecording;
+
+                        if (replaced)
+                            return;
+                    }
 
                     byte[] message = new byte[] { GoProIds.CmdSetShutter, 0x01, (byte)(record ? 1 : 0) };
                     byte[] response = await RequestAsync(Get(c => c.command), GoProIds.CommandResponse, GoProIds.CmdSetShutter, message, 2500).ConfigureAwait(false);
@@ -1982,6 +2003,121 @@ namespace Kinovea.Camera.GoPro
         {
             lock (locker)
                 previewWanted = wanted;
+        }
+
+        /// <summary>(2.55.1) A recording is asked of the camera (its start, until its stop is asked).</summary>
+        public bool RecordingAsked
+        {
+            get
+            {
+                lock (locker)
+                    return desiredRecording;
+            }
+        }
+
+        /// <summary>
+        /// (2.55.1) The Wi-Fi of the camera on for a download of its videos: not while a recording is asked (false: the download goes
+        /// on after its stop). A recording asked while it is on turns it off before it starts (WifiOffBeforeRecordingAsync).
+        /// </summary>
+        public async Task<bool> SetDownloadWifiAsync()
+        {
+            lock (locker)
+            {
+                if (desiredRecording)
+                    return false;
+
+                downloadWifi = true;
+            }
+
+            return await SetWifiAsync(true).ConfigureAwait(false);
+        }
+
+        /// <summary>(2.55.1) The download of the videos ended and turned the Wi-Fi of the camera off.</summary>
+        public void DownloadWifiEnded()
+        {
+            lock (locker)
+                downloadWifi = false;
+        }
+
+        /// <summary>
+        /// (2.55.1) A recording asked while the Wi-Fi of the camera is on for a download (or stayed on after one): the Wi-Fi off first,
+        /// until the camera says so (2 s at most, usually a few tenths), then the recording. At the pool (9.12.2026) a HERO9 went off
+        /// («battery low», at 23 % and at 46 %, with two batteries) each time it started to record while its Wi-Fi still sent the
+        /// videos of the recording before (the videos after «Στοπ», 5 GHz): the start of a recording with the Wi-Fi sending asks more
+        /// than its battery gives at once. The live image keeps its Wi-Fi. The start of the camera is measured from the command as
+        /// before. Nothing here keeps the recording from starting.
+        /// </summary>
+        private async Task WifiOffBeforeRecordingAsync()
+        {
+            bool needed;
+            lock (locker)
+                needed = downloadWifi || (apOn && !previewWanted);
+
+            if (!needed)
+                return;
+
+            DateTime asked = DateTime.UtcNow;
+            bool taken = false;
+            bool off = false;
+            try
+            {
+                // The command (1.2 s at most), then what the camera says (0.8 s at most).
+                Task<bool> ask = SetWifiAsync(false);
+                if (await Task.WhenAny(ask, Task.Delay(1200)).ConfigureAwait(false) == ask)
+                    taken = await ask.ConfigureAwait(false);
+                else
+                    _ = ask.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+
+                off = taken && await WaitWifiOffAsync(800).ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                log.Error("Error while turning the Wi-Fi of the GoPro off before its recording.", e);
+            }
+
+            if (off)
+            {
+                lock (locker)
+                {
+                    apOn = false;
+                    downloadWifi = false;
+                }
+            }
+
+            log.WarnFormat(System.Globalization.CultureInfo.InvariantCulture,
+                "GoPro {0:X12}: its Wi-Fi turned off before the recording ({1}) in {2:0} ms.", Address,
+                off ? "said off" : (taken ? "taken, not said off" : "not taken"), (DateTime.UtcNow - asked).TotalMilliseconds);
+        }
+
+        /// <summary>
+        /// (2.55.1) Waits until the camera says its Wi-Fi is off (status 69), up to `timeoutMs`: true when it says so, or when three of
+        /// its answers come without that status (a camera that does not give it: nothing to wait for).
+        /// </summary>
+        private async Task<bool> WaitWifiOffAsync(int timeoutMs)
+        {
+            DateTime start = DateTime.UtcNow;
+            int without = 0;
+            while (IsConnected)
+            {
+                Dictionary<int, byte[]> values = await StatusesNowAsync(new byte[] { GoProIds.StatusApMode }).ConfigureAwait(false);
+                byte[] v;
+                if (values.TryGetValue(GoProIds.StatusApMode, out v))
+                {
+                    if (GoProPackets.Number(v) == 0)
+                        return true;
+                }
+                else if (values.Count > 0 && ++without >= 3)
+                {
+                    return true;
+                }
+
+                if ((DateTime.UtcNow - start).TotalMilliseconds >= timeoutMs)
+                    break;
+
+                await Task.Delay(200).ConfigureAwait(false);
+            }
+
+            return false;
         }
         #endregion
 

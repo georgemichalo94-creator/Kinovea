@@ -57,15 +57,20 @@ namespace Kinovea.Camera.GoPro
                 // waited 30 s for nothing (the HERO9 at each recording, then 15 s more before it came again). Asked once the camera is
                 // free (not busy, not recording; up to 15 s), again until the camera takes it (up to 10 times), then until it says it is
                 // on (up to 8 s).
+                // (2.55.1) Not while a recording is asked: its start turns this Wi-Fi off first (a HERO9 went off when it started to record
+                // with its Wi-Fi sending); the download goes on after its stop.
                 DateTime asked = DateTime.UtcNow;
                 long free = await device.WaitFreeAsync(15000, token).ConfigureAwait(false);
                 bool taken = false;
-                for (int i = 0; i < 10 && !taken && !token.IsCancellationRequested; i++)
+                for (int i = 0; i < 10 && !taken && !token.IsCancellationRequested && !device.RecordingAsked; i++)
                 {
-                    taken = await device.SetWifiAsync(true).ConfigureAwait(false);
+                    taken = await device.SetDownloadWifiAsync().ConfigureAwait(false);
                     if (!taken)
                         await Task.Delay(1000, token).ConfigureAwait(false);
                 }
+
+                if (device.RecordingAsked)
+                    return RecordsNow();
 
                 bool on = taken && await device.WaitWifiOnAsync(8000, token).ConfigureAwait(false);
                 log.DebugFormat("The Wi-Fi of the GoPro {0:X12}: the camera free after {1} ms, its Wi-Fi {2} after {3:0} ms.", device.Address, free,
@@ -80,6 +85,9 @@ namespace Kinovea.Camera.GoPro
 
                 if (credentials == null)
                     return GoProText.T("δεν διαβάστηκε το Wi-Fi της κάμερας από το Bluetooth.", "the Wi-Fi of the camera could not be read by Bluetooth.");
+
+                if (device.RecordingAsked)
+                    return RecordsNow();
 
                 Report(progress, alias + ": " + GoProText.T("ο υπολογιστής μπαίνει στο Wi-Fi της κάμερας…", "the computer joins the Wi-Fi of the camera…"), 0, 0);
                 wifi = new GoProWifi();
@@ -187,15 +195,29 @@ namespace Kinovea.Camera.GoPro
                 }
 
                 device.SetPreviewWanted(false);
-                try
+
+                // (2.55.1) A recording asked turns this Wi-Fi off itself before it starts (one command at a time): left to it.
+                if (!device.RecordingAsked)
                 {
-                    if (device.IsConnected)
-                        await device.SetWifiAsync(false).ConfigureAwait(false);
+                    try
+                    {
+                        if (device.IsConnected)
+                            await device.SetWifiAsync(false).ConfigureAwait(false);
+                    }
+                    catch (Exception) { }
+
+                    device.DownloadWifiEnded();
                 }
-                catch (Exception) { }
 
                 Interlocked.Exchange(ref busy, 0);
             }
+        }
+
+        /// <summary>(2.55.1) The answer of a download stopped by a recording asked of the camera.</summary>
+        private static string RecordsNow()
+        {
+            return GoProText.T("η κάμερα ξεκινά εγγραφή: το κατέβασμα συνεχίζει μετά το «Στοπ».",
+                "the camera starts recording: the download goes on after the stop.");
         }
 
         private static void Report(IProgress<RemoteMediaProgress> progress, string text, long done, long total)

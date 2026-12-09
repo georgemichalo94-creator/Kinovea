@@ -256,6 +256,29 @@ $remote = $filesT::FromRemote($list)
 $foundW = $filesT::Match($takesT::Takes, 'K2', $remote)
 Check ($foundW.Count -eq 1 -and $foundW[0].Files[0].Name -eq 'GX010021.MP4') 'the video of the card found by Wi-Fi for its recording'
 
+# ---- (2.55.1) The Wi-Fi of a download and a recording: a camera does not start to record with the Wi-Fi of a download on (at the pool
+# a HERO9 went off, «battery low», each time it started to record while its Wi-Fi still sent the videos before). No camera here: the
+# rules of the device, never in the way of the start.
+$devT = $goproAsm.GetType('Kinovea.Camera.GoPro.GoProDevice', $true)
+$devCtor = $devT.GetConstructor([System.Reflection.BindingFlags]'NonPublic,Instance', $null, [Type[]]@([UInt64]), $null)
+$dev = $devCtor.Invoke(@([UInt64]0x00AABBCCDDEE01))
+$fDesired = $devT.GetField('desiredRecording', $all); $fDownload = $devT.GetField('downloadWifi', $all)
+$fDesired.SetValue($dev, $true)
+$askedWifi = $devT.GetMethod('SetDownloadWifiAsync', $all).Invoke($dev, @()).Result
+Check ((-not $askedWifi) -and (-not $fDownload.GetValue($dev)) -and $devT.GetProperty('RecordingAsked').GetValue($dev)) 'a recording asked: no Wi-Fi for a download (it goes on after the stop)'
+$fDesired.SetValue($dev, $false)
+$fDownload.SetValue($dev, $true)
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+$offTask = $devT.GetMethod('WifiOffBeforeRecordingAsync', $all).Invoke($dev, @())
+$ended = $offTask.Wait(5000)
+Check ($ended -and -not $offTask.IsFaulted -and $sw.ElapsedMilliseconds -lt 2500) ('the Wi-Fi of a download off before a start: never in the way of the recording (' + $sw.ElapsedMilliseconds + ' ms without a camera)')
+Check ([bool]$fDownload.GetValue($dev)) 'not said off by the camera: still taken as on (the next start asks again)'
+$devT.GetMethod('DownloadWifiEnded', $all).Invoke($dev, @()) | Out-Null
+Check (-not $fDownload.GetValue($dev)) 'the end of the download: its Wi-Fi no longer counted'
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+$noTask = $devT.GetMethod('WifiOffBeforeRecordingAsync', $all).Invoke($dev, @()); $noTask.Wait(5000) | Out-Null
+Check ($sw.ElapsedMilliseconds -lt 300) ('no Wi-Fi on: the start goes at once (' + $sw.ElapsedMilliseconds + ' ms)')
+
 # ---- A HERO12 writes universal time and its time zone: the clock of the camera comes back.
 [FakeGoPro]::Write("$work\zone\DCIM\100GOPRO\GX010041.MP4", $t0.AddHours(-3).AddSeconds(1), $s2, 'HERO12 Black', 1000, 13, 180)
 $fz = $filesT::Read("$work\zone\DCIM\100GOPRO\GX010041.MP4")
