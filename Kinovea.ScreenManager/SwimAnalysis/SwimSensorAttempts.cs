@@ -277,7 +277,7 @@ namespace Kinovea.ScreenManager
                 s.On = on;
 
             s.Save();
-            log.DebugFormat("Motion sensor {0}.", on ? "on" : "off");
+            log.WarnFormat("Motion sensor {0}.", on ? "on" : "off");
             if (on)
                 Run("connect", ConnectJob);
             else
@@ -324,7 +324,7 @@ namespace Kinovea.ScreenManager
                 s.AutoVideos = on;
 
             s.Save();
-            log.DebugFormat("Videos after the stop {0}.", on ? "on" : "off");
+            log.WarnFormat("Videos after the stop {0}.", on ? "on" : "off");
             Raise();
         }
 
@@ -426,7 +426,7 @@ namespace Kinovea.ScreenManager
                 SwimImuCalibration c = SwimImuCalibration.Fit(poses, out problem);
                 if (c == null)
                 {
-                    log.DebugFormat("Motion sensor: no calibration ({0}).", problem);
+                    log.WarnFormat("Motion sensor: no calibration ({0}).", problem);
                     string why = poses.Count < 6 ? SwimLang.F($"βρέθηκαν {poses.Count} ακίνητες πλευρές από τις 6: άφησέ τον περισσότερο ακίνητο σε κάθε πλευρά") :
                         problem != null && problem.Contains("not seen") ? SwimLang.T("δεν γύρισε σε όλες τις πλευρές του (κάθε άξονας πάνω και κάτω)") :
                         SwimLang.T("δεν ήταν αρκετά ακίνητος: ξαναδοκίμασε πάνω σε τραπέζι");
@@ -437,7 +437,7 @@ namespace Kinovea.ScreenManager
                 SwimSensorHello hello = s.Hello;
                 c.Serial = hello != null && !string.IsNullOrEmpty(hello.Serial) ? hello.Serial : s.Name;
                 SwimImuCalibrations.Keep(c);
-                log.DebugFormat("Motion sensor {0} calibrated: zero {1:0.000} {2:0.000} {3:0.000} m/s², scale {4:0.0000} {5:0.0000} {6:0.0000}, left {7:0.000} m/s².",
+                log.WarnFormat("Motion sensor {0} calibrated: zero {1:0.000} {2:0.000} {3:0.000} m/s², scale {4:0.0000} {5:0.0000} {6:0.0000}, left {7:0.000} m/s².",
                     c.Serial, c.Bias[0], c.Bias[1], c.Bias[2], c.Scale[0], c.Scale[1], c.Scale[2], c.Residual);
                 EndCalibrationWith("✓ " + SwimLang.F($"βαθμονομήθηκε: μηδέν {c.Bias[0]:0.000} / {c.Bias[1]:0.000} / {c.Bias[2]:0.000} m/s², κλίμακα {c.Scale[0]:0.000} / {c.Scale[1]:0.000} / {c.Scale[2]:0.000}· το σφάλμα από {c.ResidualBefore:0.000} έγινε {c.Residual:0.000} m/s²"));
             });
@@ -479,7 +479,7 @@ namespace Kinovea.ScreenManager
             // Not during its calibration (it records its still poses).
             if (Calibrating)
             {
-                log.Debug("Motion sensor: a recording of the cameras during its calibration; the sensor does not record it.");
+                log.Warn("Motion sensor: a recording of the cameras during its calibration; the sensor does not record it.");
                 return;
             }
 
@@ -594,7 +594,7 @@ namespace Kinovea.ScreenManager
                 lock (locker)
                     recordingTake = ok ? takeId : null;
 
-                log.DebugFormat("Motion sensor: {0}.", ok ? "recording with the cameras" : "did not start (" + s.Status + ")");
+                log.WarnFormat("Motion sensor: {0}.", ok ? "recording with the cameras" : "did not start (" + s.Status + ")");
             }
             finally
             {
@@ -685,7 +685,7 @@ namespace Kinovea.ScreenManager
 
                     if (result.Cancelled)
                     {
-                        log.DebugFormat("Motion sensor: the download of log {0} stopped by the next recording.", entry.Id);
+                        log.WarnFormat("Motion sensor: the download of log {0} stopped by the next recording.", entry.Id);
                         return;
                     }
 
@@ -700,7 +700,7 @@ namespace Kinovea.ScreenManager
                     lock (locker)
                         lastPath = path;
 
-                    log.DebugFormat("Motion sensor: log {0} saved ({1} bytes).", entry.Id, result.Bytes.Length);
+                    log.WarnFormat("Motion sensor: log {0} saved ({1} bytes).", entry.Id, result.Bytes.Length);
                 }
                 finally
                 {
@@ -741,7 +741,9 @@ namespace Kinovea.ScreenManager
 
             s = new SwimSensorSession(found) { Rate = Settings.Rate };
             s.Changed += SessionChanged;
-            s.Trace += text => log.DebugFormat("Motion sensor: {0}", text);
+            // (2.55.2) Each step of the sensor in the log of the program at the level the daily keeps (WARN): what happened with it at the
+            // pool can be read afterwards (a few lines an attempt: its connection, its firmware and battery, the start, the stop, the log).
+            s.Trace += text => log.WarnFormat("Motion sensor: {0}", text);
             lock (locker)
             {
                 session = s;
