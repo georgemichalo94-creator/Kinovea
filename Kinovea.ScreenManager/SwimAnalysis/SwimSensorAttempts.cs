@@ -46,6 +46,12 @@ namespace Kinovea.ScreenManager
         /// <summary>(2.55.0) The panel of the athlete under the screens of the GoPro cameras in one line.</summary>
         public bool DeckFolded;
 
+        /// <summary>
+        /// (2.55.6) How much later than the clock of this computer the videos last heard its horn (s; 0 before it was measured): the
+        /// horns of a log that no video heard yet are taken this much later (the speaker: 0.7 s on 10.12.2026).
+        /// </summary>
+        public double HornLate;
+
         private static string FilePath
         {
             get { return Path.Combine(Software.SettingsDirectory, "SwimSensor.json"); }
@@ -326,6 +332,25 @@ namespace Kinovea.ScreenManager
             s.Save();
             log.WarnFormat("Videos after the stop {0}.", on ? "on" : "off");
             Raise();
+        }
+
+        /// <summary>(2.55.6) How much later than the clock of this computer the videos heard its horn, measured by «όλα μαζί».</summary>
+        public static void SetHornLate(double seconds)
+        {
+            if (double.IsNaN(seconds) || Math.Abs(seconds) > 3)
+                return;
+
+            SwimSensorSettings s = Settings;
+            lock (locker)
+            {
+                if (Math.Abs(s.HornLate - seconds) < 0.0005)
+                    return;
+
+                s.HornLate = Math.Round(seconds, 4);
+            }
+
+            s.Save();
+            log.WarnFormat(CultureInfo.InvariantCulture, "Motion sensor: the horn of this computer heard {0:0.000} s after its clock said it (the horns not heard yet taken so).", seconds);
         }
 
         /// <summary>(2.55.0) The window of the data of the sensor opens by itself after the stop.</summary>

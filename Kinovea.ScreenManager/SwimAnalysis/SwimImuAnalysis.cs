@@ -212,17 +212,35 @@ namespace Kinovea.ScreenManager
                 double x = rec.Acc[3 * i] - acc0[0], y = rec.Acc[3 * i + 1] - acc0[1], z = rec.Acc[3 * i + 2] - acc0[2];
                 deviation[i] = Math.Sqrt(x * x + y * y + z * z);
             }
+            // (2.55.6) With the signal: the first movement after it (the attempt starts at the signal, for a start, a turn or a swim
+            // from the water alike: the swimmer moves before it to take his place, into the water too); none after it: from the
+            // stillness, as before (a signal given late).
             int motion = -1;
-            for (int i = still; i < n - (int)(0.05 * rate); i++)
+            int fromSignal = still;
+            if (!double.IsNaN(signal))
             {
-                bool moving = true;
-                for (int k = i; k < i + Math.Max(2, (int)(0.05 * rate)); k++)
-                    moving &= gyroNorm[k] > 25 || deviation[k] > 0.08 * G;
-                if (moving)
+                int atSignal = Array.BinarySearch(rec.Time, signal);
+                if (atSignal < 0)
+                    atSignal = ~atSignal;
+                fromSignal = Math.Max(still, Math.Min(n - 1, atSignal));
+            }
+
+            foreach (int searchFrom in fromSignal > still ? new[] { fromSignal, still } : new[] { still })
+            {
+                for (int i = searchFrom; i < n - (int)(0.05 * rate); i++)
                 {
-                    motion = i;
-                    break;
+                    bool moving = true;
+                    for (int k = i; k < i + Math.Max(2, (int)(0.05 * rate)); k++)
+                        moving &= gyroNorm[k] > 25 || deviation[k] > 0.08 * G;
+                    if (moving)
+                    {
+                        motion = i;
+                        break;
+                    }
                 }
+
+                if (motion >= 0)
+                    break;
             }
             if (motion < 0)
             {

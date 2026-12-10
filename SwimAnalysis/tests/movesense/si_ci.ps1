@@ -852,9 +852,9 @@ public static class SynthSwim
         File.WriteAllText(companion, "{\n  \"format\": \"Kinovea Swim motion sensor 1\",\n  \"hornsUtc\": [\n    \"2026-12-10T13:31:05.2929680Z\"\n  ]\n}", new System.Text.UTF8Encoding(false));
         SwimSensorTrack.KeepLate(log, 0.689);
         string a1 = File.ReadAllText(companion);
-        SwimSensorTrack.KeepLate(log, 0.0);
+        SwimSensorTrack.KeepLate(log, 0.689);
         string a2 = File.ReadAllText(companion);
-        SwimSensorTrack.KeepLate(log, 0.011);
+        SwimSensorTrack.KeepLate(log, 0.7);
         string a3 = File.ReadAllText(companion);
         bool kept = a1.Contains("2026-12-10T13:31:05.9819680Z") && a1.Contains("\"hornLate\": 0.689") && a1.Contains("2026-12-10T13:31:05.2929680Z") &&
             a2.Contains("2026-12-10T13:31:05.9819680Z") && a3.Contains("2026-12-10T13:31:05.9929680Z") && a3.Contains("\"hornLate\": 0.7");

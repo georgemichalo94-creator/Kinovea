@@ -30,6 +30,13 @@ namespace Kinovea.ScreenManager
         /// <summary>The horns of the start signal of the recording, on the clock of the sensor (seconds), in their order.</summary>
         public List<double> Horns = new List<double>();
 
+        /// <summary>
+        /// (2.55.6) How much later than the clock of the computer said them the horns are taken (s): as the videos of the recording heard
+        /// them («hornLate» of the companion, kept by «όλα μαζί»), else as they were last heard on this computer (its speaker gives the
+        /// horn later than its clock says: 0.7 s on 10.12.2026).
+        /// </summary>
+        public double HornShift;
+
         private DateTime written;
         private readonly Dictionary<string, SwimSensorSwim> swims = new Dictionary<string, SwimSensorSwim>();
         private static readonly object locker = new object();
@@ -178,8 +185,13 @@ namespace Kinovea.ScreenManager
                 JObject o = Companion(companion);
                 track.Serial = (string)o["serial"] ?? "";
                 track.Style = (string)o["style"] ?? "";
-                // (2.55.6) The horns as the videos heard them when «όλα μαζί» found them (the speaker later than the clock of the computer).
-                JArray horns = (o["hornsHeardUtc"] as JArray) ?? (o["hornsUtc"] as JArray);
+                // (2.55.6) The horns as the videos heard them (HornShift).
+                JToken kept = o["hornLate"];
+                track.HornShift = kept != null && (kept.Type == JTokenType.Float || kept.Type == JTokenType.Integer) ? (double)kept : SwimSensorAttempts.Settings.HornLate;
+                if (double.IsNaN(track.HornShift) || Math.Abs(track.HornShift) > 3)
+                    track.HornShift = 0;
+
+                JArray horns = o["hornsUtc"] as JArray;
                 if (horns != null)
                 {
                     foreach (JToken h in horns)
@@ -187,7 +199,7 @@ namespace Kinovea.ScreenManager
                         DateTime utc;
                         if (DateTime.TryParse((string)h, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out utc))
                         {
-                            long micros = (utc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).Ticks / 10;
+                            long micros = (utc.AddTicks((long)Math.Round(track.HornShift * TimeSpan.TicksPerSecond)) - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).Ticks / 10;
                             double? s = rec.SecondsOfUtc(micros);
                             if (s.HasValue)
                                 track.Horns.Add(s.Value);
@@ -220,35 +232,30 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>
-        /// (2.55.6) The horns of a log as the videos of its recording heard them (late: s after the clock of the computer said them, as
-        /// «όλα μαζί» measured it), kept in its companion: «hornsHeardUtc», read in place of «hornsUtc», with all the late kept so far
-        /// («hornLate»: made again from the horns heard, 0 more).
+        /// (2.55.6) The horns of a log as the videos of its recording heard them (total: s after the clock of the computer said them, as
+        /// «όλα μαζί» measured it), kept in its companion: «hornLate» (read as HornShift) and «hornsHeardUtc» (to read by eye); the last
+        /// heard on this computer for the logs whose horns no video heard yet (SwimSensorSettings.HornLate).
         /// </summary>
-        public static void KeepLate(string logPath, double late)
+        public static void KeepLate(string logPath, double total)
         {
             try
             {
                 string companion = System.IO.Path.ChangeExtension(logPath, ".json");
-                if (double.IsNaN(late) || !File.Exists(companion))
+                if (double.IsNaN(total) || Math.Abs(total) > 3 || !File.Exists(companion))
                     return;
 
+                SwimSensorAttempts.SetHornLate(total);
                 JObject o = Companion(companion);
                 JArray horns = o["hornsUtc"] as JArray;
                 if (horns == null || horns.Count == 0)
                     return;
 
-                double before = 0;
-                JToken kept = o["hornLate"];
-                if (kept != null && (kept.Type == JTokenType.Float || kept.Type == JTokenType.Integer))
-                    before = (double)kept;
-
-                double total = before + late;
                 JArray heard = new JArray();
                 foreach (JToken h in horns)
                 {
                     DateTime utc;
                     if (DateTime.TryParse((string)h, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out utc))
-                        heard.Add(utc.AddSeconds(total).ToString("o", CultureInfo.InvariantCulture));
+                        heard.Add(utc.AddTicks((long)Math.Round(total * TimeSpan.TicksPerSecond)).ToString("o", CultureInfo.InvariantCulture));
                 }
 
                 if (heard.Count != horns.Count)

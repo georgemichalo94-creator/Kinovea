@@ -116,7 +116,7 @@ namespace Kinovea.ScreenManager
 
             // (2.55.6) The horns as the videos heard them, kept with the log: its window, its PDF and the attempts of the day on them too.
             if (made == null && track != null && !double.IsNaN(late))
-                SwimSensorTrack.KeepLate(track.Path, late);
+                SwimSensorTrack.KeepLate(track.Path, track.HornShift + late);
 
             return made;
         }
