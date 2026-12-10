@@ -956,6 +956,11 @@ namespace Kinovea.ScreenManager
             }
 
             RunComposites();
+
+            // (2.55.6) «Όλα μαζί» of those with a log of the sensor made again too, over the one before (the sensor on the videos as this
+            // version puts it).
+            foreach (SwimTake t in able.Where(x => x.Sensor != null && !string.IsNullOrEmpty(x.Sensor.Path) && File.Exists(x.Sensor.Path)))
+                SwimTogetherAuto.Again(t.Id);
         }
 
         /// <summary>

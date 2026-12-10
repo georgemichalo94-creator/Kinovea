@@ -722,6 +722,9 @@ namespace Kinovea.ScreenManager
         // SensorWait), so that the sensor is in it. When each began to wait.
         private static readonly Dictionary<string, DateTime> waitingSensor = new Dictionary<string, DateTime>();
         private static readonly TimeSpan SensorWait = TimeSpan.FromMinutes(6);
+
+        // (2.55.6) Recordings whose «all together» is made again, over the one made before.
+        private static readonly HashSet<string> again = new HashSet<string>();
         private static Timer sensorTimer;
 
         /// <summary>Where the making is changed (any thread).</summary>
@@ -841,6 +844,22 @@ namespace Kinovea.ScreenManager
             }
         }
 
+        /// <summary>
+        /// (2.55.6) «All together» of a recording made again over the one made before (the button «🎬» of the window of the recordings
+        /// makes the videos of the chosen recordings again: those with a log of the sensor get theirs with the sensor as this version puts
+        /// it on the videos).
+        /// </summary>
+        public static void Again(string takeId)
+        {
+            if (string.IsNullOrEmpty(takeId))
+                return;
+
+            lock (locker)
+                again.Add(takeId);
+
+            Enqueue(takeId);
+        }
+
         /// <summary>The video of a recording, made after the ones in line.</summary>
         public static void Enqueue(string takeId)
         {
@@ -882,13 +901,17 @@ namespace Kinovea.ScreenManager
                 try
                 {
                     SwimTake take = SwimGoProTakes.Find(id);
-                    if (take != null && !string.IsNullOrEmpty(take.Together) && File.Exists(take.Together))
+                    bool remake;
+                    lock (locker)
+                        remake = again.Remove(id);
+
+                    if (take != null && !remake && !string.IsNullOrEmpty(take.Together) && File.Exists(take.Together))
                     {
                         made = take.Together;
                     }
                     else if (take != null)
                     {
-                        string output = SwimTakeTogether.OutputPath(take);
+                        string output = remake && !string.IsNullOrEmpty(take.Together) ? take.Together : SwimTakeTogether.OutputPath(take);
                         string error = output == null ? SwimLang.T("δεν είναι στον υπολογιστή κανένα βίντεο της εγγραφής") :
                             SwimTakeTogether.Make(SwimTakeComposite.Ffmpeg, take, output, p =>
                             {
