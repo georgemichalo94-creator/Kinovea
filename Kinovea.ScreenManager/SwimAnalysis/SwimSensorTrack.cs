@@ -367,7 +367,8 @@ namespace Kinovea.ScreenManager
                 }
             }
 
-            SwimImuAnalysis a = SwimImuAnalysis.Analyze(Recording, style, double.IsNaN(signal) ? offset : signal, splits.Count >= 2 ? splits : null, touch);
+            // (2.55.6) Without a horn the time 0 of the video stands for the signal: the movement is not looked for only after it.
+            SwimImuAnalysis a = SwimImuAnalysis.Analyze(Recording, style, double.IsNaN(signal) ? offset : signal, splits.Count >= 2 ? splits : null, touch, !double.IsNaN(signal));
             if (a.Speed.Length == 0 || double.IsNaN(a.Motion))
                 return null;
 

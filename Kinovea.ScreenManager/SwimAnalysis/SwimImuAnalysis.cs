@@ -127,6 +127,15 @@ namespace Kinovea.ScreenManager
         /// </summary>
         public static SwimImuAnalysis Analyze(SwimImuRecording rec, string style, double signal, IList<KeyValuePair<double, double>> splits, double touch)
         {
+            return Analyze(rec, style, signal, splits, touch, true);
+        }
+
+        /// <summary>
+        /// (2.55.6) As above; afterSignal: the first movement looked for after the signal (a horn: the attempt starts there); false when
+        /// the signal is only where the time of a video starts (the end of a push from the water: its movement began before it).
+        /// </summary>
+        public static SwimImuAnalysis Analyze(SwimImuRecording rec, string style, double signal, IList<KeyValuePair<double, double>> splits, double touch, bool afterSignal)
+        {
             SwimImuAnalysis a = new SwimImuAnalysis { Recording = rec, Style = string.IsNullOrEmpty(style) ? "fs" : style };
             int n = rec.Count;
             if (n < 50 || rec.Gyro.Length < 3 * n)
@@ -217,7 +226,7 @@ namespace Kinovea.ScreenManager
             // stillness, as before (a signal given late).
             int motion = -1;
             int fromSignal = still;
-            if (!double.IsNaN(signal))
+            if (afterSignal && !double.IsNaN(signal))
             {
                 int atSignal = Array.BinarySearch(rec.Time, signal);
                 if (atSignal < 0)
