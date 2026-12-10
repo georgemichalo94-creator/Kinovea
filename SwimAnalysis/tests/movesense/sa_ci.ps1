@@ -294,7 +294,8 @@ public static class Steps
   Check ($bothDone -and [System.IO.File]::Exists($b.Sensor.Path) -and [System.IO.File]::Exists($c.Sensor.Path) -and $b.Sensor.Path -ne $c.Sensor.Path -and $b.Sensor.LogId -ne $c.Sensor.LogId) ('after the next recording both logs came down (' + $b.Sensor.LogId + ' and ' + $c.Sensor.LogId + '), each in its own file')
 
   # (2.55.3) All its logs on the computer: its logbook emptied, so that the next stop finds its log in one answer.
-  $emptied = WaitFor { $fake.Cleared -ge 1 } 10
+  # (2.55.7) Waited for until it is empty: an earlier emptying (Cleared already 1) does not end the wait before this one.
+  $emptied = WaitFor { $fake.Cleared -ge 1 -and $fake.Logs.Count -eq 0 } 15
   Check ($emptied -and $fake.Logs.Count -eq 0) ('its logbook emptied once its logs came down (' + $fake.Cleared + ' times, ' + $fake.Logs.Count + ' logs left on it)')
 
   # ---- 4b) (2.55.4) A log whose link drops at each of its fetches: it stays on the sensor, waited for (the logbook not emptied),
