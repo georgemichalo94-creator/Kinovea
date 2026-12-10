@@ -359,12 +359,14 @@ namespace Kinovea.ScreenManager
             double touch = double.NaN;
             if (p.Swim == null && p.Kind == SwimPhaseKind.Start)
             {
-                // (2.55.7) A start: the head at 5/10/15 m as clicked (t from the signal).
+                // (2.55.7) A start: the head at 5/10/15 as clicked (t from the signal), in metres (a pool in yards: 5 and 10 yd, its «15»
+                // at the 15 m mark, 16.4 yd, as the panel has them).
+                double k = Math.Abs(p.Mark - 15.0) > 1e-6 ? SwimRace.Yard : 1.0;
                 foreach (int d in new[] { 5, 10, 15 })
                 {
                     double t;
                     if (p.Splits.TryGetValue(d, out t))
-                        splits.Add(new KeyValuePair<double, double>(offset + t, d));
+                        splits.Add(new KeyValuePair<double, double>(offset + t, (d == 15 ? p.Mark : d) * k));
                 }
             }
 

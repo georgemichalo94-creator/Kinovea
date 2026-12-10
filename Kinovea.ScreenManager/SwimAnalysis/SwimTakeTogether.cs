@@ -1905,15 +1905,15 @@ namespace Kinovea.ScreenManager
             Cursor(g, hips, t, double.IsNaN(h) ? double.NaN : h * 100, false, large);
             if (path != null)
             {
-                double height = a.HeightAt(over ? a.KnownTo : s);
+                double hipsHeight = a.HeightAt(over ? a.KnownTo : s);
                 if (!pathOnDistance)
                 {
-                    Cursor(g, path, t, double.IsNaN(height) ? double.NaN : height * 100, false, large);
+                    Cursor(g, path, t, double.IsNaN(hipsHeight) ? double.NaN : hipsHeight * 100, false, large);
                 }
-                else if (!double.IsNaN(height) && moving)
+                else if (!double.IsNaN(hipsHeight) && moving)
                 {
                     // On the distance: a dot where the hips are.
-                    float x = path.X(SwimImuAnalysis.Interp(a.T, a.Distance, over ? a.KnownTo : s)), y = path.Y(height * 100);
+                    float x = path.X(SwimImuAnalysis.Interp(a.T, a.Distance, over ? a.KnownTo : s)), y = path.Y(hipsHeight * 100);
                     using (SolidBrush halo = new SolidBrush(Color.FromArgb(110, SwimTheme.AccentDark)))
                         g.FillEllipse(halo, x - 13, y - 13, 26, 26);
                     using (SolidBrush dot = new SolidBrush(SwimTheme.Text))

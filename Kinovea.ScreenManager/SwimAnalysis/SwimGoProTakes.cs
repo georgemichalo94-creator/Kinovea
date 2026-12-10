@@ -768,7 +768,10 @@ namespace Kinovea.ScreenManager
                     if (take.Sensor == null || string.IsNullOrEmpty(take.Sensor.Path))
                         continue;
 
-                    if (take.Cameras.Any(c => c.Targets != null && c.Targets.Any(x => string.Equals(x, videoPath, StringComparison.OrdinalIgnoreCase))))
+                    // (2.55.7) Its video of all the cameras and its «όλα μαζί» too: the analysis of a start can be made on them.
+                    if (take.Cameras.Any(c => c.Targets != null && c.Targets.Any(x => string.Equals(x, videoPath, StringComparison.OrdinalIgnoreCase)))
+                        || string.Equals(take.Composite, videoPath, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(take.Together, videoPath, StringComparison.OrdinalIgnoreCase))
                         return take.Sensor.Path;
                 }
             }
