@@ -51,6 +51,7 @@ namespace Kinovea.Camera.GoPro
         private readonly Bitmap defaultIcon;
         private bool scannerFailed;
         private static readonly TimeSpan recent = TimeSpan.FromSeconds(120);
+        private static int sensorHooked;
         private static readonly log4net.ILog log = log4net.LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
         #endregion
 
@@ -64,6 +65,10 @@ namespace Kinovea.Camera.GoPro
             {
                 if (MotionSensors.Hub == null)
                     MotionSensors.Hub = new MotionSensorHub();
+
+                // (Swim 2.55.5) While a sensor gives its log the connections of the cameras are asked lighter (once for the program).
+                if (System.Threading.Interlocked.Exchange(ref sensorHooked, 1) == 0)
+                    MotionSensors.DownloadingChanged += GoProDevice.SensorDownloading;
             }
             catch (Exception e)
             {

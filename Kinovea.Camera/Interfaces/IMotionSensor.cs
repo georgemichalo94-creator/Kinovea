@@ -113,6 +113,12 @@ namespace Kinovea.Camera
         private static DateTime since = DateTime.MinValue;
 
         /// <summary>
+        /// (Swim 2.55.5) A sensor began (true) or ended (false) to give its log: the first hold and the last released (on the thread of
+        /// the sensor). The GoPro library asks Windows meanwhile for lighter connections of the cameras (they stay connected).
+        /// </summary>
+        public static event Action<bool> DownloadingChanged;
+
+        /// <summary>
         /// (Swim 2.55.4) A sensor gives its log now (Bluetooth): the downloads of the videos of the cameras by Wi-Fi wait meanwhile (one
         /// does not start, a file going on pauses), the radio of the computer for the sensor alone. At the pool (10.12.2026) the log of a
         /// recording came at 1 kB/s instead of 20 and its link dropped while the videos of that recording came down by Wi-Fi.
@@ -129,9 +135,11 @@ namespace Kinovea.Camera
         /// <summary>(Swim 2.55.4) The download of a log starts; it ends when the result is disposed (once).</summary>
         public static IDisposable Download()
         {
+            bool first;
             lock (locker)
             {
-                if (downloads <= 0)
+                first = downloads <= 0;
+                if (first)
                 {
                     downloads = 0;
                     since = DateTime.UtcNow;
@@ -140,7 +148,20 @@ namespace Kinovea.Camera
                 downloads++;
             }
 
+            if (first)
+                RaiseChanged(true);
+
             return new Hold();
+        }
+
+        private static void RaiseChanged(bool on)
+        {
+            Action<bool> changed = DownloadingChanged;
+            if (changed == null)
+                return;
+
+            try { changed(on); }
+            catch (Exception) { }
         }
 
         /// <summary>(Swim 2.55.4) Waits while a sensor gives its log, `max` at most. The time waited.</summary>
@@ -162,11 +183,17 @@ namespace Kinovea.Camera
                 if (Interlocked.Exchange(ref done, 1) != 0)
                     return;
 
+                bool last;
                 lock (locker)
                 {
                     if (downloads > 0)
                         downloads--;
+
+                    last = downloads == 0;
                 }
+
+                if (last)
+                    RaiseChanged(false);
             }
         }
     }

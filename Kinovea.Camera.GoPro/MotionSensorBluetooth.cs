@@ -500,16 +500,7 @@ namespace Kinovea.Camera.GoPro
         }
 
         #region The connection parameters (Windows 11)
-        // (Swim 2.55.4) BluetoothLEDevice.GetConnectionParameters and RequestPreferredConnectionParameters (Windows 11, 10.0.22000):
-        // by reflection, the library is built against Windows 10 2004 which has neither; on Windows 10 they are not there and nothing
-        // is asked. Looked up once.
-        private static readonly object reflection = new object();
-        private static bool looked;
-        private static MethodInfo getParameters;
-        private static MethodInfo requestParameters;
-        private static object throughputOptimized;
-
-        /// <summary>The link now, for the log: its interval, latency and timeout (Windows 11) and the size of a packet; "" when not connected.</summary>
+        /// <summary>The link now, for the log: its interval, latency and timeout, its PHY (Windows 11) and the size of a packet; "" when not connected.</summary>
         public string Describe()
         {
             BluetoothLEDevice d;
@@ -524,31 +515,9 @@ namespace Kinovea.Camera.GoPro
                 return "";
 
             List<string> parts = new List<string>();
-            LookUp();
-            if (getParameters != null)
-            {
-                try
-                {
-                    object p = getParameters.Invoke(d, null);
-                    object interval = p != null ? Property(p, "ConnectionInterval") : null;
-                    object latency = p != null ? Property(p, "ConnectionLatency") : null;
-                    object timeout = p != null ? Property(p, "LinkTimeout") : null;
-                    if (interval != null && latency != null && timeout != null)
-                    {
-                        // The interval in steps of 1.25 ms, the timeout in steps of 10 ms (Bluetooth).
-                        parts.Add(string.Format(CultureInfo.InvariantCulture, "interval {0:0.##} ms, latency {1}, timeout {2:0} ms",
-                            Convert.ToDouble(interval, CultureInfo.InvariantCulture) * 1.25, latency, Convert.ToDouble(timeout, CultureInfo.InvariantCulture) * 10));
-                    }
-                    else
-                    {
-                        parts.Add("parameters not readable");
-                    }
-                }
-                catch (Exception e)
-                {
-                    parts.Add("parameters: " + Inner(e).Message);
-                }
-            }
+            string link = BleParameters.Describe(d);
+            if (link.Length > 0)
+                parts.Add(link);
 
             try
             {
@@ -575,18 +544,105 @@ namespace Kinovea.Camera.GoPro
                 return null;
             }
 
+            return BleParameters.Request(d, true, out said);
+        }
+
+        /// <summary>(Swim 2.55.4) What this Windows offers of the parameters of a connection (for the log and the checks).</summary>
+        internal static string Probe()
+        {
+            return BleParameters.Probe();
+        }
+        #endregion
+    }
+
+    /// <summary>
+    /// (Swim 2.55.4) The parameters of a Bluetooth LE connection as Windows 11 gives them (10.0.22000: BluetoothLEDevice.GetConnectionParameters,
+    /// GetConnectionPhy and RequestPreferredConnectionParameters), by reflection: the library is built against Windows 10 2004, which has
+    /// none of them; on Windows 10 nothing is read or asked. Looked up once. (2.55.5) For the sensor (a connection made for throughput
+    /// while its log comes down) and for the cameras (a lighter one meanwhile, so that they leave the radio to the sensor).
+    /// </summary>
+    internal static class BleParameters
+    {
+        private static readonly object locker = new object();
+        private static bool looked;
+        private static MethodInfo getParameters;
+        private static MethodInfo getPhy;
+        private static MethodInfo requestParameters;
+        private static object throughputOptimized;
+        private static object powerOptimized;
+        private static readonly log4net.ILog log = log4net.LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
+
+        /// <summary>The connection now: "interval 15 ms, latency 0, timeout 4000 ms, PHY 2M" ("" when Windows says nothing).</summary>
+        public static string Describe(BluetoothLEDevice d)
+        {
+            if (d == null)
+                return "";
+
             LookUp();
-            if (requestParameters == null || throughputOptimized == null)
+            List<string> parts = new List<string>();
+            if (getParameters != null)
             {
-                said = "not on this Windows";
+                try
+                {
+                    object p = getParameters.Invoke(d, null);
+                    object interval = p != null ? Property(p, "ConnectionInterval") : null;
+                    object latency = p != null ? Property(p, "ConnectionLatency") : null;
+                    object timeout = p != null ? Property(p, "LinkTimeout") : null;
+                    if (interval != null && latency != null && timeout != null)
+                    {
+                        // The interval in steps of 1.25 ms, the timeout in steps of 10 ms (Bluetooth).
+                        parts.Add(string.Format(CultureInfo.InvariantCulture, "interval {0:0.##} ms, latency {1}, timeout {2:0} ms",
+                            Convert.ToDouble(interval, CultureInfo.InvariantCulture) * 1.25, latency, Convert.ToDouble(timeout, CultureInfo.InvariantCulture) * 10));
+                    }
+                    else
+                    {
+                        parts.Add("parameters not readable");
+                    }
+                }
+                catch (Exception e)
+                {
+                    parts.Add("parameters: " + Inner(e).Message);
+                }
+            }
+
+            if (getPhy != null)
+            {
+                try
+                {
+                    object phy = getPhy.Invoke(d, null);
+                    string tx = phy != null ? PhyText(Property(phy, "TransmitInfo")) : "?";
+                    string rx = phy != null ? PhyText(Property(phy, "ReceiveInfo")) : "?";
+                    parts.Add(tx == rx ? "PHY " + tx : "PHY tx " + tx + " rx " + rx);
+                }
+                catch (Exception e)
+                {
+                    parts.Add("PHY: " + Inner(e).Message);
+                }
+            }
+
+            return string.Join(", ", parts);
+        }
+
+        /// <summary>
+        /// Asks Windows for connection parameters made for throughput (`throughput`) or lighter ones (PowerOptimized: fewer events, room for
+        /// other connections) until the result is disposed; null when it could not be asked (why in `said`).
+        /// </summary>
+        public static IDisposable Request(BluetoothLEDevice d, bool throughput, out string said)
+        {
+            LookUp();
+            object wanted = throughput ? throughputOptimized : powerOptimized;
+            string name = throughput ? "throughput" : "lighter";
+            if (d == null || requestParameters == null || wanted == null)
+            {
+                said = d == null ? "not connected" : "not on this Windows";
                 return null;
             }
 
             try
             {
-                object request = requestParameters.Invoke(d, new object[] { throughputOptimized });
+                object request = requestParameters.Invoke(d, new object[] { wanted });
                 object status = request != null ? Property(request, "Status") : null;
-                said = "throughput asked: " + (status != null ? status.ToString() : "?");
+                said = name + " asked: " + (status != null ? status.ToString() : "?");
                 IDisposable held = request as IDisposable;
                 if (held == null && request != null)
                     said += " (not held)";
@@ -595,21 +651,36 @@ namespace Kinovea.Camera.GoPro
             }
             catch (Exception e)
             {
-                said = "throughput: " + Inner(e).Message;
+                said = name + ": " + Inner(e).Message;
                 return null;
             }
         }
 
-        /// <summary>(Swim 2.55.4) What this Windows offers of the parameters of a connection (for the log and the checks).</summary>
-        internal static string Probe()
+        /// <summary>What this Windows offers (for the log and the checks).</summary>
+        public static string Probe()
         {
             LookUp();
-            return string.Format(CultureInfo.InvariantCulture, "read {0}, asked {1}, throughput {2}", getParameters != null, requestParameters != null, throughputOptimized != null);
+            return string.Format(CultureInfo.InvariantCulture, "read {0}, asked {1}, throughput {2}, lighter {3}, PHY {4}", getParameters != null,
+                requestParameters != null, throughputOptimized != null, powerOptimized != null, getPhy != null);
+        }
+
+        private static string PhyText(object info)
+        {
+            if (info == null)
+                return "?";
+
+            if (Property(info, "IsUncoded2MPhy") is bool two && two)
+                return "2M";
+            if (Property(info, "IsUncoded1MPhy") is bool one && one)
+                return "1M";
+            if (Property(info, "IsCodedPhy") is bool coded && coded)
+                return "coded";
+            return "?";
         }
 
         private static void LookUp()
         {
-            lock (reflection)
+            lock (locker)
             {
                 if (looked)
                     return;
@@ -619,12 +690,15 @@ namespace Kinovea.Camera.GoPro
                 {
                     Type deviceType = typeof(BluetoothLEDevice);
                     getParameters = deviceType.GetMethod("GetConnectionParameters", Type.EmptyTypes);
+                    getPhy = deviceType.GetMethod("GetConnectionPhy", Type.EmptyTypes);
                     Type preferred = FindType(deviceType, "Windows.Devices.Bluetooth.BluetoothLEPreferredConnectionParameters");
                     if (preferred != null)
                     {
                         requestParameters = deviceType.GetMethod("RequestPreferredConnectionParameters", new[] { preferred });
                         PropertyInfo fast = preferred.GetProperty("ThroughputOptimized", BindingFlags.Public | BindingFlags.Static);
                         throughputOptimized = fast != null ? fast.GetValue(null, null) : null;
+                        PropertyInfo light = preferred.GetProperty("PowerOptimized", BindingFlags.Public | BindingFlags.Static);
+                        powerOptimized = light != null ? light.GetValue(null, null) : null;
                     }
                 }
                 catch (Exception e)
@@ -632,9 +706,9 @@ namespace Kinovea.Camera.GoPro
                     log.WarnFormat("Motion sensor link: the connection parameters of Windows 11 could not be looked up: {0}", Inner(e).Message);
                 }
 
-                log.WarnFormat("Motion sensor link: the connection parameters of Windows {0} (read {1}, asked {2}).",
+                log.WarnFormat("Motion sensor link: the connection parameters of Windows {0} (read {1}, asked {2}, PHY {3}).",
                     getParameters != null && requestParameters != null && throughputOptimized != null ? "can be read and asked" : "are not all there",
-                    getParameters != null, requestParameters != null && throughputOptimized != null);
+                    getParameters != null, requestParameters != null && throughputOptimized != null && powerOptimized != null, getPhy != null);
             }
         }
 
@@ -669,6 +743,5 @@ namespace Kinovea.Camera.GoPro
 
             return e;
         }
-        #endregion
     }
 }

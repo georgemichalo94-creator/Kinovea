@@ -2005,6 +2005,73 @@ namespace Kinovea.Camera.GoPro
                 previewWanted = wanted;
         }
 
+        // (Swim 2.55.5) The lighter connections asked of the cameras while a motion sensor gives its log.
+        private static readonly object lighterLock = new object();
+        private static readonly List<IDisposable> lighter = new List<IDisposable>();
+
+        /// <summary>
+        /// (Swim 2.55.5) A motion sensor began or ended to give its log (MotionSensors.DownloadingChanged): the connections of the cameras
+        /// asked lighter of Windows meanwhile (PowerOptimized, Windows 11: fewer events, room for the sensor), then back. The cameras stay
+        /// connected (the next recording starts as before). At the pool (10.12.2026) the link of the sensor dropped while the cameras were
+        /// connected, never with them off. A camera that records is left as it is. Each camera and its connection before, in the log.
+        /// </summary>
+        internal static void SensorDownloading(bool on)
+        {
+            try
+            {
+                if (on)
+                {
+                    foreach (GoProDevice d in Active())
+                    {
+                        BluetoothLEDevice device;
+                        bool records;
+                        lock (d.locker)
+                        {
+                            device = d.connected ? d.ble : null;
+                            records = d.desiredRecording || d.encoding;
+                        }
+
+                        if (device == null || records)
+                            continue;
+
+                        string before = BleParameters.Describe(device);
+                        string said;
+                        IDisposable held = BleParameters.Request(device, false, out said);
+                        if (held != null)
+                        {
+                            lock (lighterLock)
+                                lighter.Add(held);
+                        }
+
+                        log.WarnFormat("GoPro {0:X12}: its connection lighter while the motion sensor gives its log ({1}{2}).", d.Address, said,
+                            before.Length > 0 ? "; it was " + before : "");
+                    }
+                }
+                else
+                {
+                    List<IDisposable> release;
+                    lock (lighterLock)
+                    {
+                        release = lighter.ToList();
+                        lighter.Clear();
+                    }
+
+                    foreach (IDisposable held in release)
+                    {
+                        try { held.Dispose(); }
+                        catch (Exception) { }
+                    }
+
+                    if (release.Count > 0)
+                        log.WarnFormat("GoPro: the connections of {0} cameras as before, the log of the motion sensor down.", release.Count);
+                }
+            }
+            catch (Exception e)
+            {
+                log.Error("Error while making the connections of the cameras lighter for the motion sensor.", e);
+            }
+        }
+
         /// <summary>(2.55.1) A recording is asked of the camera (its start, until its stop is asked).</summary>
         public bool RecordingAsked
         {

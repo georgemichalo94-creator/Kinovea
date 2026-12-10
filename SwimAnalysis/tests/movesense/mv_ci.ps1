@@ -388,6 +388,18 @@ public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorDevice
   $null = $disposeHold.Invoke($hold, $null); $null = $disposeHold.Invoke($hold, $null)
   $free = -not $tSensors.GetProperty('Downloading').GetValue($null)
   Check ($busy -and $waited -ge 0.35 -and $waited -lt 1.5 -and $free) ('the videos wait while a log comes down (' + [Math]::Round($waited, 2) + ' s at most 0.4 s), free once it ended (released once)')
+
+  # (2.55.5) The cameras are told when a log begins and ends to come down (their connections lighter meanwhile): once each, with
+  # holds one inside the other.
+  $script:changes = New-Object 'System.Collections.Generic.List[bool]'
+  $onChange = [Action[bool]]{ param($on) $script:changes.Add($on) }
+  $evt = $tSensors.GetEvent('DownloadingChanged')
+  $evt.AddEventHandler($null, $onChange)
+  $h1 = $tSensors.GetMethod('Download').Invoke($null, $null)
+  $h2 = $tSensors.GetMethod('Download').Invoke($null, $null)
+  $null = $disposeHold.Invoke($h2, $null); $null = $disposeHold.Invoke($h1, $null)
+  $evt.RemoveEventHandler($null, $onChange)
+  Check ($script:changes.Count -eq 2 -and $script:changes[0] -and -not $script:changes[1]) ('the cameras told when a log begins and ends to come down, once each with two holds (' + ($script:changes -join ', ') + ')')
 } catch { Check $false ('the motion sensor: ' + (Cause $_.Exception)) }
 
 # (2.55.4) What this Windows offers of the parameters of a Bluetooth connection (Windows 11: read and asked for a log).
@@ -395,6 +407,10 @@ try {
   $gp = [System.Reflection.Assembly]::LoadFrom([System.IO.Path]::Combine($bin, 'Kinovea.Camera.GoPro.dll'))
   $probe = $gp.GetType('Kinovea.Camera.GoPro.MotionSensorLink', $true).GetMethod('Probe', [System.Reflection.BindingFlags]'NonPublic,Static').Invoke($null, $null)
   Write-Output ('info the connection parameters of Bluetooth on ' + [Environment]::OSVersion.VersionString + ': ' + $probe)
+  # (2.55.5) The cameras made lighter and back with no camera held by a screen: nothing to do, no error.
+  $lighter = $gp.GetType('Kinovea.Camera.GoPro.GoProDevice', $true).GetMethod('SensorDownloading', [System.Reflection.BindingFlags]'NonPublic,Static')
+  $null = $lighter.Invoke($null, @($true)); $null = $lighter.Invoke($null, @($false))
+  Write-Output 'info the connections of the cameras made lighter and back with no camera: no error'
 } catch { Write-Output ('info the connection parameters of Bluetooth: ' + (Cause $_.Exception)) }
 
 if ($fails -gt 0) { Write-Output ('mv_ci: ' + $fails + ' checks failed'); exit 1 }
