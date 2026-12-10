@@ -93,6 +93,25 @@ namespace Kinovea.ScreenManager
             get { lock (locker) return current; }
         }
 
+        /// <summary>
+        /// (2.55.4) The videos of a recording come down now or are next in line (a camera downloading or in line; not one that waits to
+        /// be tried again): the log of its sensor comes down after them, one at a time on the radio of the computer.
+        /// </summary>
+        public static bool Busy(string takeId)
+        {
+            if (string.IsNullOrEmpty(takeId) || !On)
+                return false;
+
+            lock (locker)
+            {
+                List<SwimAutoVideoCamera> list;
+                if (paused || !queue.Contains(takeId) || !cameras.TryGetValue(takeId, out list))
+                    return false;
+
+                return list.Any(c => c.State == SwimAutoVideoState.Queued || c.State == SwimAutoVideoState.Downloading);
+            }
+        }
+
         /// <summary>The cameras of a recording in the downloads (copies; empty when it is not one of them).</summary>
         public static List<SwimAutoVideoCamera> CamerasOf(string takeId)
         {

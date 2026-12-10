@@ -3617,6 +3617,7 @@ namespace Kinovea.ScreenManager
             { "περιμένει να βγει από το νερό…", "waiting for it to come out of the water…" },
             { "διακόπηκε: θα κατέβει μετά την επόμενη", "stopped: it comes down after the next one" },
             { "κατεβαίνει · ξανά ({0}/{1})…", "downloading · again ({0}/{1})…" },
+            { "περιμένει να κατέβουν πρώτα τα βίντεο…", "waiting for the videos to come down first…" },
             { "η καταγραφή δεν κατέβηκε ολόκληρη · έμεινε στον αισθητήρα: ξανά μετά το επόμενο «Στοπ»", "the recording did not come down whole · it stays on the sensor: again after the next «Stop»" },
             { "η καταγραφή δεν κατέβηκε: ο αισθητήρας άδειασε για τις επόμενες", "the recording did not come down: the sensor was emptied for the next ones" },
             { "ΣΥΝΔΕΣΗ", "CONNECTING" },

@@ -322,6 +322,44 @@ public static class Steps
   $sameD = $bothE -and [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($d.Sensor.Path)) -eq [Convert]::ToBase64String($bytes)
   Check ($bothE -and $sameD -and [System.IO.File]::Exists($e.Sensor.Path) -and $d.Sensor.Problem -eq '' -and $emptiedE -and $fake.HoldSeen -and -not $fake.FreeSeen) ('after the next stop it came down whole with the log of that recording (' + $d.Sensor.LogId + ' and ' + $e.Sensor.LogId + '), then the logbook emptied; the videos waited during every fetch')
 
+  # ---- 4c) (2.55.4) The videos of a recording first, then the log of its sensor: while a camera of the recording downloads by
+  # itself the log waits (the sensor closed already), then comes down; «all together» waits for the log of the sensor.
+  $tAuto = T 'SwimTakeAutoVideos'
+  $tTog = T 'SwimTogetherAuto'
+  $priv = [System.Reflection.BindingFlags]'NonPublic,Static'
+  $queueF = $tAuto.GetField('queue', $priv).GetValue($null)
+  $camsF = $tAuto.GetField('cameras', $priv).GetValue($null)
+  $tTog.GetMethod('Install').Invoke($null, $null)
+  $tAtt.GetMethod('SetAutoVideos').Invoke($null, @($true))
+  # A folder of the videos that is not there: the downloads by themselves give the recording up at once (no camera here), and the
+  # fictional download below takes its place in the line.
+  $tTakes.GetProperty('Root').SetValue($null, [System.IO.Path]::Combine($work, 'videos-order'))
+  $tTakes.GetMethod('Started').Invoke($null, @('Πάνω', 'C0000000000001', 'HERO12 Black', [DateTime]::Now))
+  $null = WaitFor { (Stage) -eq 'Recording' } 20
+  $takeF = @($tTakes.GetProperty('Takes').GetValue($null))[-1]
+  $tTakes.GetMethod('Stopped').Invoke($null, @('Πάνω', [DateTime]::Now))
+  $workingF = $tAuto.GetField('working', $priv)
+  $gaveUp = WaitFor { -not $queueF.Contains($takeF.Id) -and -not $workingF.GetValue($null) } 10
+  $camF = [Activator]::CreateInstance((T 'SwimAutoVideoCamera'))
+  $camF.Alias = 'Πάνω'; $camF.State = [Enum]::Parse((T 'SwimAutoVideoState'), 'Downloading')
+  $listF = [Activator]::CreateInstance([System.Collections.Generic.List``1].MakeGenericType(@((T 'SwimAutoVideoCamera'))))
+  $listF.Add($camF)
+  $camsF[$takeF.Id] = $listF
+  $queueF.Insert(0, $takeF.Id)
+  $busyF = $tAuto.GetMethod('Busy').Invoke($null, @($takeF.Id))
+  $waitsF = WaitFor { "" + $tAtt.GetProperty('Status').GetValue($null) -like '*πρώτα τα βίντεο*' } 30
+  $tTog.GetMethod('VideosReady').Invoke($null, @($takeF.Id))
+  Start-Sleep -Milliseconds 1500
+  $f = $tTakes.GetMethod('Find').Invoke($null, @($takeF.Id))
+  $notYet = $f.Sensor.Path -eq '' -and $tTog.GetMethod('WaitsForSensor').Invoke($null, @($takeF.Id))
+  $camF.State = [Enum]::Parse((T 'SwimAutoVideoState'), 'Done')
+  $downF = WaitFor { $x = $tTakes.GetMethod('Find').Invoke($null, @($takeF.Id)); $x.Sensor.Path -ne '' } 45
+  $togF = WaitFor { -not $tTog.GetMethod('WaitsForSensor').Invoke($null, @($takeF.Id)) -and $tTog.GetMethod('ProblemOf').Invoke($null, @($takeF.Id)) -ne '' } 30
+  $queueF.Remove($takeF.Id) | Out-Null
+  Check ($gaveUp -and $busyF -and $waitsF -and $notYet -and $downF -and $togF) ('the videos first: the log waited while a camera of its recording downloaded (' + $waitsF + '), came down after it (' + $downF + '); «all together» waited for the log (' + $notYet + ') and was made after it (' + $togF + ')')
+  $tAtt.GetMethod('SetAutoVideos').Invoke($null, @($false))
+  $tTakes.GetProperty('Root').SetValue($null, $root)
+
   # ---- 5) Turned off: let go.
   $tAtt.GetMethod('SetOn').Invoke($null, @($false))
   $idle = WaitFor { (Stage) -eq 'Idle' -and (Short) -eq '' } 10

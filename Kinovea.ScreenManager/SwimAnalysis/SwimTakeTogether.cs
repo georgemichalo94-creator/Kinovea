@@ -550,6 +550,12 @@ namespace Kinovea.ScreenManager
         private static bool working;
         private static bool installed;
 
+        // (2.55.4) Recordings whose videos came down before the log of their sensor: made once it is down (or failed, or after
+        // SensorWait), so that the sensor is in it. When each began to wait.
+        private static readonly Dictionary<string, DateTime> waitingSensor = new Dictionary<string, DateTime>();
+        private static readonly TimeSpan SensorWait = TimeSpan.FromMinutes(6);
+        private static Timer sensorTimer;
+
         /// <summary>Where the making is changed (any thread).</summary>
         public static event Action Changed;
 
@@ -567,7 +573,84 @@ namespace Kinovea.ScreenManager
                 installed = true;
             }
 
-            SwimTakeAutoVideos.Ready += Enqueue;
+            // (2.55.4) After the log of the sensor of the recording when it has one (the videos come down first, then the log).
+            SwimTakeAutoVideos.Ready += VideosReady;
+            SwimGoProTakes.Changed += (s, e) => CheckSensors();
+        }
+
+        /// <summary>
+        /// (2.55.4) All the videos of a recording came down: «all together» now, or once the log of its sensor is down when it is still
+        /// coming (its stop not done yet, or its download going on). A log that did not come whole the first time is not waited for.
+        /// </summary>
+        public static void VideosReady(string takeId)
+        {
+            if (!SensorComing(takeId))
+            {
+                Enqueue(takeId);
+                return;
+            }
+
+            lock (locker)
+            {
+                if (!waitingSensor.ContainsKey(takeId))
+                    waitingSensor[takeId] = DateTime.UtcNow;
+
+                if (sensorTimer == null)
+                    sensorTimer = new Timer(_ => CheckSensors(), null, 15000, 15000);
+            }
+
+            log.WarnFormat("«All together» of the recording {0} waits for the log of its motion sensor.", takeId);
+            Raise();
+        }
+
+        /// <summary>(2.55.4) The recordings waiting for their sensor: in line once its log is down, failed, or waited for long enough.</summary>
+        private static void CheckSensors()
+        {
+            List<KeyValuePair<string, DateTime>> waiting;
+            lock (locker)
+            {
+                if (waitingSensor.Count == 0)
+                    return;
+
+                waiting = waitingSensor.ToList();
+            }
+
+            List<string> ready = waiting.Where(w => !SensorComing(w.Key) || DateTime.UtcNow - w.Value >= SensorWait).Select(w => w.Key).ToList();
+            if (ready.Count == 0)
+                return;
+
+            lock (locker)
+            {
+                foreach (string id in ready)
+                    waitingSensor.Remove(id);
+
+                if (waitingSensor.Count == 0 && sensorTimer != null)
+                {
+                    sensorTimer.Dispose();
+                    sensorTimer = null;
+                }
+            }
+
+            foreach (string id in ready)
+                Enqueue(id);
+        }
+
+        /// <summary>(2.55.4) The recording has a sensor whose log is still to come (its stop or its download not done, not failed).</summary>
+        private static bool SensorComing(string takeId)
+        {
+            SwimTake take = SwimGoProTakes.Find(takeId);
+            SwimTakeSensor sensor = take != null ? take.Sensor : null;
+            if (sensor == null)
+                return false;
+
+            return string.IsNullOrEmpty(sensor.Path) && string.IsNullOrEmpty(sensor.Problem) && sensor.Tries == 0;
+        }
+
+        /// <summary>(2.55.4) «All together» of the recording waits for the log of its sensor.</summary>
+        public static bool WaitsForSensor(string takeId)
+        {
+            lock (locker)
+                return takeId != null && waitingSensor.ContainsKey(takeId);
         }
 
         /// <summary>How far the video of a recording is made (0 – 1), -1 when it is not being made.</summary>

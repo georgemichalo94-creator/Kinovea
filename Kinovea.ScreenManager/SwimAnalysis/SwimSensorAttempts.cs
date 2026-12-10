@@ -546,6 +546,45 @@ namespace Kinovea.ScreenManager
             await TidyAsync(s, true).ConfigureAwait(false);
         }
 
+        /// <summary>(2.55.4) How long the log of a recording waits for its videos (coming down by themselves) at most.</summary>
+        private static readonly TimeSpan VideosFirst = TimeSpan.FromMinutes(6);
+
+        /// <summary>
+        /// (2.55.4) While the videos of the recording come down by themselves (Wi-Fi) the log of its sensor waits (closed already: the
+        /// sensor no longer records); a camera that waits to be tried again does not keep it. The next recording ends the wait (its
+        /// log comes down after that one).
+        /// </summary>
+        private static async Task WaitVideosAsync(string takeId)
+        {
+            if (Volatile.Read(ref startsWaiting) > 0 || !SwimTakeAutoVideos.Busy(takeId))
+                return;
+
+            SetLocal(SwimSensorStage.Downloading, SwimLang.T("περιμένει να κατέβουν πρώτα τα βίντεο…"));
+            DateTime start = DateTime.UtcNow;
+            using (CancellationTokenSource cts = new CancellationTokenSource())
+            {
+                lock (locker)
+                    fetching = cts;
+
+                try
+                {
+                    while (Volatile.Read(ref startsWaiting) == 0 && SwimTakeAutoVideos.Busy(takeId) && DateTime.UtcNow - start < VideosFirst)
+                        await Task.Delay(500, cts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                finally
+                {
+                    lock (locker)
+                        fetching = null;
+                }
+            }
+
+            log.WarnFormat(CultureInfo.InvariantCulture, "Motion sensor: its log waited {0:0} s for the videos of the recording.", (DateTime.UtcNow - start).TotalSeconds);
+            SetLocal(SwimSensorStage.Idle, "");
+        }
+
         /// <summary>(2.55.4) How long «Σύνδεση τώρα» and the calibration listen for the sensor; a start of the cameras listens 10 s.</summary>
         private static readonly TimeSpan ConnectFind = TimeSpan.FromSeconds(30);
         private static readonly TimeSpan StartFind = TimeSpan.FromSeconds(10);
@@ -698,6 +737,10 @@ namespace Kinovea.ScreenManager
             {
                 SwimSensorLogEntry last = entries.OrderBy(e => e.Id).Last();
                 SwimGoProTakes.SetSensor(takeId, x => { x.Stop = stopped; x.LogId = last.Id; x.Size = (long)last.Size; });
+
+                // (2.55.4) The videos of the recording first (Wi-Fi), then the log of its sensor (Bluetooth): one at a time on the radio
+                // of the computer (at the pool, the two together, the log came at 1 kB/s and its link dropped).
+                await WaitVideosAsync(takeId).ConfigureAwait(false);
                 await FetchPendingAsync(s, entries).ConfigureAwait(false);
 
                 // (2.55.3) All its logs on the computer: its logbook emptied, so that the next stop finds its log in one answer.
