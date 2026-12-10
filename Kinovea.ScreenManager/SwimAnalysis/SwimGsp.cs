@@ -173,6 +173,9 @@ namespace Kinovea.ScreenManager
         public long EndOffset { get; private set; }
         public long Received { get; private set; }
 
+        /// <summary>(2.55.4) All the bytes of data that came, a packet sent again counted again (the data of a fetch going on).</summary>
+        public long Arrived { get; private set; }
+
         /// <summary>A DATA payload (after the response code and the reference): true at the end of the log.</summary>
         public bool Add(byte[] payload)
         {
@@ -187,6 +190,7 @@ namespace Kinovea.ScreenManager
             }
             byte[] bytes = new byte[payload.Length - 4];
             Array.Copy(payload, 4, bytes, 0, bytes.Length);
+            Arrived += bytes.Length;
             if (!parts.ContainsKey(offset))
                 Received += bytes.Length;
             parts[offset] = bytes;
@@ -432,9 +436,33 @@ namespace Kinovea.ScreenManager
         public async Task<byte[]> FetchAsync(uint id, IProgress<long> progress, TimeSpan stall, CancellationToken token)
         {
             SwimLogAssembler log = new SwimLogAssembler();
+            string why = await FetchIntoAsync(id, log, progress, stall, token).ConfigureAwait(false);
+            return why == null ? log.ToArray() : null;
+        }
+
+        /// <summary>(2.55.4) How often a fetch going on looks at its data and its link.</summary>
+        public TimeSpan FetchTick = TimeSpan.FromMilliseconds(200);
+
+        /// <summary>
+        /// (2.55.4) Fetches a log into `log`: what came before stays there (a fetch again, which the sensor sends from its start, fills
+        /// the holes of the one before). Null when it came whole, else why it ended: "refused N", "no answer", "not written", "link lost"
+        /// (at once, not after the pause: at the pool the link dropped in the middle of a log and the fetch again found no link),
+        /// "stalled" (no data for <paramref name="stall"/>), "holes" (its end came, bytes missing), "cancelled". The progress: the bytes of
+        /// the log known so far, as they come.
+        /// </summary>
+        public async Task<string> FetchIntoAsync(uint id, SwimLogAssembler log, IProgress<long> progress, TimeSpan stall, CancellationToken token)
+        {
             TaskCompletionSource<bool> ended = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             byte reference;
-            await one.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                await one.WaitAsync(token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return "cancelled";
+            }
+
             try
             {
                 reference = NewReference();
@@ -450,23 +478,39 @@ namespace Kinovea.ScreenManager
                 }
 
                 if (!await link.WriteAsync(SwimGsp.Command(SwimGsp.FetchLog, reference, BitConverter.GetBytes(id))).ConfigureAwait(false))
-                    return null;
+                    return link.IsConnected ? "not written" : "link lost";
+
                 Task first = await Task.WhenAny(tcs.Task, Task.Delay(CommandTimeout, token)).ConfigureAwait(false);
-                if (first != tcs.Task || tcs.Task.Result.Key != 200)
-                    return null;
+                if (token.IsCancellationRequested)
+                    return "cancelled";
+                if (first != tcs.Task)
+                    return link.IsConnected ? "no answer" : "link lost";
+                if (tcs.Task.Result.Key != 200)
+                    return "refused " + tcs.Task.Result.Key;
 
                 long seen = -1;
+                DateTime lastData = DateTime.UtcNow;
                 while (!ended.Task.IsCompleted)
                 {
-                    Task t = await Task.WhenAny(ended.Task, Task.Delay(stall, token)).ConfigureAwait(false);
+                    Task t = await Task.WhenAny(ended.Task, Task.Delay(FetchTick, token)).ConfigureAwait(false);
                     if (t == ended.Task)
                         break;
-                    long now = log.Received;
-                    if (now == seen)
-                        break;
-                    seen = now;
-                    if (progress != null)
-                        progress.Report(now);
+                    if (token.IsCancellationRequested)
+                        return "cancelled";
+
+                    long now = log.Arrived;
+                    if (now != seen)
+                    {
+                        seen = now;
+                        lastData = DateTime.UtcNow;
+                        if (progress != null)
+                            progress.Report(log.Received);
+                    }
+
+                    if (!link.IsConnected)
+                        return "link lost";
+                    if (DateTime.UtcNow - lastData >= stall)
+                        return "stalled";
                 }
             }
             finally
@@ -482,7 +526,7 @@ namespace Kinovea.ScreenManager
 
             if (progress != null)
                 progress.Report(log.Received);
-            return log.Ended && log.Missing == 0 ? log.ToArray() : null;
+            return log.Ended && log.Missing == 0 ? null : "holes";
         }
     }
 }

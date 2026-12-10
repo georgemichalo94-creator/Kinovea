@@ -4,7 +4,9 @@
 # (GSP): who it is, its battery, a recording started (the time of day, acc + gyro at 208 Hz, /Time/Detailed, logging) and stopped
 # (ready, a restart), its logbook, a log fetched in packets out of order back whole, a log with a lost packet refused; and (2.55.0)
 # a whole attempt with a fictional sensor that restarts to close its log (the link drops, it is connected again, its last log saved
-# whole) and one that does not come back after its restart.
+# whole) and one that does not come back after its restart. (2.55.4) A fetch whose link drops in the middle ends at once (not after
+# its pause) and is fetched again on a link made again, what came kept; one that stalls the same; a log whose end was not heard but
+# whose bytes all came is whole; one that never comes whole is given up after its tries; the videos of the cameras wait meanwhile.
 # Windows PowerShell 5.1 (.NET Framework, as Kinovea). Exit code 1 when a check fails.
 #   powershell -File mv_ci.ps1 -sm <Kinovea.ScreenManager.dll> -bin <folder of the other dlls> -fx <folder of the fixtures>
 param([string]$sm, [string]$bin, [string]$fx)
@@ -19,6 +21,8 @@ $script:resolving = $false
   $script:resolving = $true
   try { return [System.Reflection.Assembly]::LoadFrom($p) } finally { $script:resolving = $false } })
 $a = [System.Reflection.Assembly]::LoadFrom($sm)
+$camPath = [System.IO.Path]::Combine($bin, 'Kinovea.Camera.dll')
+$cam = [System.Reflection.Assembly]::LoadFrom($camPath)
 $json = [System.Reflection.Assembly]::LoadFrom([System.IO.Path]::Combine($bin, 'Newtonsoft.Json.dll'))
 $tSbem = $a.GetType('Kinovea.ScreenManager.SwimSbem', $true)
 $tGsp = $a.GetType('Kinovea.ScreenManager.SwimGsp', $true)
@@ -76,7 +80,7 @@ try {
   Check ($rec3.Count -gt 0 -and $rec3.Count -lt 156 -and @($rec3.Warnings | Where-Object { "$_" -like 'truncated*' }).Count -eq 1) ('a log cut at 4000 bytes: ' + $rec3.Count + ' samples, «' + ($rec3.Warnings -join '; ') + '»')
 
   # ---- 4) A fictional sensor over GSP.
-  Add-Type -ReferencedAssemblies @($sm, 'System.Core') -TypeDefinition @'
+  Add-Type -ReferencedAssemblies @($sm, $camPath, 'System.Core') -TypeDefinition @'
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -115,6 +119,16 @@ public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorDevice
     public bool Strict403;
     public bool Empty;
     public int Cleared;
+    // (2.55.4) A link that drops in the middle of a fetch (DropTimes fetches, at DropAtOffset), one that stops sending and stays
+    // (StallTimes fetches, at StallAtOffset), a fetch without its end, the fetches and whether the videos waited during them.
+    public int DropAtOffset = -1;
+    public int DropTimes;
+    public int StallAtOffset = -1;
+    public int StallTimes;
+    public bool NoEnd;
+    public int Fetches;
+    public bool HoldSeen;
+    public bool FreeSeen;
     public Task<bool> WriteAsync(byte[] data)
     {
         if (!Connected) return Task.FromResult(false);
@@ -178,6 +192,8 @@ public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorDevice
             case 3:
                 uint id = BitConverter.ToUInt32(body, 0);
                 if (id != 3) { Send(new byte[] { 1, rf, 0x94, 1 }); break; }
+                Fetches++;
+                if (Kinovea.Camera.MotionSensors.Downloading) HoldSeen = true; else FreeSeen = true;
                 Send(Ok(rf));
                 List<int> offsets = new List<int>();
                 for (int o = 0; o < Log.Length; o += 240) offsets.Add(o);
@@ -186,10 +202,13 @@ public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorDevice
                 foreach (int o in offsets)
                 {
                     if (DropOne && o == 480) continue;
+                    if (DropTimes > 0 && DropAtOffset >= 0 && o >= DropAtOffset) { DropTimes--; Connected = false; return; }
+                    if (StallTimes > 0 && StallAtOffset >= 0 && o >= StallAtOffset) { StallTimes--; return; }
                     int n = Math.Min(240, Log.Length - o);
                     byte[] part = new byte[n]; Array.Copy(Log, o, part, 0, n);
                     Send(new byte[] { 2, rf }, BitConverter.GetBytes((uint)o), part);
                 }
+                if (NoEnd) break;
                 Send(new byte[] { 2, rf }, BitConverter.GetBytes((uint)Log.Length));
                 Send(new byte[] { 2, rf }, BitConverter.GetBytes((uint)Log.Length));
                 break;
@@ -304,7 +323,79 @@ public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorDevice
   $null = $session3.StopAsync([System.IO.Path]::Combine($dir, 'after3.sbem'), $none).Result
   $session3.TidyLogbookAsync($true, $none).Wait()
   Check ($s7 -and $notEmpty -and $dev3.Cleared -eq 2 -and $session3.LogbookEmpty) ('a recording makes it not empty; after the downloads it is emptied whatever its list (' + $dev3.Cleared + ')')
+
+  # ---- 7) (2.55.4) The download of a log. At the pool (10.12.2026) the log came at 1 kB/s, its link dropped in the middle and the
+  # fetch again failed at once (no link): «η καταγραφή δεν κατέβηκε ολόκληρη». Now a fetch ends at once when its link drops, is
+  # fetched again on a link made again with what came kept; the videos of the cameras wait while it comes down.
+  $tAsm = $a.GetType('Kinovea.ScreenManager.SwimLogAssembler', $true)
+  $tSensors = $cam.GetType('Kinovea.Camera.MotionSensors', $true)
+  $dev7 = New-Object FakeMovesense
+  $dev7.Log = $bytes; $dev7.DropAtOffset = 1200; $dev7.DropTimes = 1
+  $ms7 = [Activator]::CreateInstance($tMs, [object[]]@($dev7.psobject.BaseObject))
+  $asm = [Activator]::CreateInstance($tAsm)
+  $t7 = [DateTime]::UtcNow
+  $why7 = $ms7.FetchIntoAsync(3, $asm, $null, [TimeSpan]::FromSeconds(3), $none).Result
+  $s7a = ([DateTime]::UtcNow - $t7).TotalSeconds
+  $part7 = $asm.Received
+  $dev7.Connected = $true
+  $why7b = $ms7.FetchIntoAsync(3, $asm, $null, [TimeSpan]::FromSeconds(3), $none).Result
+  $whole7 = $null -eq $why7b -and [Convert]::ToBase64String($asm.ToArray()) -eq [Convert]::ToBase64String($bytes)
+  Check ($why7 -eq 'link lost' -and $s7a -lt 1.5 -and $part7 -gt 0 -and $part7 -lt $bytes.Length -and $whole7 -and $asm.Arrived -gt $asm.Received) ('a link lost in the middle of a fetch: «' + $why7 + '» after ' + [Math]::Round($s7a, 2) + ' s (not after its pause of 3 s), ' + $part7 + ' bytes kept; the fetch again filled it whole (' + $asm.Received + ' bytes, ' + $asm.Arrived + ' came)')
+
+  # The same through an attempt: the link drops in the middle of the first fetch, the second on a link made again brings it whole;
+  # the videos waited during both, not after.
+  function Attempt7($dev, [double]$stall, [int]$tries) {
+    $s = [Activator]::CreateInstance($tSession, [object[]]@($dev.psobject.BaseObject))
+    $s.RestartPause = [TimeSpan]::FromMilliseconds(300); $s.ConnectWait = [TimeSpan]::FromSeconds(5); $s.RefetchPause = [TimeSpan]::FromMilliseconds(100)
+    $s.FetchStall = [TimeSpan]::FromSeconds($stall); $s.FetchTries = $tries
+    $null = $s.StartAsync($none).Result
+    $o = [System.IO.Path]::Combine($dir, 'fetch7-' + [Guid]::NewGuid().ToString('N') + '.sbem')
+    $r = $s.StopAsync($o, $none).Result
+    $saved = $r.Ok -and [System.IO.File]::Exists($o) -and [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($o)) -eq [Convert]::ToBase64String($bytes)
+    return @{ Session = $s; Result = $r; Saved = $saved; Notes = @($s.Notes) }
+  }
+  $d8 = New-Object FakeMovesense
+  $d8.Log = $bytes; $d8.Reboots = $true; $d8.Connected = $false; $d8.DropAtOffset = 1200; $d8.DropTimes = 1
+  $x8 = Attempt7 $d8 3 4
+  $n8 = $x8.Notes
+  Check ($x8.Saved -and $d8.Fetches -eq 2 -and @($n8 | Where-Object { "$_" -like 'fetch 1: link lost*' }).Count -eq 1 -and @($n8 | Where-Object { "$_" -like 'fetch 2: whole*' }).Count -eq 1 -and $d8.HoldSeen -and -not $d8.FreeSeen -and -not $tSensors.GetProperty('Downloading').GetValue($null)) ('an attempt whose link dropped in the middle of its log: fetched again on a link made again, saved whole; the videos waited during the fetches (' + (@($n8 | Where-Object { "$_" -like 'fetch*' }) -join '; ') + ')')
+
+  # A sensor that stops sending and keeps its link: after the pause, fetched again on a link made again.
+  $d9 = New-Object FakeMovesense
+  $d9.Log = $bytes; $d9.Reboots = $true; $d9.Connected = $false; $d9.StallAtOffset = 2400; $d9.StallTimes = 1
+  $x9 = Attempt7 $d9 0.6 4
+  $n9 = $x9.Notes
+  Check ($x9.Saved -and $d9.Fetches -eq 2 -and @($n9 | Where-Object { "$_" -like 'fetch 1: stalled*' }).Count -eq 1) ('a fetch that stalled with its link: fetched again, saved whole (' + (@($n9 | Where-Object { "$_" -like 'fetch*' }) -join '; ') + ')')
+
+  # Its end not heard (its last packets lost) but all its bytes here: whole at once.
+  $d10 = New-Object FakeMovesense
+  $d10.Log = $bytes; $d10.Reboots = $true; $d10.Connected = $false; $d10.NoEnd = $true
+  $x10 = Attempt7 $d10 0.6 4
+  Check ($x10.Saved -and $d10.Fetches -eq 1) ('a log whose end was not heard but whose bytes all came: whole at the first fetch (' + (@($x10.Notes | Where-Object { "$_" -like 'fetch*' }) -join '; ') + ')')
+
+  # A link that drops at each fetch: given up after its tries, nothing saved, the videos free again.
+  $d11 = New-Object FakeMovesense
+  $d11.Log = $bytes; $d11.Reboots = $true; $d11.Connected = $false; $d11.DropAtOffset = 1200; $d11.DropTimes = 99
+  $x11 = Attempt7 $d11 3 3
+  Check (-not $x11.Result.Ok -and $d11.Fetches -eq 3 -and "$($x11.Session.Stage)" -eq 'Failed' -and -not $tSensors.GetProperty('Downloading').GetValue($null)) ('a link that drops at each fetch: given up after 3 fetches (' + $x11.Session.Stage + ' «' + $x11.Result.Problem + '»), the videos no longer wait')
+
+  # The hold of the videos: waited for while a log comes down, at most as long as asked.
+  $hold = $tSensors.GetMethod('Download').Invoke($null, $null)
+  $busy = $tSensors.GetProperty('Downloading').GetValue($null)
+  $waitTask = $tSensors.GetMethod('WaitDownloadAsync').Invoke($null, [object[]]@([TimeSpan]::FromSeconds(0.4), $none))
+  $waited = $waitTask.Result.TotalSeconds
+  $disposeHold = [IDisposable].GetMethod('Dispose')
+  $null = $disposeHold.Invoke($hold, $null); $null = $disposeHold.Invoke($hold, $null)
+  $free = -not $tSensors.GetProperty('Downloading').GetValue($null)
+  Check ($busy -and $waited -ge 0.35 -and $waited -lt 1.5 -and $free) ('the videos wait while a log comes down (' + [Math]::Round($waited, 2) + ' s at most 0.4 s), free once it ended (released once)')
 } catch { Check $false ('the motion sensor: ' + (Cause $_.Exception)) }
+
+# (2.55.4) What this Windows offers of the parameters of a Bluetooth connection (Windows 11: read and asked for a log).
+try {
+  $gp = [System.Reflection.Assembly]::LoadFrom([System.IO.Path]::Combine($bin, 'Kinovea.Camera.GoPro.dll'))
+  $probe = $gp.GetType('Kinovea.Camera.GoPro.MotionSensorLink', $true).GetMethod('Probe', [System.Reflection.BindingFlags]'NonPublic,Static').Invoke($null, $null)
+  Write-Output ('info the connection parameters of Bluetooth on ' + [Environment]::OSVersion.VersionString + ': ' + $probe)
+} catch { Write-Output ('info the connection parameters of Bluetooth: ' + (Cause $_.Exception)) }
 
 if ($fails -gt 0) { Write-Output ('mv_ci: ' + $fails + ' checks failed'); exit 1 }
 Write-Output 'mv_ci ok: the recordings of the sensor read as Movesense''s tools read them, the conversation with a sensor over GSP, an attempt from its start to its saved log'

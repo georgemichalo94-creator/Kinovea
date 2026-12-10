@@ -74,6 +74,13 @@ namespace Kinovea.Camera.GoPro
 
         [DllImport("wlanapi.dll")]
         private static extern uint WlanQueryInterface(IntPtr clientHandle, ref Guid interfaceGuid, int opCode, IntPtr reserved, out uint dataSize, out IntPtr data, out int opcodeValueType);
+
+        [DllImport("wlanapi.dll")]
+        private static extern uint WlanGetAvailableNetworkList(IntPtr clientHandle, ref Guid interfaceGuid, uint flags, IntPtr reserved, out IntPtr availableNetworkList);
+
+        // (Swim 2.55.4) WLAN_AVAILABLE_NETWORK: 628 bytes (its SSID at 512, connectable at 556 and why not at 560, its kinds of Wi-Fi
+        // at 564 and 568, its signal at 604); the list starts with its count and an index (8 bytes).
+        private const int AvailableNetworkSize = 628;
         #endregion
 
         private sealed class Interface
@@ -162,12 +169,23 @@ namespace Kinovea.Camera.GoPro
             joined = true;
             Stopwatch watch = Stopwatch.StartNew();
             long nextAttempt = 0;
-            while (watch.ElapsedMilliseconds < timeoutMs && !token.IsCancellationRequested)
+            long held = 0;
+            uint lastError = 0;
+            while (watch.ElapsedMilliseconds < timeoutMs + held && !token.IsCancellationRequested)
             {
                 if (CurrentProfile(used) == ssid)
                 {
-                    log.DebugFormat("On the Wi-Fi of the camera after {0} ms ({1}).", watch.ElapsedMilliseconds, LinkText(used));
+                    // (2.55.4) At the level the daily keeps (WARN): the link to the camera (its channel and band, its signal).
+                    log.WarnFormat("On the Wi-Fi of the camera after {0} ms ({1}; \"{2}\", the only adapter: {3}).", watch.ElapsedMilliseconds, LinkText(used), AdapterName, SharedAdapter);
                     return null;
+                }
+
+                // (2.55.4) No scan and no join while a motion sensor gives its log by Bluetooth (2 minutes at most): the radio for it.
+                if (MotionSensors.Downloading && held < 120000)
+                {
+                    Thread.Sleep(300);
+                    held += 300;
+                    continue;
                 }
 
                 // The network of the camera may not be heard yet (it just turned on): looked for, then asked again.
@@ -187,7 +205,10 @@ namespace Kinovea.Camera.GoPro
 
                     error = WlanConnect(handle, ref used, ref parameters, IntPtr.Zero);
                     if (error != 0)
+                    {
+                        lastError = error;
                         log.DebugFormat("Joining the Wi-Fi of the camera: {0}.", error);
+                    }
 
                     nextAttempt = watch.ElapsedMilliseconds + 6000;
                 }
@@ -197,6 +218,10 @@ namespace Kinovea.Camera.GoPro
 
             if (token.IsCancellationRequested)
                 return null;
+
+            // (2.55.4) Why not, at the level the daily keeps: whether the computer hears the network of the camera at all (its band).
+            log.WarnFormat("Did not join the Wi-Fi of the camera in {0} s (\"{1}\", the only adapter: {2}, last error {3}; its network {4}).",
+                timeoutMs / 1000, AdapterName, SharedAdapter, lastError, Heard(ssid));
 
             return GoProText.T("ο υπολογιστής δεν μπήκε στο Wi-Fi της κάμερας σε " + (timeoutMs / 1000) + " s: δες αν το Wi-Fi του υπολογιστή είναι ανοιχτό.",
                 "the computer did not join the Wi-Fi of the camera within " + (timeoutMs / 1000) + " s: check that the Wi-Fi of the computer is on.");
@@ -430,6 +455,65 @@ namespace Kinovea.Camera.GoPro
             {
                 log.Debug("Could not read the link to the camera.", e);
                 return "?";
+            }
+        }
+
+        /// <summary>
+        /// (Swim 2.55.4) Whether the adapter hears the network of the camera, for the log: its signal, whether it can be joined (and why
+        /// not) and its kinds of Wi-Fi (802.11a/ac: 5 GHz), or how many other networks it hears. Not its name.
+        /// </summary>
+        private string Heard(string ssid)
+        {
+            IntPtr list = IntPtr.Zero;
+            try
+            {
+                if (WlanGetAvailableNetworkList(handle, ref used, 0, IntPtr.Zero, out list) != 0 || list == IntPtr.Zero)
+                    return "not listed";
+
+                byte[] name = Encoding.UTF8.GetBytes(ssid ?? "");
+                int count = Marshal.ReadInt32(list, 0);
+                for (int i = 0; i < count; i++)
+                {
+                    IntPtr item = IntPtr.Add(list, 8 + i * AvailableNetworkSize);
+                    int length = Marshal.ReadInt32(item, 512);
+                    if (length != name.Length || length > 32)
+                        continue;
+
+                    byte[] seen = new byte[length];
+                    Marshal.Copy(IntPtr.Add(item, 516), seen, 0, length);
+                    bool same = true;
+                    for (int k = 0; k < length && same; k++)
+                        same = seen[k] == name[k];
+
+                    if (!same)
+                        continue;
+
+                    bool connectable = Marshal.ReadInt32(item, 556) != 0;
+                    int reason = Marshal.ReadInt32(item, 560);
+                    int phyCount = Math.Min(8, Marshal.ReadInt32(item, 564));
+                    List<string> kinds = new List<string>();
+                    for (int k = 0; k < phyCount; k++)
+                    {
+                        int phy = Marshal.ReadInt32(item, 568 + 4 * k);
+                        kinds.Add(phy == 4 ? "a" : phy == 6 ? "g" : phy == 7 ? "n" : phy == 8 ? "ac" : phy == 10 ? "ax" : phy == 11 ? "be" : phy.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    }
+
+                    int signal = Marshal.ReadInt32(item, 604);
+                    return string.Format(System.Globalization.CultureInfo.InvariantCulture, "heard: signal {0} %, {1}, 802.11 {2}",
+                        signal, connectable ? "can be joined" : "cannot be joined (reason " + reason + ")", string.Join("/", kinds));
+                }
+
+                return "not heard (" + count + " other networks heard)";
+            }
+            catch (Exception e)
+            {
+                log.Debug("Could not list the networks heard.", e);
+                return "?";
+            }
+            finally
+            {
+                if (list != IntPtr.Zero)
+                    WlanFreeMemory(list);
             }
         }
 

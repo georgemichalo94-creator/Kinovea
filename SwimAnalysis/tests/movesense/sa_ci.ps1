@@ -3,7 +3,8 @@
 # is found, connected and remembered; a recording of the cameras starts it (the time of day, acc + gyro, logging); its stop waits
 # for a sensor still in the water, then closes its log (a restart), connects again and saves the log next to the videos with its
 # companion (the horn of the start signal in UTC, the kind, the style); the next recording stops a download going on and the log
-# that was coming down comes down after it, with the log of the next one; turned off, the sensor is let go.
+# that was coming down comes down after it, with the log of the next one; turned off, the sensor is let go. (2.55.4) A log whose
+# link drops at each of its fetches stays on the sensor, waited for (its logbook not emptied), and comes down after the next stop.
 # Windows PowerShell 5.1 (.NET Framework, as Kinovea). Exit code 1 when a check fails.
 # The button of the sensor in the row of the capture screens is drawn at each step to -out (an artifact of the run).
 #   powershell -File sa_ci.ps1 -sm <Kinovea.ScreenManager.dll> -bin <folder of the other dlls> -fx <folder of the fixtures> [-out <folder>]
@@ -80,6 +81,10 @@ public class FakeFlash : IMotionSensorLink
     public int Connects;
     public int Fetches;
     public int Cleared;
+    // (2.55.4) The link drops in the middle of this many fetches; whether the videos waited during the fetches.
+    public int DropFetches;
+    public bool HoldSeen;
+    public bool FreeSeen;
     public List<uint> Logs = new List<uint> { 1, 2 };
     uint highest = 2;
     bool recorded;
@@ -157,10 +162,12 @@ public class FakeFlash : IMotionSensorLink
                 uint want = BitConverter.ToUInt32(body, 0);
                 if (!Logs.Contains(want)) { Send(new byte[] { 1, rf, 0x94, 1 }); break; }
                 Fetches++;
+                if (Kinovea.Camera.MotionSensors.Downloading) HoldSeen = true; else FreeSeen = true;
                 Send(Ok(rf));
                 for (int o = 0; o < Log.Length; o += 240)
                 {
                     if (!connected) return;
+                    if (DropFetches > 0 && o >= 1200) { DropFetches--; connected = false; return; }
                     if (PacketDelay > 0) Thread.Sleep(PacketDelay);
                     int n = Math.Min(240, Log.Length - o);
                     byte[] part = new byte[n]; Array.Copy(Log, o, part, 0, n);
@@ -289,6 +296,31 @@ public static class Steps
   # (2.55.3) All its logs on the computer: its logbook emptied, so that the next stop finds its log in one answer.
   $emptied = WaitFor { $fake.Cleared -ge 1 } 10
   Check ($emptied -and $fake.Logs.Count -eq 0) ('its logbook emptied once its logs came down (' + $fake.Cleared + ' times, ' + $fake.Logs.Count + ' logs left on it)')
+
+  # ---- 4b) (2.55.4) A log whose link drops at each of its fetches: it stays on the sensor, waited for (the logbook not emptied),
+  # and comes down after the next stop with the log of that recording; then the logbook is emptied.
+  $clearedBefore = $fake.Cleared
+  $fake.DropFetches = 4
+  $tTakes.GetMethod('Started').Invoke($null, @('Πάνω', 'C0000000000001', 'HERO12 Black', [DateTime]::Now))
+  $null = WaitFor { (Stage) -eq 'Recording' } 15
+  $takeD = @($tTakes.GetProperty('Takes').GetValue($null))[-1]
+  $tTakes.GetMethod('Stopped').Invoke($null, @('Πάνω', [DateTime]::Now))
+  $kept = WaitFor { $x = $tTakes.GetMethod('Find').Invoke($null, @($takeD.Id)); $null -ne $x.Sensor -and $x.Sensor.Tries -eq 1 } 60
+  $d = $tTakes.GetMethod('Find').Invoke($null, @($takeD.Id))
+  Start-Sleep -Milliseconds 500
+  Check ($kept -and $d.Sensor.Pending -and $d.Sensor.Path -eq '' -and $fake.Logs.Contains([uint32]$d.Sensor.LogId) -and $fake.Cleared -eq $clearedBefore -and $fake.Fetches -ge 4) ('a log whose link dropped at each of its 4 fetches stays on the sensor, waited for (log ' + $d.Sensor.LogId + ', tries ' + $d.Sensor.Tries + ', the logbook not emptied: ' + $fake.Logs.Count + ' logs) · «' + (Short) + '» ' + $tAtt.GetProperty('Status').GetValue($null))
+  $tTakes.GetMethod('Started').Invoke($null, @('Πάνω', 'C0000000000001', 'HERO12 Black', [DateTime]::Now))
+  $null = WaitFor { (Stage) -eq 'Recording' } 20
+  $takeE = @($tTakes.GetProperty('Takes').GetValue($null))[-1]
+  $tTakes.GetMethod('Stopped').Invoke($null, @('Πάνω', [DateTime]::Now))
+  $bothE = WaitFor {
+    $x = $tTakes.GetMethod('Find').Invoke($null, @($takeD.Id)); $y = $tTakes.GetMethod('Find').Invoke($null, @($takeE.Id))
+    $x.Sensor.Path -ne '' -and $null -ne $y.Sensor -and $y.Sensor.Path -ne ''
+  } 60
+  $d = $tTakes.GetMethod('Find').Invoke($null, @($takeD.Id)); $e = $tTakes.GetMethod('Find').Invoke($null, @($takeE.Id))
+  $emptiedE = WaitFor { $fake.Cleared -gt $clearedBefore } 10
+  $sameD = $bothE -and [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($d.Sensor.Path)) -eq [Convert]::ToBase64String($bytes)
+  Check ($bothE -and $sameD -and [System.IO.File]::Exists($e.Sensor.Path) -and $d.Sensor.Problem -eq '' -and $emptiedE -and $fake.HoldSeen -and -not $fake.FreeSeen) ('after the next stop it came down whole with the log of that recording (' + $d.Sensor.LogId + ' and ' + $e.Sensor.LogId + '), then the logbook emptied; the videos waited during every fetch')
 
   # ---- 5) Turned off: let go.
   $tAtt.GetMethod('SetOn').Invoke($null, @($false))

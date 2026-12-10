@@ -6,7 +6,9 @@ This file is part of Kinovea and is distributed under the terms of the GNU Gener
 #endregion
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.Devices.Bluetooth;
@@ -178,8 +180,10 @@ namespace Kinovea.Camera.GoPro
     /// (Swim 2.55.0) The link to one motion sensor: its service, the characteristic of the commands (written with response when it
     /// takes it) and the one of the notifications. Windows is asked to hold the connection while it is used (a kept session); after a
     /// loss everything is let go and the next ConnectAsync starts again from the device (a sensor that restarted forgot its subscriptions).
+    /// (2.55.4) What Windows says of the connection (its interval, the size of a packet) and a connection made for throughput asked
+    /// for the transfer of a log (Windows 11).
     /// </summary>
-    internal sealed class MotionSensorLink : IMotionSensorLink
+    internal sealed class MotionSensorLink : IMotionSensorLink, IMotionSensorLinkTuning
     {
         private readonly Guid serviceUuid;
         private readonly Guid writeUuid;
@@ -494,5 +498,177 @@ namespace Kinovea.Camera.GoPro
             try { handler(this, EventArgs.Empty); }
             catch (Exception e) { log.Error("Error in a listener of the motion sensor link.", e); }
         }
+
+        #region The connection parameters (Windows 11)
+        // (Swim 2.55.4) BluetoothLEDevice.GetConnectionParameters and RequestPreferredConnectionParameters (Windows 11, 10.0.22000):
+        // by reflection, the library is built against Windows 10 2004 which has neither; on Windows 10 they are not there and nothing
+        // is asked. Looked up once.
+        private static readonly object reflection = new object();
+        private static bool looked;
+        private static MethodInfo getParameters;
+        private static MethodInfo requestParameters;
+        private static object throughputOptimized;
+
+        /// <summary>The link now, for the log: its interval, latency and timeout (Windows 11) and the size of a packet; "" when not connected.</summary>
+        public string Describe()
+        {
+            BluetoothLEDevice d;
+            GattSession k;
+            lock (locker)
+            {
+                d = connected ? device : null;
+                k = session;
+            }
+
+            if (d == null)
+                return "";
+
+            List<string> parts = new List<string>();
+            LookUp();
+            if (getParameters != null)
+            {
+                try
+                {
+                    object p = getParameters.Invoke(d, null);
+                    object interval = p != null ? Property(p, "ConnectionInterval") : null;
+                    object latency = p != null ? Property(p, "ConnectionLatency") : null;
+                    object timeout = p != null ? Property(p, "LinkTimeout") : null;
+                    if (interval != null && latency != null && timeout != null)
+                    {
+                        // The interval in steps of 1.25 ms, the timeout in steps of 10 ms (Bluetooth).
+                        parts.Add(string.Format(CultureInfo.InvariantCulture, "interval {0:0.##} ms, latency {1}, timeout {2:0} ms",
+                            Convert.ToDouble(interval, CultureInfo.InvariantCulture) * 1.25, latency, Convert.ToDouble(timeout, CultureInfo.InvariantCulture) * 10));
+                    }
+                    else
+                    {
+                        parts.Add("parameters not readable");
+                    }
+                }
+                catch (Exception e)
+                {
+                    parts.Add("parameters: " + Inner(e).Message);
+                }
+            }
+
+            try
+            {
+                if (k != null)
+                    parts.Add("packets of " + k.MaxPduSize.ToString(CultureInfo.InvariantCulture) + " bytes");
+            }
+            catch (Exception)
+            {
+            }
+
+            return string.Join(", ", parts);
+        }
+
+        /// <summary>Asks Windows for a connection made for throughput until the result is disposed (null: not asked; why in `said`).</summary>
+        public IDisposable Faster(out string said)
+        {
+            BluetoothLEDevice d;
+            lock (locker)
+                d = connected ? device : null;
+
+            if (d == null)
+            {
+                said = "not connected";
+                return null;
+            }
+
+            LookUp();
+            if (requestParameters == null || throughputOptimized == null)
+            {
+                said = "not on this Windows";
+                return null;
+            }
+
+            try
+            {
+                object request = requestParameters.Invoke(d, new object[] { throughputOptimized });
+                object status = request != null ? Property(request, "Status") : null;
+                said = "throughput asked: " + (status != null ? status.ToString() : "?");
+                IDisposable held = request as IDisposable;
+                if (held == null && request != null)
+                    said += " (not held)";
+
+                return held;
+            }
+            catch (Exception e)
+            {
+                said = "throughput: " + Inner(e).Message;
+                return null;
+            }
+        }
+
+        /// <summary>(Swim 2.55.4) What this Windows offers of the parameters of a connection (for the log and the checks).</summary>
+        internal static string Probe()
+        {
+            LookUp();
+            return string.Format(CultureInfo.InvariantCulture, "read {0}, asked {1}, throughput {2}", getParameters != null, requestParameters != null, throughputOptimized != null);
+        }
+
+        private static void LookUp()
+        {
+            lock (reflection)
+            {
+                if (looked)
+                    return;
+
+                looked = true;
+                try
+                {
+                    Type deviceType = typeof(BluetoothLEDevice);
+                    getParameters = deviceType.GetMethod("GetConnectionParameters", Type.EmptyTypes);
+                    Type preferred = FindType(deviceType, "Windows.Devices.Bluetooth.BluetoothLEPreferredConnectionParameters");
+                    if (preferred != null)
+                    {
+                        requestParameters = deviceType.GetMethod("RequestPreferredConnectionParameters", new[] { preferred });
+                        PropertyInfo fast = preferred.GetProperty("ThroughputOptimized", BindingFlags.Public | BindingFlags.Static);
+                        throughputOptimized = fast != null ? fast.GetValue(null, null) : null;
+                    }
+                }
+                catch (Exception e)
+                {
+                    log.WarnFormat("Motion sensor link: the connection parameters of Windows 11 could not be looked up: {0}", Inner(e).Message);
+                }
+
+                log.WarnFormat("Motion sensor link: the connection parameters of Windows {0} (read {1}, asked {2}).",
+                    getParameters != null && requestParameters != null && throughputOptimized != null ? "can be read and asked" : "are not all there",
+                    getParameters != null, requestParameters != null && throughputOptimized != null);
+            }
+        }
+
+        private static Type FindType(Type sibling, string name)
+        {
+            Type found = null;
+            try { found = sibling.Assembly.GetType(name, false); }
+            catch (Exception) { }
+
+            foreach (string assembly in new[] { "Windows.Devices", "Windows" })
+            {
+                if (found != null)
+                    break;
+
+                try { found = Type.GetType(name + ", " + assembly + ", ContentType=WindowsRuntime", false); }
+                catch (Exception) { }
+            }
+
+            return found;
+        }
+
+        private static object Property(object o, string name)
+        {
+            PropertyInfo p = o.GetType().GetProperty(name);
+            return p != null ? p.GetValue(o, null) : null;
+        }
+
+        private static Exception Inner(Exception e)
+        {
+            while (e is TargetInvocationException && e.InnerException != null)
+                e = e.InnerException;
+
+            return e;
+        }
+        #endregion
     }
 }

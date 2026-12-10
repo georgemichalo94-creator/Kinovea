@@ -373,7 +373,7 @@ namespace Kinovea.ScreenManager
 
             Run("calibration", async () =>
             {
-                SwimSensorSession s = await EnsureSessionAsync().ConfigureAwait(false);
+                SwimSensorSession s = await EnsureSessionAsync(ConnectFind).ConfigureAwait(false);
                 if (s == null)
                 {
                     EndCalibrationWith(Status);
@@ -529,12 +529,31 @@ namespace Kinovea.ScreenManager
 
         private static async Task ConnectJob()
         {
-            SwimSensorSession s = await EnsureSessionAsync().ConfigureAwait(false);
+            // (2.55.4) «Σύνδεση τώρα» listens 30 s for the sensor (it was woken a moment before: «δεν ακούγεται» after 10 s at the pool).
+            SwimSensorSession s = await EnsureSessionAsync(ConnectFind).ConfigureAwait(false);
             if (s != null && !s.IsConnected && !s.Logging)
                 await s.ConnectAsync(CancellationToken.None).ConfigureAwait(false);
 
+            // (2.55.4) Connected: the logs still waited for come down first (a download that did not come whole is fetched again here).
+            if (s != null && s.IsConnected && !s.Logging && Waited(s.Name).Count > 0)
+            {
+                List<SwimSensorLogEntry> entries = await s.LogsAsync(CancellationToken.None).ConfigureAwait(false);
+                if (entries != null)
+                    await FetchPendingAsync(s, entries).ConfigureAwait(false);
+            }
+
             // (2.55.3) Connected (at «Σύνδεση τώρα»): its logbook emptied when none of its logs is waited for.
             await TidyAsync(s, true).ConfigureAwait(false);
+        }
+
+        /// <summary>(2.55.4) How long «Σύνδεση τώρα» and the calibration listen for the sensor; a start of the cameras listens 10 s.</summary>
+        private static readonly TimeSpan ConnectFind = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan StartFind = TimeSpan.FromSeconds(10);
+
+        /// <summary>(2.55.4) The recordings whose log is on this sensor and waited for (not down yet).</summary>
+        private static List<SwimTake> Waited(string name)
+        {
+            return SwimGoProTakes.Takes.Where(t => t.Sensor != null && t.Sensor.Pending && t.Sensor.Name == name).ToList();
         }
 
         /// <summary>
@@ -548,10 +567,27 @@ namespace Kinovea.ScreenManager
             if (s == null || s.Logging || !s.IsConnected || s.LogbookEmpty)
                 return;
 
-            string name = s.Name;
-            bool waited = SwimGoProTakes.Takes.Any(t => t.Sensor != null && t.Sensor.Pending && t.Sensor.Name == name);
-            if (waited)
+            List<SwimTake> waited = Waited(s.Name);
+            if (waited.Count > 0)
+            {
+                if (always)
+                    return;
+
+                // (2.55.4) Before a recording: a logbook grown long with logs still waited for (downloads that did not come whole) is
+                // emptied all the same, they given up: with 4 logs on it the stop of this recording would not find its log (5 logs did
+                // not come in one answer at the pool, 4 did).
+                int count = await s.LogCountAsync(CancellationToken.None).ConfigureAwait(false);
+                if (count < 4)
+                    return;
+
+                foreach (SwimTake t in waited)
+                    SwimGoProTakes.SetSensor(t.Id, x => x.Problem = SwimLang.T("η καταγραφή δεν κατέβηκε: ο αισθητήρας άδειασε για τις επόμενες"));
+
+                log.WarnFormat("Motion sensor: {0} logs waited for given up before a recording: its logbook had {1}.", waited.Count,
+                    count == int.MaxValue ? "too many for one answer" : count.ToString(CultureInfo.InvariantCulture));
+                await s.TidyLogbookAsync(true, CancellationToken.None).ConfigureAwait(false);
                 return;
+            }
 
             await s.TidyLogbookAsync(always, CancellationToken.None).ConfigureAwait(false);
         }
@@ -590,7 +626,7 @@ namespace Kinovea.ScreenManager
         {
             try
             {
-                SwimSensorSession s = await EnsureSessionAsync().ConfigureAwait(false);
+                SwimSensorSession s = await EnsureSessionAsync(StartFind).ConfigureAwait(false);
                 if (s == null)
                 {
                     string wanted = Settings.Name;
@@ -667,6 +703,33 @@ namespace Kinovea.ScreenManager
                 // (2.55.3) All its logs on the computer: its logbook emptied, so that the next stop finds its log in one answer.
                 if (Volatile.Read(ref startsWaiting) == 0)
                     await TidyAsync(s, true).ConfigureAwait(false);
+
+                // (2.55.4) Its link lost in a download: made again (20 s at most, stopped by the next recording), so that the sensor
+                // stays awake for the next recording.
+                if (On && !s.IsConnected && !s.Logging && Volatile.Read(ref startsWaiting) == 0)
+                {
+                    using (CancellationTokenSource cts = new CancellationTokenSource())
+                    {
+                        lock (locker)
+                            fetching = cts;
+
+                        if (Volatile.Read(ref startsWaiting) > 0)
+                            cts.Cancel();
+
+                        try
+                        {
+                            await s.KeepAsync(cts.Token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                        }
+                        finally
+                        {
+                            lock (locker)
+                                fetching = null;
+                        }
+                    }
+                }
             }
 
             // The sensor turned off while it recorded: let go now.
@@ -729,7 +792,21 @@ namespace Kinovea.ScreenManager
 
                     if (!result.Ok)
                     {
-                        SwimGoProTakes.SetSensor(take.Id, x => x.Problem = result.Problem ?? "");
+                        // (2.55.4) A log that did not come whole stays on the sensor, waited for: fetched again once, after the next stop or
+                        // at «Σύνδεση τώρα» (its logbook is not emptied meanwhile); the second time it is given up.
+                        int tries = take.Sensor.Tries + 1;
+                        bool again = tries < 2;
+                        string problem = result.Problem ?? "";
+                        SwimGoProTakes.SetSensor(take.Id, x =>
+                        {
+                            x.Tries = tries;
+                            x.Problem = again ? "" : problem;
+                        });
+
+                        log.WarnFormat("Motion sensor: log {0} did not come whole ({1} {2}){3}.", entry.Id, tries, tries == 1 ? "time" : "times",
+                            again ? ": it stays on the sensor and comes down after the next stop" : ": given up");
+                        if (again)
+                            SetLocal(SwimSensorStage.Failed, SwimLang.T("η καταγραφή δεν κατέβηκε ολόκληρη · έμεινε στον αισθητήρα: ξανά μετά το επόμενο «Στοπ»"));
                         continue;
                     }
 
@@ -750,8 +827,8 @@ namespace Kinovea.ScreenManager
             }
         }
 
-        /// <summary>The session with the sensor of the settings, found (10 s at most) and made when there is none. Null: not found.</summary>
-        private static async Task<SwimSensorSession> EnsureSessionAsync()
+        /// <summary>The session with the sensor of the settings, found (`find` at most; 30 s at «Σύνδεση τώρα») and made when there is none. Null: not found.</summary>
+        private static async Task<SwimSensorSession> EnsureSessionAsync(TimeSpan find)
         {
             SwimSensorSession s = Current;
             if (s != null)
@@ -759,10 +836,12 @@ namespace Kinovea.ScreenManager
 
             string name = Settings.Name;
             SetLocal(SwimSensorStage.Connecting, SwimLang.T("αναζήτηση…"));
-            SwimSensorBluetooth found = await SwimSensorBluetooth.FindAsync(name, TimeSpan.FromSeconds(10), CancellationToken.None).ConfigureAwait(false);
+            SwimSensorBluetooth found = await SwimSensorBluetooth.FindAsync(name, find, CancellationToken.None).ConfigureAwait(false);
             if (found == null)
             {
                 int heard = SwimSensorBluetooth.Around(TimeSpan.FromSeconds(15)).Count;
+                log.WarnFormat(CultureInfo.InvariantCulture, "Motion sensor: not heard in {0:0} s ({1} sensors heard{2}).", find.TotalSeconds, heard,
+                    SwimSensorBluetooth.ListenError != null ? ", the listening: " + SwimSensorBluetooth.ListenError : "");
                 string why = !string.IsNullOrEmpty(name) ? SwimLang.T("δεν ακούγεται: είναι ανοιχτός και κοντά;") :
                     heard > 1 ? SwimLang.T("ακούγονται πολλοί: διάλεξε έναν") : SwimLang.T("δεν ακούγεται κανένας αισθητήρας");
                 SetLocal(SwimSensorStage.Failed, why);

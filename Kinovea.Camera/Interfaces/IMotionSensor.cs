@@ -84,9 +84,90 @@ namespace Kinovea.Camera
         IMotionSensorLink Open(ulong address, Guid service, Guid writeCharacteristic, Guid notifyCharacteristic);
     }
 
+    /// <summary>
+    /// (Swim 2.55.4) What Windows says of the link to a sensor, and a link made for throughput asked for a download (Windows 11; on
+    /// Windows 10 nothing is known or asked). Given by the link of the GoPro library besides IMotionSensorLink.
+    /// </summary>
+    public interface IMotionSensorLinkTuning
+    {
+        /// <summary>The link now, for the log ("interval 30 ms, latency 0, timeout 5000 ms, packets of 247 bytes"); "" when nothing is known.</summary>
+        string Describe();
+
+        /// <summary>
+        /// Asks Windows for connection parameters made for throughput (the transfer of a log) until the result is disposed; null when
+        /// it could not be asked. What Windows answered, for the log, in `said`.
+        /// </summary>
+        IDisposable Faster(out string said);
+    }
+
     /// <summary>(Swim 2.55.0) Where the hub of the motion sensors is found: null while the Bluetooth of Windows is not there.</summary>
     public static class MotionSensors
     {
         public static IMotionSensorHub Hub { get; set; }
+
+        /// <summary>(Swim 2.55.4) A hold longer than this is not waited for (a download that never said its end).</summary>
+        public static readonly TimeSpan LongestDownload = TimeSpan.FromMinutes(5);
+
+        private static readonly object locker = new object();
+        private static int downloads;
+        private static DateTime since = DateTime.MinValue;
+
+        /// <summary>
+        /// (Swim 2.55.4) A sensor gives its log now (Bluetooth): the downloads of the videos of the cameras by Wi-Fi wait meanwhile (one
+        /// does not start, a file going on pauses), the radio of the computer for the sensor alone. At the pool (10.12.2026) the log of a
+        /// recording came at 1 kB/s instead of 20 and its link dropped while the videos of that recording came down by Wi-Fi.
+        /// </summary>
+        public static bool Downloading
+        {
+            get
+            {
+                lock (locker)
+                    return downloads > 0 && DateTime.UtcNow - since < LongestDownload;
+            }
+        }
+
+        /// <summary>(Swim 2.55.4) The download of a log starts; it ends when the result is disposed (once).</summary>
+        public static IDisposable Download()
+        {
+            lock (locker)
+            {
+                if (downloads <= 0)
+                {
+                    downloads = 0;
+                    since = DateTime.UtcNow;
+                }
+
+                downloads++;
+            }
+
+            return new Hold();
+        }
+
+        /// <summary>(Swim 2.55.4) Waits while a sensor gives its log, `max` at most. The time waited.</summary>
+        public static async Task<TimeSpan> WaitDownloadAsync(TimeSpan max, CancellationToken token)
+        {
+            DateTime start = DateTime.UtcNow;
+            while (Downloading && DateTime.UtcNow - start < max)
+                await Task.Delay(250, token).ConfigureAwait(false);
+
+            return DateTime.UtcNow - start;
+        }
+
+        private sealed class Hold : IDisposable
+        {
+            private int done;
+
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref done, 1) != 0)
+                    return;
+
+                lock (locker)
+                {
+                    if (downloads > 0)
+                        downloads--;
+                }
+            }
+        }
     }
 }

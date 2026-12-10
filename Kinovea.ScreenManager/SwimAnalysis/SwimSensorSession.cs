@@ -74,7 +74,7 @@ namespace Kinovea.ScreenManager
         /// <summary>The pause after the restart before the sensor is asked again (it restarts in about 4 s).</summary>
         public TimeSpan RestartPause = TimeSpan.FromSeconds(3.5);
 
-        /// <summary>A pause of the data of the log this long ends its download (then it is fetched again once).</summary>
+        /// <summary>A pause of the data of the log this long ends its fetch (2.55.4: then it is fetched again on a link made again).</summary>
         public TimeSpan FetchStall = TimeSpan.FromSeconds(5);
 
         /// <summary>How long the stop waits for a sensor out of reach (the swimmer still in the water).</summary>
@@ -86,6 +86,15 @@ namespace Kinovea.ScreenManager
 
         /// <summary>(2.55.3) How long the emptying of the logbook is waited for.</summary>
         public TimeSpan ClearWait = TimeSpan.FromSeconds(60);
+
+        /// <summary>
+        /// (2.55.4) How many times a log is fetched (again on a link made again when one ends before its end) and how long in all, at
+        /// most; the pause before the link is made again. At the pool (10.12.2026) the link of the sensor dropped in the middle of its
+        /// log and the fetch again, at once on no link, failed at once.
+        /// </summary>
+        public int FetchTries = 4;
+        public TimeSpan FetchBudget = TimeSpan.FromMinutes(3);
+        public TimeSpan RefetchPause = TimeSpan.FromSeconds(1);
 
         /// <summary>(2.55.3) The logbook of the sensor is known empty: emptied (or found empty) by this session, nothing recorded since.</summary>
         public bool LogbookEmpty { get; private set; }
@@ -184,6 +193,11 @@ namespace Kinovea.ScreenManager
             Hello = hello;
             Battery = await talk.BatteryAsync(token).ConfigureAwait(false);
             Note(string.Format(CultureInfo.InvariantCulture, "sensor {0}, {1} {2}, battery {3} %", hello.Serial, hello.App, hello.AppVersion, Battery));
+
+            // (2.55.4) The link as Windows made it (its interval, the size of a packet): how fast a log can come down.
+            string link = Describe();
+            if (link.Length > 0)
+                Note("link: " + link);
             int state = await talk.StateAsync(token).ConfigureAwait(false);
             if (state == SwimGsp.StateLogging)
             {
@@ -274,31 +288,55 @@ namespace Kinovea.ScreenManager
                 }
             }
 
-            // The restart drops the link; the sensor is back in about 4 s, its log closed.
-            await WaitLostAsync(TimeSpan.FromSeconds(2), token).ConfigureAwait(false);
-            device.Disconnect();
-            await Task.Delay(RestartPause, token).ConfigureAwait(false);
-            Set(SwimSensorStage.Closing, SwimLang.T("ξανασυνδέεται…"));
-            why = await ReachAsync(ConnectWait, token).ConfigureAwait(false);
-            if (why != null)
+            // (2.55.4) The sensor reached (out of the water): the videos of the cameras wait from here to its logbook (the radio of the
+            // computer for it); its log comes down after this (SaveAsync waits them too).
+            using (MotionSensors.Download())
             {
-                Fail("after the restart: " + why, SwimLang.T("δεν ξαναβρέθηκε μετά την επανεκκίνηση"));
-                return null;
-            }
+                // The restart drops the link; the sensor is back in about 4 s, its log closed.
+                await WaitLostAsync(TimeSpan.FromSeconds(2), token).ConfigureAwait(false);
+                device.Disconnect();
+                await Task.Delay(RestartPause, token).ConfigureAwait(false);
+                Set(SwimSensorStage.Closing, SwimLang.T("ξανασυνδέεται…"));
+                why = await ReachAsync(ConnectWait, token).ConfigureAwait(false);
+                if (why != null)
+                {
+                    Fail("after the restart: " + why, SwimLang.T("δεν ξαναβρέθηκε μετά την επανεκκίνηση"));
+                    return null;
+                }
 
-            // (2.55.3) The restart closed the recording: whatever its logbook answers, the sensor no longer records (a stop that failed
-            // here left it «on»: the next start asked it to stop again, «stop 403», and did not start).
-            logging = false;
-            List<SwimSensorLogEntry> entries = await LogbookAsync(token).ConfigureAwait(false);
-            if (entries == null)
-            {
-                Fail("no logbook", SwimLang.T("δεν έδωσε τις καταγραφές του"));
-                return null;
-            }
+                // (2.55.3) The restart closed the recording: whatever its logbook answers, the sensor no longer records (a stop that failed
+                // here left it «on»: the next start asked it to stop again, «stop 403», and did not start).
+                logging = false;
+                List<SwimSensorLogEntry> entries = await LogbookAsync(token).ConfigureAwait(false);
+                if (entries == null)
+                {
+                    Fail("no logbook", SwimLang.T("δεν έδωσε τις καταγραφές του"));
+                    return null;
+                }
 
-            SwimSensorLogEntry last = entries.OrderBy(e => e.Id).Last();
-            Note(string.Format(CultureInfo.InvariantCulture, "{0} logs, the last {1} of {2} bytes", entries.Count, last.Id, last.Size));
-            return entries;
+                SwimSensorLogEntry last = entries.OrderBy(e => e.Id).Last();
+                Note(string.Format(CultureInfo.InvariantCulture, "{0} logs, the last {1} of {2} bytes", entries.Count, last.Id, last.Size));
+                return entries;
+            }
+        }
+
+        /// <summary>(2.55.4) The logbook of the sensor now (asked again when its answer does not come), for the logs still waited for; null when it did not come whole.</summary>
+        public Task<List<SwimSensorLogEntry>> LogsAsync(CancellationToken token)
+        {
+            return LogbookAsync(token);
+        }
+
+        /// <summary>(2.55.4) How many logs the sensor keeps (asked once): int.MaxValue for a list too long for one answer, -1 when it did not answer.</summary>
+        public async Task<int> LogCountAsync(CancellationToken token)
+        {
+            if (!device.IsConnected)
+                return -1;
+
+            KeyValuePair<int, List<SwimSensorLogEntry>> r = await talk.LogbookAsync(token).ConfigureAwait(false);
+            if (r.Key == 100)
+                return int.MaxValue;
+
+            return r.Key == 200 && r.Value != null ? r.Value.Count : -1;
         }
 
         /// <summary>A recording left on is stopped and its log closed (a restart), then connected again. Null when done.</summary>
@@ -400,8 +438,11 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>
-        /// Fetches a log of the sensor whole (a second time when the first one had a hole) and saves it at `path`. A cancelled fetch
-        /// (the next attempt starts) leaves the log on the sensor: Cancelled.
+        /// Fetches a log of the sensor whole and saves it at `path`. (2.55.4) While it comes down the videos of the cameras wait (the
+        /// radio of the computer for it: MotionSensors.Download) and Windows is asked for a link made for throughput (Windows 11). A
+        /// fetch that ends before its end (its link lost, its data stalled) is fetched again on a link made again, FetchTries times
+        /// within FetchBudget, what came kept (each fetch fills the holes of the one before). Each fetch in the log: how it ended, how
+        /// much came and how fast, the link. A cancelled fetch (the next attempt starts) leaves the log on the sensor: Cancelled.
         /// </summary>
         public async Task<SwimSensorResult> SaveAsync(SwimSensorLogEntry entry, string path, CancellationToken token)
         {
@@ -413,15 +454,80 @@ namespace Kinovea.ScreenManager
             }
 
             Set(SwimSensorStage.Downloading, SwimLang.T("κατεβαίνει…"));
-            byte[] bytes = null;
-            for (int i = 0; i < 2 && bytes == null && !token.IsCancellationRequested; i++)
+            SwimLogAssembler log = new SwimLogAssembler();
+            string why = "not fetched";
+            bool cancelled = false;
+            DateTime begun = DateTime.UtcNow;
+            using (MotionSensors.Download())
             {
-                if (i > 0)
-                    Note("fetched again");
-                bytes = await talk.FetchAsync(entry.Id, new Counter(this), FetchStall, token).ConfigureAwait(false);
+                try
+                {
+                    for (int attempt = 1; attempt <= FetchTries && why != null; attempt++)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (attempt > 1 && DateTime.UtcNow - begun >= FetchBudget)
+                        {
+                            Note(string.Format(CultureInfo.InvariantCulture, "fetch: {0:0} s gone, no more fetches", (DateTime.UtcNow - begun).TotalSeconds));
+                            break;
+                        }
+
+                        if (attempt > 1)
+                        {
+                            // A link made again: the sensor stops sending the fetch of before when its link goes.
+                            Set(SwimSensorStage.Downloading, SwimLang.F($"κατεβαίνει · ξανά ({attempt}/{FetchTries})…"));
+                            device.Disconnect();
+                            await Task.Delay(RefetchPause, token).ConfigureAwait(false);
+                        }
+
+                        if (!device.IsConnected)
+                        {
+                            string reach = await ReachAsync(ConnectWait, token).ConfigureAwait(false);
+                            if (reach != null)
+                            {
+                                why = "no link";
+                                Note(string.Format(CultureInfo.InvariantCulture, "fetch {0}: no link ({1})", attempt, reach));
+                                continue;
+                            }
+                        }
+
+                        long arrived = log.Arrived;
+                        DateTime started = DateTime.UtcNow;
+                        string said;
+                        IDisposable faster = Faster(out said);
+                        string link;
+                        try
+                        {
+                            why = await talk.FetchIntoAsync(entry.Id, log, new Counter(this), FetchStall, token).ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            link = Describe();
+                            if (faster != null)
+                            {
+                                try { faster.Dispose(); }
+                                catch (Exception) { }
+                            }
+                        }
+
+                        // Its end not heard (its last packets lost) but all its bytes here: whole.
+                        if (why != null && why != "cancelled" && entry.Size > 0 && log.Received >= (long)entry.Size && log.Missing == 0)
+                            why = null;
+
+                        double seconds = Math.Max(0.001, (DateTime.UtcNow - started).TotalSeconds);
+                        Note(string.Format(CultureInfo.InvariantCulture, "fetch {0}: {1} after {2:0.0} s, {3} of {4} bytes ({5:0.0} kB/s){6}{7}",
+                            attempt, why ?? "whole", seconds, log.Received, entry.Size, (log.Arrived - arrived) / 1024.0 / seconds,
+                            said.Length > 0 ? " · " + said : "", link.Length > 0 ? " · " + link : ""));
+                        if (why == "cancelled")
+                            token.ThrowIfCancellationRequested();
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    cancelled = true;
+                }
             }
 
-            if (bytes == null && token.IsCancellationRequested)
+            if (cancelled || (why != null && token.IsCancellationRequested))
             {
                 // The sensor goes on sending the log: the link is let go (the next connection starts clean).
                 device.Disconnect();
@@ -432,8 +538,10 @@ namespace Kinovea.ScreenManager
                 return result;
             }
 
-            if (bytes == null)
-                return Fail(result, "fetch", SwimLang.T("η καταγραφή δεν κατέβηκε ολόκληρη"));
+            if (why != null)
+                return Fail(result, "fetch: " + why, SwimLang.T("η καταγραφή δεν κατέβηκε ολόκληρη"));
+
+            byte[] bytes = log.ToArray();
 
             try
             {
@@ -464,6 +572,55 @@ namespace Kinovea.ScreenManager
         {
             device.Disconnect();
             Set(SwimSensorStage.Idle, "");
+        }
+
+        /// <summary>
+        /// (2.55.4) A link lost in a download made again, the screen left as it is: a sensor connected stays awake for the next
+        /// recording (one without a link sleeps after a minute and must be woken by hand). True when connected.
+        /// </summary>
+        public async Task<bool> KeepAsync(CancellationToken token)
+        {
+            if (device.IsConnected)
+                return true;
+
+            if (logging)
+                return false;
+
+            string why = await ReachAsync(ConnectWait, token).ConfigureAwait(false);
+            Note(why == null ? "connected again, to keep it awake" : "not connected again: " + why);
+            return why == null;
+        }
+
+        /// <summary>(2.55.4) The link as Windows says it ("" when it says nothing: Windows 10, a fictional sensor).</summary>
+        private string Describe()
+        {
+            IMotionSensorLinkTuning tuning = device as IMotionSensorLinkTuning;
+            if (tuning == null)
+                return "";
+
+            try { return tuning.Describe() ?? ""; }
+            catch (Exception) { return ""; }
+        }
+
+        /// <summary>(2.55.4) A link made for throughput asked of Windows for a fetch (null when it cannot be asked; what Windows said in `said`).</summary>
+        private IDisposable Faster(out string said)
+        {
+            said = "";
+            IMotionSensorLinkTuning tuning = device as IMotionSensorLinkTuning;
+            if (tuning == null)
+                return null;
+
+            try
+            {
+                IDisposable held = tuning.Faster(out said);
+                said = said ?? "";
+                return held;
+            }
+            catch (Exception e)
+            {
+                said = "throughput: " + e.Message;
+                return null;
+            }
         }
 
         /// <summary>Connects, again and again for `wait`. Null when connected, else the last reason.</summary>
@@ -569,7 +726,7 @@ namespace Kinovea.ScreenManager
     /// (2.55.0) A Movesense reached by the Bluetooth of Windows (through the GoPro library) as the conversation wants it, and the
     /// sensors heard around.
     /// </summary>
-    public sealed class SwimSensorBluetooth : ISwimSensorDevice, IDisposable
+    public sealed class SwimSensorBluetooth : ISwimSensorDevice, IMotionSensorLinkTuning, IDisposable
     {
         private readonly IMotionSensorLink link;
 
@@ -662,6 +819,26 @@ namespace Kinovea.ScreenManager
         public Task<bool> WriteAsync(byte[] data)
         {
             return link.WriteAsync(data);
+        }
+
+        /// <summary>(2.55.4) The link as Windows says it ("" without the tuning of the Bluetooth of Windows).</summary>
+        public string Describe()
+        {
+            IMotionSensorLinkTuning tuning = link as IMotionSensorLinkTuning;
+            return tuning != null ? tuning.Describe() : "";
+        }
+
+        /// <summary>(2.55.4) A link made for throughput asked of Windows until disposed (null when it cannot be asked).</summary>
+        public IDisposable Faster(out string said)
+        {
+            IMotionSensorLinkTuning tuning = link as IMotionSensorLinkTuning;
+            if (tuning == null)
+            {
+                said = "";
+                return null;
+            }
+
+            return tuning.Faster(out said);
         }
 
         public void Dispose()

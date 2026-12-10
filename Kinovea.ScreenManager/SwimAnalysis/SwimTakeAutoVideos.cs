@@ -347,6 +347,10 @@ namespace Kinovea.ScreenManager
                 string why = error ?? (matched == null || matched.Count == 0 ? SwimLang.T("δεν είναι ακόμα στην κάρτα της") : SwimLang.T("δεν κατέβηκε ολόκληρο"));
                 Set(takeId, alias, SwimAutoVideoState.Waiting, 0, 0, why.TrimEnd('.') + " · " + SwimLang.T("ξαναδοκιμάζει"));
                 log.DebugFormat("Videos after the stop: {0} of the recording {1} waits ({2}).", alias, takeId, why);
+
+                // (2.55.4) At the level the daily keeps (WARN), in English (the steps of the download are above it): which camera waits.
+                log.WarnFormat("Videos after the stop: camera {0} of {1} of the recording {2} waits ({3}).", take.Cameras.IndexOf(camera) + 1, take.Cameras.Count, takeId,
+                    error != null ? "its download stopped" : (matched == null || matched.Count == 0 ? "its video is not on its card yet" : "its video did not come whole"));
             }
 
             SwimTake now = SwimGoProTakes.Find(takeId);

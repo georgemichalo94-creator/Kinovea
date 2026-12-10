@@ -362,6 +362,9 @@ namespace Kinovea.ScreenManager
         /// <summary>Why there is no log, "" when all went well or it is still to come.</summary>
         public string Problem = "";
 
+        /// <summary>(2.55.4) Its downloads that did not come whole (the first one leaves it waited for: it is fetched again once).</summary>
+        public int Tries;
+
         /// <summary>The log is on the sensor and not downloaded yet.</summary>
         [JsonIgnore]
         public bool Pending

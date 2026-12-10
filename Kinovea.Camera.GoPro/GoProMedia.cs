@@ -26,6 +26,10 @@ namespace Kinovea.Camera.GoPro
     internal static class GoProMedia
     {
         private const string CameraAddress = "http://10.5.5.9:8080";
+
+        /// <summary>(Swim 2.55.4) How long a download waits for the log of a motion sensor before it starts, and a file going on.</summary>
+        private static readonly TimeSpan SensorWait = TimeSpan.FromMinutes(3);
+        private static readonly TimeSpan FilePause = TimeSpan.FromMinutes(2);
         private static int busy;
         private static readonly log4net.ILog log = log4net.LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
 
@@ -47,6 +51,9 @@ namespace Kinovea.Camera.GoPro
             GoProWifi wifi = null;
             try
             {
+                // (2.55.4) A motion sensor gives its log now (Bluetooth): this download waits for it (the radio of the computer for it).
+                await WaitForSensorAsync(device, alias, progress, token).ConfigureAwait(false);
+
                 // The live image of any camera ends first: the Wi-Fi of the computer is one.
                 await GoProPreview.StopAnyAsync().ConfigureAwait(false);
 
@@ -73,7 +80,10 @@ namespace Kinovea.Camera.GoPro
                     return RecordsNow();
 
                 bool on = taken && await device.WaitWifiOnAsync(8000, token).ConfigureAwait(false);
-                log.DebugFormat("The Wi-Fi of the GoPro {0:X12}: the camera free after {1} ms, its Wi-Fi {2} after {3:0} ms.", device.Address, free,
+
+                // (2.55.4) The steps of a download at the level the daily keeps (WARN): why the videos of a camera did not come (the
+                // HERO9 at the pool, 10.12.2026) can be read afterwards.
+                log.WarnFormat(CultureInfo.InvariantCulture, "GoPro {0:X12} videos: the camera free after {1} ms, its Wi-Fi {2} after {3:0} ms.", device.Address, free,
                     on ? "on" : (taken ? "asked (not said on)" : "not taken"), (DateTime.UtcNow - asked).TotalMilliseconds);
                 string[] credentials = null;
                 for (int i = 0; i < 6 && credentials == null && !token.IsCancellationRequested; i++)
@@ -84,11 +94,16 @@ namespace Kinovea.Camera.GoPro
                 }
 
                 if (credentials == null)
+                {
+                    log.WarnFormat("GoPro {0:X12} videos: its Wi-Fi could not be read by Bluetooth.", device.Address);
                     return GoProText.T("δεν διαβάστηκε το Wi-Fi της κάμερας από το Bluetooth.", "the Wi-Fi of the camera could not be read by Bluetooth.");
+                }
 
                 if (device.RecordingAsked)
                     return RecordsNow();
 
+                // (2.55.4) A sensor that started to give its log meanwhile: the computer joins the camera after it.
+                await WaitForSensorAsync(device, alias, progress, token).ConfigureAwait(false);
                 Report(progress, alias + ": " + GoProText.T("ο υπολογιστής μπαίνει στο Wi-Fi της κάμερας…", "the computer joins the Wi-Fi of the camera…"), 0, 0);
                 wifi = new GoProWifi();
                 GoProWifi w = wifi;
@@ -97,7 +112,10 @@ namespace Kinovea.Camera.GoPro
                 string error = await Task.Run(() => w.Join(ssid, password, 30000, token)).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 if (error != null)
+                {
+                    log.WarnFormat("GoPro {0:X12} videos: the computer did not join its Wi-Fi.", device.Address);
                     return error;
+                }
 
                 using (HttpClient http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan })
                 {
@@ -111,7 +129,10 @@ namespace Kinovea.Camera.GoPro
                     }
 
                     if (files == null)
+                    {
+                        log.WarnFormat("GoPro {0:X12} videos: the list of its card did not come (10 times).", device.Address);
                         return GoProText.T("η κάμερα δεν έδωσε τη λίστα της κάρτας της (Wi-Fi).", "the camera did not give the list of its card (Wi-Fi).");
+                    }
 
                     log.DebugFormat("The card of the GoPro {0:X12} has {1} files.", device.Address, files.Count);
                     log.DebugFormat("The latest videos of the card of {0} (its clock): {1}.", alias, Latest(files, 6));
@@ -119,6 +140,8 @@ namespace Kinovea.Camera.GoPro
                     long total = 0;
                     foreach (RemoteMediaDownload d in wanted)
                         total += Math.Max(0, d.File.Size);
+
+                    log.WarnFormat(CultureInfo.InvariantCulture, "GoPro {0:X12} videos: its card has {1} videos, {2} to download ({3:0.0} MB).", device.Address, files.Count, wanted.Count, total / 1048576.0);
 
                     long done = 0;
                     int n = 0;
@@ -142,7 +165,7 @@ namespace Kinovea.Camera.GoPro
                         // back on the network of the camera first, on a new connection.
                         if (failed != null && !File.Exists(d.TargetPath) && !token.IsCancellationRequested)
                         {
-                            log.DebugFormat("The download of {0} stopped ({1}): once more.", d.File.Name, failed);
+                            log.WarnFormat("GoPro {0:X12} videos: the download of {1} stopped: once more.", device.Address, d.File.Name);
                             await Task.Delay(1500, token).ConfigureAwait(false);
                             string back = null;
                             if (!w.OnCamera())
@@ -163,11 +186,14 @@ namespace Kinovea.Camera.GoPro
                         }
 
                         if (failed != null)
+                        {
+                            log.WarnFormat("GoPro {0:X12} videos: {1} did not come whole.", device.Address, d.File.Name);
                             return d.File.Name + ": " + failed;
+                        }
 
                         // (2.55.0) How fast the Wi-Fi of the camera gave it (the band of the camera: 2.4 or 5 GHz).
                         double seconds = Math.Max(0.001, (DateTime.UtcNow - fileStart).TotalSeconds);
-                        log.DebugFormat(CultureInfo.InvariantCulture, "{0}: {1:0.0} MB in {2:0.0} s ({3:0.0} MB/s).", d.File.Name, Math.Max(0, d.File.Size) / 1048576.0, seconds,
+                        log.WarnFormat(CultureInfo.InvariantCulture, "GoPro {0:X12} videos: {1}: {2:0.0} MB in {3:0.0} s ({4:0.0} MB/s).", device.Address, d.File.Name, Math.Max(0, d.File.Size) / 1048576.0, seconds,
                             Math.Max(0, d.File.Size) / 1048576.0 / seconds);
 
                         done += Math.Max(0, d.File.Size);
@@ -211,6 +237,21 @@ namespace Kinovea.Camera.GoPro
 
                 Interlocked.Exchange(ref busy, 0);
             }
+        }
+
+        /// <summary>
+        /// (Swim 2.55.4) While a motion sensor gives its log by Bluetooth the download waits (SensorWait at most): its Wi-Fi and the
+        /// Bluetooth of the cameras take the radio of the computer that the log needs (at the pool its log came at 1 kB/s instead of 20
+        /// and its link dropped while the videos came down).
+        /// </summary>
+        private static async Task WaitForSensorAsync(GoProDevice device, string alias, IProgress<RemoteMediaProgress> progress, CancellationToken token)
+        {
+            if (!MotionSensors.Downloading)
+                return;
+
+            Report(progress, alias + ": " + GoProText.T("περιμένει να κατέβει η καταγραφή του αισθητήρα…", "waits for the log of the motion sensor…"), 0, 0);
+            TimeSpan waited = await MotionSensors.WaitDownloadAsync(SensorWait, token).ConfigureAwait(false);
+            log.WarnFormat(CultureInfo.InvariantCulture, "GoPro {0:X12} videos: waited {1:0.0} s for the log of the motion sensor.", device.Address, waited.TotalSeconds);
         }
 
         /// <summary>(2.55.1) The answer of a download stopped by a recording asked of the camera.</summary>
@@ -402,6 +443,14 @@ namespace Kinovea.Camera.GoPro
                         DateTime lastReport = DateTime.MinValue;
                         while (true)
                         {
+                            // (2.55.4) A motion sensor gives its log: the file pauses (FilePause at most), the radio for the sensor;
+                            // a connection the camera closed meanwhile is downloaded once more as a cut one.
+                            if (MotionSensors.Downloading)
+                            {
+                                TimeSpan paused = await MotionSensors.WaitDownloadAsync(FilePause, token).ConfigureAwait(false);
+                                log.WarnFormat(CultureInfo.InvariantCulture, "GoPro videos: {0} paused {1:0.0} s at {2:0.0} MB for the log of the motion sensor.", d.File.Name, paused.TotalSeconds, written / 1048576.0);
+                            }
+
                             int read = await input.ReadAsync(buffer, 0, buffer.Length, token).ConfigureAwait(false);
                             if (read <= 0)
                                 break;
