@@ -27,8 +27,9 @@ namespace Kinovea.ScreenManager
     /// the starts of the cameras) and the motion sensor on them, in the place of the window of its data: the first camera big, the
     /// others under it, the values of the moment over the first (time, distance, speed, roll, hips) and the line of the time under
     /// them; at the right the speed with its band, the roll, the hips, the values and the distances, a line at the moment on each
-    /// chart. The sensor on the time of the videos by the horn of the start signal (its time of day on the sensor, its sound in the
-    /// videos), else by the starts of the cameras (a tenth of a second). The sensor alone gives the speed and the distances (≈: an
+    /// chart. (2.55.6) The sensor on the time of the videos by the measured starts of the cameras (the earliest of them, less how much the
+    /// image of a camera is behind its word), the horn of the start signal heard in the videos where that clock puts it (the attempt
+    /// from it); without the measured starts by the horn (its time of day on the sensor, its sound in the videos). The sensor alone gives the speed and the distances (≈: an
     /// estimate) until the distances of the video are marked in the analysis. The drawing goes to ffmpeg image by image (RGBA, 25 a second)
     /// over the videos, written under a temporary name and renamed when whole, beside the video of the first camera; it plays anywhere
     /// and can be sent to the athlete.
@@ -45,6 +46,26 @@ namespace Kinovea.ScreenManager
 
         /// <summary>The camera label of the video «all together» in the names of the files.</summary>
         public const string FileLabel = "Όλα μαζί";
+
+        /// <summary>
+        /// (2.55.6) How much older than the moment a GoPro says it records its first image is (s): its image goes through its
+        /// stabilization before it is written. Measured on 10.12.2026 on a HERO9 at 100 images a second (the sensor lifted from the table
+        /// in its picture: 0.255 s; the graphs of «όλα μαζί» were 0.25 s ahead of the picture); a HERO12 says it a little later than a
+        /// HERO9 on the same pole (0.05 – 0.2 s in the recordings of 12.11 – 10.12.2026): 0.30.
+        /// </summary>
+        public const double CameraLatency = 0.255, Hero12Latency = 0.30;
+
+        /// <summary>
+        /// (2.55.6) A camera stops at most this long after the command to stop (s; 0.06 – 0.21 s measured): the start a single camera said
+        /// later than its length allows was said late (a second late at times: its word lost for a while).
+        /// </summary>
+        public const double StopLatency = 0.3;
+
+        /// <summary>
+        /// (2.55.6) Where the videos hear the horn of the computer, from where its clock puts it (s): a little before, up to 2 s after (the
+        /// speaker gives it later than the clock of the computer says: 0.69 s on 10.12.2026).
+        /// </summary>
+        public const double HornEarly = 0.3, HornLate = 2.0;
 
         /// <summary>Where the video goes: beside the video of the first camera, named as its videos with the camera «Όλα μαζί».</summary>
         public static string OutputPath(SwimTake take)
@@ -90,7 +111,14 @@ namespace Kinovea.ScreenManager
             }
 
             string style = track != null && !string.IsNullOrEmpty(track.Style) ? track.Style : (take.Details != null && !string.IsNullOrEmpty(take.Details.Style) ? take.Details.Style : "fs");
-            return MakeFrom(ffmpeg, take, views, track != null ? track.Recording : null, track != null ? track.Horns : null, style, output, progress, token);
+            double late;
+            string made = MakeFrom(ffmpeg, take, views, track != null ? track.Recording : null, track != null ? track.Horns : null, style, output, progress, token, out late);
+
+            // (2.55.6) The horns as the videos heard them, kept with the log: its window, its PDF and the attempts of the day on them too.
+            if (made == null && track != null && !double.IsNaN(late))
+                SwimSensorTrack.KeepLate(track.Path, late);
+
+            return made;
         }
 
         /// <summary>
@@ -110,6 +138,18 @@ namespace Kinovea.ScreenManager
         public static string MakeFrom(string ffmpeg, SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, IList<double> horns, string style,
             string output, Action<double> progress, CancellationToken token)
         {
+            double late;
+            return MakeFrom(ffmpeg, take, views, recording, horns, style, output, progress, token, out late);
+        }
+
+        /// <summary>
+        /// (2.55.6) As above; late: how much later than the clock of the computer said it the videos heard the horn (s; NaN: not heard
+        /// where the clock puts it, or the sensor not on the clock of the cameras). The attempt then from the horn heard.
+        /// </summary>
+        public static string MakeFrom(string ffmpeg, SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, IList<double> horns, string style,
+            string output, Action<double> progress, CancellationToken token, out double late)
+        {
+            late = double.NaN;
             List<double> known = horns == null ? new List<double>() : horns.Where(h => !double.IsNaN(h)).OrderBy(h => h).ToList();
             double sensorHorn = known.Count > 0 ? known[known.Count - 1] : double.NaN;
             double from, to;
@@ -135,8 +175,18 @@ namespace Kinovea.ScreenManager
             double sensorAtFirst = double.NaN;
             if (recording != null)
             {
-                string way;
-                sensorAtFirst = SensorAtFirst(ffmpeg, take, views, recording, known, token, out way);
+                string way, camera;
+                List<double> heard;
+                sensorAtFirst = SensorAtFirst(ffmpeg, take, views, recording, known, token, out way, out heard, out camera);
+                if (heard != null && heard.Count == known.Count && known.Count > 0)
+                {
+                    late = heard[heard.Count - 1] - sensorHorn;
+                    sensorHorn = heard[heard.Count - 1];
+                }
+
+                log.WarnFormat(CultureInfo.InvariantCulture, "«All together»: the sensor on the cameras by {0} ({1:0.000} s at 0 of the first view{2}){3}.",
+                    way.Length > 0 ? way : "nothing", sensorAtFirst, camera.Length > 0 ? ", by the start of a camera less " + CameraLatencyOf(ModelOf(take, camera)).ToString("0.000", CultureInfo.InvariantCulture) + " s" : "",
+                    double.IsNaN(late) ? "" : string.Format(CultureInfo.InvariantCulture, ", the horn heard {0:0.000} s after the clock of the computer said it", late));
                 if (!double.IsNaN(sensorAtFirst))
                     page.SetSensor(recording, style, sensorHorn, sensorAtFirst, way);
             }
@@ -224,8 +274,25 @@ namespace Kinovea.ScreenManager
         /// </summary>
         public static double SensorAtFirst(string ffmpeg, SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, IList<double> horns, CancellationToken token, out string way)
         {
+            List<double> heard;
+            string camera;
+            return SensorAtFirst(ffmpeg, take, views, recording, horns, token, out way, out heard, out camera);
+        }
+
+        /// <summary>
+        /// (2.55.6) The time of the sensor at second 0 of the first view by the measured starts of the cameras when they are known
+        /// (SensorAtFirstByClock: the earliest camera, less how much its image is behind its word), the horns looked for in the sound of
+        /// the views only where that clock puts them, from HornEarly before to HornLate after (the speaker of the computer gives them
+        /// later than its clock says; the beep of a camera at its start, far from there, was taken for the horn on 10.12.2026: the sensor
+        /// 4.6 s off): `heard`, the horns on the clock of the sensor as the videos heard them (null: not heard there; way "start-horn"
+        /// when heard, else "start"). Without the measured starts, by the horn (Pair, way "horn"). camera: the camera of the clock.
+        /// </summary>
+        public static double SensorAtFirst(string ffmpeg, SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, IList<double> horns, CancellationToken token,
+            out string way, out List<double> heard, out string camera)
+        {
             way = "";
-            double byClock = SensorAtFirstByClock(take, views, recording);
+            heard = null;
+            double byClock = SensorAtFirstByClock(take, views, recording, out camera);
             List<double> known = horns == null ? new List<double>() : horns.Where(h => !double.IsNaN(h)).OrderBy(h => h).ToList();
             if (known.Count > 0)
             {
@@ -234,11 +301,21 @@ namespace Kinovea.ScreenManager
                     token.ThrowIfCancellationRequested();
                     string error;
                     float[] samples = SwimStartSound.Read(ffmpeg, v.Path, 0, Math.Min(v.Duration, 120), token, out error);
-                    List<double> beeps = samples == null ? new List<double>() : SwimStartSound.Find(samples)
+                    List<SwimBeep> found = samples == null ? new List<SwimBeep>() : SwimStartSound.Find(samples)
                         .Where(b => !b.Single && Math.Abs(b.Low - SwimStartSignal.LowTone) < 40 && Math.Abs(b.High - SwimStartSignal.HighTone) < 40)
-                        .Select(b => b.Onset - v.Offset)
-                        .OrderBy(t => t)
+                        .OrderBy(b => b.Onset)
                         .ToList();
+                    List<double> beeps = found.Select(b => b.Onset - v.Offset).ToList();
+                    if (!double.IsNaN(byClock))
+                    {
+                        double late = Late(beeps, found.Select(b => b.Score).ToList(), known, byClock);
+                        if (double.IsNaN(late))
+                            continue;
+
+                        heard = known.Select(h => h + late).ToList();
+                        way = "start-horn";
+                        return byClock;
+                    }
 
                     double paired = Pair(beeps, known, byClock);
                     if (double.IsNaN(paired))
@@ -258,17 +335,106 @@ namespace Kinovea.ScreenManager
             return double.NaN;
         }
 
-        /// <summary>The time of the sensor at second 0 of the first view by the measured start of the first camera; NaN: unknown.</summary>
-        private static double SensorAtFirstByClock(SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording)
+        /// <summary>
+        /// (2.55.6) The time of the sensor at second 0 of the first view by the measured starts of the cameras: the first camera, and each
+        /// other lined up with it by their motion or their sound, puts it at its measured start less how much its image is behind the
+        /// moment it says it records (CameraLatencyOf), plus its offset. A camera says its start late at times (by a second, 10.12.2026:
+        /// its word lost for a while), never early: the earliest of them; a single camera no later than its end allows (StopLatency
+        /// after the command to stop). NaN: no measured start. camera: the camera taken ("" when none).
+        /// </summary>
+        public static double SensorAtFirstByClock(SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, out string camera)
         {
-            SwimCompositeView first = views.Count > 0 ? views[0] : null;
-            if (take == null || first == null || double.IsNaN(first.StartOffset))
+            camera = "";
+            double best = double.NaN;
+            if (take == null || views == null || views.Count == 0 || recording == null)
+                return best;
+
+            bool firstLinedUp = Measured(views[0]);
+            List<SwimCompositeView> usable = new List<SwimCompositeView>();
+            for (int i = 0; i < views.Count; i++)
+            {
+                SwimCompositeView v = views[i];
+                if (!double.IsNaN(v.StartOffset) && (i == 0 || (firstLinedUp && Measured(v))))
+                    usable.Add(v);
+            }
+
+            foreach (SwimCompositeView v in usable)
+            {
+                double start = v.StartOffset;
+                if (usable.Count == 1 && !take.IsPart && take.Stop > take.Start && v.Duration > 1)
+                {
+                    double latest = (take.Stop - take.Start).TotalSeconds + StopLatency - v.Duration;
+                    if (latest > 0 && latest < start)
+                        start = latest;
+                }
+
+                DateTime utc = take.Start.AddSeconds(start - CameraLatencyOf(ModelOf(take, v.Camera))).ToUniversalTime();
+                long micros = (utc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).Ticks / 10;
+                double? s = recording.SecondsOfUtc(micros);
+                if (!s.HasValue)
+                    continue;
+
+                double at = s.Value + v.Offset;
+                if (double.IsNaN(best) || at < best)
+                {
+                    best = at;
+                    camera = v.Camera;
+                }
+            }
+
+            return best;
+        }
+
+        /// <summary>(2.55.6) A view whose place among the others its picture or its sound gave (not the clocks).</summary>
+        private static bool Measured(SwimCompositeView v)
+        {
+            return v.Way == "first" || v.Way == "motion" || v.Way == "sound";
+        }
+
+        /// <summary>(2.55.6) The model of a camera of the recording ("" when unknown).</summary>
+        private static string ModelOf(SwimTake take, string camera)
+        {
+            SwimTakeCamera c = take != null ? take.Cameras.FirstOrDefault(x => x.Alias == camera) : null;
+            return c != null ? c.Model ?? "" : "";
+        }
+
+        /// <summary>(2.55.6) How much older than its word «I record» the first image of a camera of this model is (s).</summary>
+        public static double CameraLatencyOf(string model)
+        {
+            return !string.IsNullOrEmpty(model) && model.IndexOf("HERO12", StringComparison.OrdinalIgnoreCase) >= 0 ? Hero12Latency : CameraLatency;
+        }
+
+        /// <summary>
+        /// (2.55.6) How much later than the clock of the computer said them the videos heard its horns (s): from the last horn back, the
+        /// clearest beep heard (scores) from HornEarly before to HornLate after where the clock puts that horn (byClock: the sensor at
+        /// second 0 of the first view; beeps on the time of the first view). NaN: none heard there.
+        /// </summary>
+        public static double Late(IList<double> beeps, IList<double> scores, IList<double> horns, double byClock)
+        {
+            if (beeps == null || horns == null || double.IsNaN(byClock))
                 return double.NaN;
 
-            DateTime utc = take.Start.AddSeconds(first.StartOffset).ToUniversalTime();
-            long micros = (utc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).Ticks / 10;
-            double? s = recording.SecondsOfUtc(micros);
-            return s.HasValue ? s.Value : double.NaN;
+            for (int i = horns.Count - 1; i >= 0; i--)
+            {
+                double expected = horns[i] - byClock;
+                int best = -1;
+                for (int j = 0; j < beeps.Count; j++)
+                {
+                    double d = beeps[j] - expected;
+                    if (d < -HornEarly || d > HornLate)
+                        continue;
+
+                    double score = scores != null && j < scores.Count ? scores[j] : 0;
+                    double bestScore = best >= 0 && scores != null && best < scores.Count ? scores[best] : 0;
+                    if (best < 0 || score > bestScore)
+                        best = j;
+                }
+
+                if (best >= 0)
+                    return beeps[best] - expected;
+            }
+
+            return double.NaN;
         }
 
         /// <summary>
@@ -351,6 +517,8 @@ namespace Kinovea.ScreenManager
             if (sound >= 0)
                 a.AppendFormat(ci, "-map {0}:a:0 -c:a aac -strict -2 -b:a 128k -ac 2 ", sound);
 
+            // (2.55.6) Without the details of the files of the cameras (their place: a HERO9 writes where it was).
+            a.Append("-map_metadata -1 ");
             a.AppendFormat(ci, "-t {0:0.000} -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p -r {1:0.###} -g {2} ", length, fps, Math.Max(1, (int)Math.Round(fps)));
             a.Append("-movflags +faststart -f mp4 \"" + output + "\"");
             return a.ToString();
@@ -1065,7 +1233,8 @@ namespace Kinovea.ScreenManager
             if (Way.Length > 0)
             {
                 Rectangle r = l.Cameras[0];
-                string text = Way == "horn" ? SwimLang.T("αισθητήρας: από την κόρνα") : SwimLang.T("αισθητήρας: από την έναρξη των καμερών (±0.1 s)");
+                string text = Way == "horn" ? SwimLang.T("αισθητήρας: από την κόρνα") : Way == "start-horn" ? SwimLang.T("αισθητήρας: από την έναρξη των καμερών · σήμα: η κόρνα στο βίντεο") :
+                    SwimLang.T("αισθητήρας: από την έναρξη των καμερών (±0.1 s)");
                 Font f = Px(13);
                 SizeF s = g.MeasureString(text, f);
                 float w = Width(g, text, f);
@@ -1419,7 +1588,10 @@ namespace Kinovea.ScreenManager
                 return;
 
             double s = SensorAt(t);
-            double v = a.SpeedAt(s), r = a.RollAt(s), h = a.HeaveAt(s), dist = SwimImuAnalysis.Interp(a.T, a.Distance, s) + headOffset;
+            // (2.55.6) After the touch the swim is over: its distance, no speed (the sensor alone drifts there: the distance went back, the
+            // speed below 0).
+            bool over = !double.IsNaN(a.Touch) && s > a.Touch;
+            double v = over ? 0 : a.SpeedAt(s), r = a.RollAt(s), h = a.HeaveAt(s), dist = SwimImuAnalysis.Interp(a.T, a.Distance, over ? a.Touch : s) + headOffset;
             bool moving = s >= a.Motion;
 
             // (2.55.0) The hips: up to the breakout of a dive their height from the signal on its path (m, as the window and the PDF),
@@ -1453,7 +1625,7 @@ namespace Kinovea.ScreenManager
             }
 
             // A line at the moment on each chart, the value of the speed beside it.
-            Cursor(g, speed, t, moving ? v : 0, true);
+            Cursor(g, speed, t, moving ? Math.Max(0, v) : 0, true);
             Cursor(g, roll, t, r, false);
             Cursor(g, hips, t, double.IsNaN(h) ? double.NaN : h * 100, false);
         }

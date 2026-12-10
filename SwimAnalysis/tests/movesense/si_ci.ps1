@@ -787,6 +787,94 @@ public static class SynthSwim
             "the colours of the drawing in the video: bright parts {0:0} → {1:0} ({2} px), amber red−blue {3:0} → {4:0} ({5} px), the half transparent boxes over the camera {6:0} expected → {7:0} ({8} px; the camera beneath {9:0})",
             brightD, brightV, bright, warmD, warmV, warm, mixE, mixV, mix, mixC);
     }
+
+    /// <summary>(2.55.6) A recording of the sensor with its clock anchored to the time of day: its second 0 at `utc`.</summary>
+    public static SwimImuRecording WithAnchor(SynthAttempt s, DateTime utc)
+    {
+        SwimImuRecording r = Recording(s);
+        long micros = (utc.ToUniversalTime() - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).Ticks / 10;
+        r.Anchors.Add(new KeyValuePair<long, long>(0, micros));
+        return r;
+    }
+
+    /// <summary>
+    /// (2.55.6) The sensor on the cameras by their measured starts (as on 10.12.2026, fictional): a HERO9 and a HERO12 lined up by their
+    /// motion, the HERO12 a second late; a single camera a second late (its end after the stop tells); a camera lined up by the clocks
+    /// not taken; the horn heard where the clock puts it, a beep of a camera at its start not taken; the horns heard kept with the log
+    /// (the fractions of a second of the companion kept).
+    /// </summary>
+    public static string ClockChecks(string folder, out bool ok)
+    {
+        System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
+        List<string> bad = new List<string>();
+        DateTime t0 = new DateTime(2026, 12, 10, 15, 25, 45, 561, DateTimeKind.Local);
+        SwimImuRecording rec = new SwimImuRecording();
+        long anchor = (t0.AddSeconds(0.2).ToUniversalTime() - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).Ticks / 10;
+        rec.Anchors.Add(new KeyValuePair<long, long>(10000, anchor));
+        SwimTake take = new SwimTake { Start = t0, Stop = t0.AddSeconds(16.259) };
+        take.Cameras.Add(new SwimTakeCamera { Alias = "Πάνω", Model = "HERO9 Black", StartOffset = 0.77 });
+        take.Cameras.Add(new SwimTakeCamera { Alias = "Κάτω", Model = "HERO12 Black", StartOffset = 1.60 });
+        string camera;
+        List<SwimCompositeView> two = new List<SwimCompositeView>
+        {
+            new SwimCompositeView { Camera = "Πάνω", StartOffset = 0.77, Offset = 0, Way = "first", Duration = 15.60, Sound = true },
+            new SwimCompositeView { Camera = "Κάτω", StartOffset = 1.60, Offset = 0.20, Way = "motion", Duration = 15.90 }
+        };
+        double both = SwimTakeTogether.SensorAtFirstByClock(take, two, rec, out camera);
+        string text = "two cameras " + both.ToString("0.000", ci) + " s (" + camera + ")";
+        if (Math.Abs(both - 10.315) > 1e-6 || camera != "Πάνω")
+            bad.Add(text + " instead of 10.315 (Πάνω: 0.77 − 0.255)");
+
+        List<SwimCompositeView> single = new List<SwimCompositeView> { new SwimCompositeView { Camera = "Κάτω", StartOffset = 1.60, Offset = 0, Way = "first", Duration = 15.90 } };
+        double one = SwimTakeTogether.SensorAtFirstByClock(take, single, rec, out camera);
+        text += ", one camera a second late " + one.ToString("0.000", ci) + " s";
+        if (Math.Abs(one - 10.159) > 1e-6)
+            bad.Add("one camera a second late: " + one.ToString("0.000", ci) + " instead of 10.159 (its end: 16.259 + 0.3 − 15.90 − 0.30)");
+
+        List<SwimCompositeView> byClocks = new List<SwimCompositeView>
+        {
+            new SwimCompositeView { Camera = "Πάνω", StartOffset = 0.77, Offset = 0, Way = "first", Duration = 15.60 },
+            new SwimCompositeView { Camera = "Κάτω", StartOffset = 0.30, Offset = 0.0, Way = "start", Duration = 15.90 }
+        };
+        double clocks = SwimTakeTogether.SensorAtFirstByClock(take, byClocks, rec, out camera);
+        if (Math.Abs(clocks - 10.315) > 1e-6)
+            bad.Add("a camera lined up by the clocks taken: " + clocks.ToString("0.000", ci));
+
+        double late = SwimTakeTogether.Late(new double[] { 0.92, 6.10 }, new double[] { 30, 20 }, new double[] { 302.143 }, 296.732);
+        double none = SwimTakeTogether.Late(new double[] { 0.92 }, new double[] { 30 }, new double[] { 302.143 }, 296.732);
+        double first = SwimTakeTogether.Late(new double[] { 1.95 }, new double[] { 12 }, new double[] { 298.0, 302.143 }, 296.732);
+        text += ", the horn heard " + late.ToString("0.000", ci) + " s late (the beep of a camera at 0.92 s not taken)";
+        if (Math.Abs(late - 0.689) > 1e-9 || !double.IsNaN(none) || Math.Abs(first - 0.682) > 1e-9)
+            bad.Add("the horn heard: " + late.ToString("0.000", ci) + " / " + none.ToString("0.000", ci) + " / " + first.ToString("0.000", ci) + " instead of 0.689 / NaN / 0.682");
+
+        string log = Path.Combine(folder, "clock_Αισθητήρας.sbem");
+        string companion = Path.ChangeExtension(log, ".json");
+        File.WriteAllText(companion, "{\n  \"format\": \"Kinovea Swim motion sensor 1\",\n  \"hornsUtc\": [\n    \"2026-12-10T13:31:05.2929680Z\"\n  ]\n}", new System.Text.UTF8Encoding(false));
+        SwimSensorTrack.KeepLate(log, 0.689);
+        string a1 = File.ReadAllText(companion);
+        SwimSensorTrack.KeepLate(log, 0.0);
+        string a2 = File.ReadAllText(companion);
+        SwimSensorTrack.KeepLate(log, 0.011);
+        string a3 = File.ReadAllText(companion);
+        bool kept = a1.Contains("2026-12-10T13:31:05.9819680Z") && a1.Contains("\"hornLate\": 0.689") && a1.Contains("2026-12-10T13:31:05.2929680Z") &&
+            a2.Contains("2026-12-10T13:31:05.9819680Z") && a3.Contains("2026-12-10T13:31:05.9929680Z") && a3.Contains("\"hornLate\": 0.7");
+        text += ", the horns heard kept with the log" + (kept ? "" : " NOT");
+        if (!kept)
+            bad.Add("the horns heard with the log: " + a3.Replace("\r", "").Replace("\n", " "));
+
+        ok = bad.Count == 0;
+        return ok ? text : string.Join("; ", bad);
+    }
+
+    /// <summary>(2.55.6) SensorAtFirst of a recording with its measured starts: the time, the way, the horns heard, the camera.</summary>
+    public static string ByStarts(string ffmpeg, SwimTake take, List<SwimCompositeView> views, SwimImuRecording rec, double logged, out double start, out string way, out double heard)
+    {
+        List<double> h;
+        string camera;
+        start = SwimTakeTogether.SensorAtFirst(ffmpeg, take, views, rec, new List<double> { logged }, System.Threading.CancellationToken.None, out way, out h, out camera);
+        heard = h != null && h.Count == 1 ? h[0] : double.NaN;
+        return camera;
+    }
 }
 '@
 
@@ -950,6 +1038,15 @@ public static class SynthSwim
     Check ($badP.Count -eq 0) ('two horns (a false start, the horn again): each beep heard paired with its own horn on the sensor (' + $cases.Count + ' cases)' + $(if ($badP.Count) { ' · ' + ($badP -join '; ') } else { '' }))
   } catch { Check $false ('two horns: ' + (Cause $_.Exception)) }
 
+  # ---- (2.55.6) The sensor on the cameras by their measured starts (10.12.2026: the graphs 0.25 s ahead of the picture, and the beep
+  # of a camera at its start taken for the horn: 4.6 s off): the earliest camera less how much its image is behind its word, a single
+  # camera a second late caught by its end, the horn heard where that clock puts it, the horns heard kept with the log.
+  try {
+    $okK = $false
+    $textK = [SynthSwim]::ClockChecks($work, [ref]$okK)
+    Check $okK ('the sensor on the cameras by their measured starts: ' + $textK)
+  } catch { Check $false ('the sensor by the measured starts of the cameras: ' + (Cause $_.Exception)) }
+
   # ---- (2.55.0) «Όλα μαζί»: three fictional cameras that heard the horn of the computer (2 s into the scene, the sensor's horn too),
   # started 0, 0.8 and 0.4 s into it; the sensor on their time by the horn, the video made (1920 × 1080, the part all of them have).
   if ($out) {
@@ -1002,6 +1099,28 @@ public static class SynthSwim
       $way = ''
       $start = $togT::SensorAtFirst($ff, $tk.psobject.BaseObject, $views, $rec, $sw.Signal, $none, [ref]$way)
       Check ($way -eq 'horn' -and [Math]::Abs($start) -lt 0.03) ('«όλα μαζί»: the cameras lined up by their sound (' + (($views | ForEach-Object { $_.Camera + ' ' + (R2 $_.Offset) + ' s' }) -join ', ') + '), the sensor on them by the horn (' + $way + ', ' + (R2 $start) + ' s off)')
+
+      # (2.55.6) The same cameras with their measured starts (fictional): the sensor on them by the earliest less 0.30 s (a HERO12), one
+      # of them a second late; the horn said by the clock of the computer 0.7 s before the videos heard it (its speaker): heard where
+      # that clock puts it, the attempt from it.
+      try {
+        $t2 = [DateTime]::Today.AddHours(13)
+        foreach ($c in $clips) { $takesT::Started($c[0], 'C0000000000009', 'HERO12 Black', $t2) }
+        $takesT::AddSignal($t2.AddSeconds(1.3))
+        $starts = @{ 'Πάνω' = 0.30; 'Κοντάρι' = 2.10; 'Μπροστά' = 0.70 }
+        foreach ($c in $clips) { $takesT::SetStartOffset($c[0], $t2, [double]$starts[$c[0]]) }
+        foreach ($c in $clips) { $takesT::Stopped($c[0], $t2.AddSeconds(14)) }
+        $tk2 = @($takesT::Takes | Where-Object { $_.Start -eq $t2 })[0]
+        foreach ($c in $clips) { $l = New-Object 'System.Collections.Generic.List[string]'; $l.Add($c[1]); $takesT::MarkDone($tk2.Id, $c[0], 'GX03000' + $clips.IndexOf($c) + '.MP4', $l) }
+        $tk2 = @($takesT::Takes | Where-Object { $_.Start -eq $t2 })[0]
+        $views2 = $compT::Views($tk2.psobject.BaseObject)
+        foreach ($v in $views2) { $e = $null; $null = $compT::Probe($ff, $v, [ref]$e) }
+        $compT::LineUp($ff, $views2, $none, $tk2.psobject.BaseObject)
+        $rec2 = [SynthSwim]::WithAnchor($sw, $t2)
+        $start2 = 0.0; $way2 = ''; $heard2 = 0.0
+        $cam2 = [SynthSwim]::ByStarts($ff, $tk2.psobject.BaseObject, $views2, $rec2, 1.3, [ref]$start2, [ref]$way2, [ref]$heard2)
+        Check ($way2 -eq 'start-horn' -and [Math]::Abs($start2) -lt 0.03 -and [Math]::Abs($heard2 - 2.0) -lt 0.03) ('«όλα μαζί» with the measured starts of the cameras: the sensor by «' + $cam2 + '» (' + $way2 + ', ' + (R2 $start2) + ' s off, one camera a second late: ' + (($views2 | ForEach-Object { $_.Camera + ' ' + (R2 $_.StartOffset) + ' s (' + $_.Way + ')' }) -join ', ') + '), the horn said at 1.3 s heard at ' + (R2 $heard2) + ' s (truth 2.0)')
+      } catch { Check $false ('«όλα μαζί» with the measured starts of the cameras: ' + (Cause $_.Exception)) }
       $output = [System.IO.Path]::Combine($videos, 'together.mp4')
       $watch = [System.Diagnostics.Stopwatch]::StartNew()
       $err = $togT::MakeFrom($ff, $tk.psobject.BaseObject, $views, $rec, $sw.Signal, 'fs', $output, $null, $none)

@@ -175,10 +175,11 @@ namespace Kinovea.ScreenManager
             SwimImuCalibration calibration = null;
             if (File.Exists(companion))
             {
-                JObject o = JObject.Parse(File.ReadAllText(companion, Encoding.UTF8));
+                JObject o = Companion(companion);
                 track.Serial = (string)o["serial"] ?? "";
                 track.Style = (string)o["style"] ?? "";
-                JArray horns = o["hornsUtc"] as JArray;
+                // (2.55.6) The horns as the videos heard them when «όλα μαζί» found them (the speaker later than the clock of the computer).
+                JArray horns = (o["hornsHeardUtc"] as JArray) ?? (o["hornsUtc"] as JArray);
                 if (horns != null)
                 {
                     foreach (JToken h in horns)
@@ -205,6 +206,66 @@ namespace Kinovea.ScreenManager
                 calibration.Apply(rec);
 
             return track;
+        }
+
+        /// <summary>
+        /// (2.55.6) The companion of a log, its times as they were written: Json.NET reads a time of ISO text as a date, and its text then
+        /// is without the fractions of a second (the horns were off by up to a second).
+        /// </summary>
+        private static JObject Companion(string path)
+        {
+            using (StringReader text = new StringReader(File.ReadAllText(path, Encoding.UTF8)))
+            using (JsonTextReader reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None })
+                return JObject.Load(reader);
+        }
+
+        /// <summary>
+        /// (2.55.6) The horns of a log as the videos of its recording heard them (late: s after the clock of the computer said them, as
+        /// «όλα μαζί» measured it), kept in its companion: «hornsHeardUtc», read in place of «hornsUtc», with all the late kept so far
+        /// («hornLate»: made again from the horns heard, 0 more).
+        /// </summary>
+        public static void KeepLate(string logPath, double late)
+        {
+            try
+            {
+                string companion = System.IO.Path.ChangeExtension(logPath, ".json");
+                if (double.IsNaN(late) || !File.Exists(companion))
+                    return;
+
+                JObject o = Companion(companion);
+                JArray horns = o["hornsUtc"] as JArray;
+                if (horns == null || horns.Count == 0)
+                    return;
+
+                double before = 0;
+                JToken kept = o["hornLate"];
+                if (kept != null && (kept.Type == JTokenType.Float || kept.Type == JTokenType.Integer))
+                    before = (double)kept;
+
+                double total = before + late;
+                JArray heard = new JArray();
+                foreach (JToken h in horns)
+                {
+                    DateTime utc;
+                    if (DateTime.TryParse((string)h, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out utc))
+                        heard.Add(utc.AddSeconds(total).ToString("o", CultureInfo.InvariantCulture));
+                }
+
+                if (heard.Count != horns.Count)
+                    return;
+
+                o["hornLate"] = Math.Round(total, 4);
+                o["hornsHeardUtc"] = heard;
+                File.WriteAllText(companion, o.ToString(Formatting.Indented), new UTF8Encoding(false));
+                lock (locker)
+                    read.Remove(logPath);
+
+                log.WarnFormat(CultureInfo.InvariantCulture, "Motion sensor: its horns as the videos heard them kept with its log ({0:0.000} s after the clock of the computer).", total);
+            }
+            catch (Exception e)
+            {
+                log.Error("The horns heard could not be kept with the log of the sensor.", e);
+            }
         }
 
         /// <summary>

@@ -2817,6 +2817,7 @@ namespace Kinovea.ScreenManager
             { "Ίδιος χρόνος σε όλες: {0} s.", "The same time in all: {0} s." },
             { "αισθητήρας: από την κόρνα", "sensor: by the horn" },
             { "αισθητήρας: από την έναρξη των καμερών (±0.1 s)", "sensor: by the start of the cameras (±0.1 s)" },
+            { "αισθητήρας: από την έναρξη των καμερών · σήμα: η κόρνα στο βίντεο", "sensor: by the start of the cameras · signal: the horn in the video" },
             { "συγχρονισμός: ήχος", "sync: sound" },
             { "συγχρονισμός: έναρξη κάμερας", "sync: camera start" },
             { "συγχρονισμός: ήχος της εγγραφής", "sync: sound of the recording" },
