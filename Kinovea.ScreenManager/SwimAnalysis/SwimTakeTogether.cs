@@ -974,8 +974,9 @@ namespace Kinovea.ScreenManager
             l.Cameras.Add(firstUnder ? top : bottom);
             l.Panel = new Rectangle(960, 0, SwimTakeTogether.Width - 960, SwimTakeTogether.Height);
             int x = l.Panel.X + 36, w = l.Panel.Width - 72;
-            l.Values = new Rectangle(x, 130, w, 112);
-            l.Timeline = new Rectangle(x, 882, w, 80);
+            // (2.55.6) Bigger: the values of the moment and the line of the time larger, the speed 1.6 times higher (layout A of 10.12.2026).
+            l.Values = new Rectangle(x, 118, w, 114);
+            l.Timeline = new Rectangle(x, 914, w, 90);
             return l;
         }
 
@@ -1276,7 +1277,8 @@ namespace Kinovea.ScreenManager
 
         private RectangleF Track(Rectangle strip)
         {
-            return new RectangleF(strip.X + 150, strip.Y + strip.Height / 2f - 3, strip.Width - 180, 6);
+            float h = Layout.Stacked ? 8 : 6;
+            return new RectangleF(strip.X + 150, strip.Y + strip.Height / 2f - h / 2, strip.Width - 180, h);
         }
 
         private void DrawTimelineStill(Graphics g, Rectangle strip)
@@ -1286,7 +1288,7 @@ namespace Kinovea.ScreenManager
             if (a == null)
                 return;
 
-            Font f = Px(11, FontStyle.Bold);
+            Font f = Px(Layout.Stacked ? 12.5f : 11, FontStyle.Bold);
             using (Pen amber = new Pen(SwimTheme.Amber, 2))
             using (Pen dim = new Pen(SwimTheme.Dim, 2))
             {
@@ -1354,15 +1356,16 @@ namespace Kinovea.ScreenManager
             if (!double.IsNaN(a.Touch))
             {
                 string big = (a.Touch - zero).ToString("0.0", CultureInfo.InvariantCulture) + " s";
-                Font bf = Light(50);
+                bool large = Layout.Stacked;
+                Font bf = Light(large ? 58 : 50);
                 float bw = Width(g, big, bf);
-                Say(g, big, bf, SwimTheme.Text, P.Right - 22 - bw, P.Y + 8);
-                Font af = Light(34);
-                Say(g, "≈", af, SwimTheme.Warn, P.Right - 22 - bw - Width(g, "≈", af) - 6, P.Y + 20);
+                Say(g, big, bf, SwimTheme.Text, P.Right - 22 - bw, P.Y + (large ? 2 : 8));
+                Font af = Light(large ? 40 : 34);
+                Say(g, "≈", af, SwimTheme.Warn, P.Right - 22 - bw - Width(g, "≈", af) - 6, P.Y + (large ? 16 : 20));
                 string label = SwimLang.Upper(fromHorn ? SwimLang.T("Από το σήμα ως το άγγιγμα") : SwimLang.T("Από την πρώτη κίνηση ως το άγγιγμα"));
                 Font lf = Px(10.5f, FontStyle.Bold);
                 using (SolidBrush dim = new SolidBrush(SwimTheme.Dim))
-                    SwimTheme.Tracked(g, label, lf, dim, P.Right - 22 - SwimTheme.TrackedWidth(g, label, lf, 0.12f), P.Y + 74, 0.12f);
+                    SwimTheme.Tracked(g, label, lf, dim, P.Right - 22 - SwimTheme.TrackedWidth(g, label, lf, 0.12f), P.Y + (Layout.Stacked ? 79 : 74), 0.12f);
             }
 
             // (2.55.0) Stacked: the values of the moment take their place (in the panel), the distances go on the line of the time.
@@ -1407,8 +1410,8 @@ namespace Kinovea.ScreenManager
 
             // The speed with its band, the roll, the hips: on the time of the video.
             bool stacked = Layout.Stacked;
-            speed = ChartStill(g, new RectangleF(P.X + 22, P.Y + (stacked ? 242 : 216), P.Width - 44, stacked ? 282 : 300), SwimLang.T("Ταχύτητα"), "m/s  ·  " + SwimLang.T("η σκιά: η ακρίβεια") + " ± " + Num(a.SpeedError, "0.00"),
-                null, 0, Math.Max(3, Math.Ceiling(Max(a.Speed, 0, 0) + 0.5)), 1, v => v.ToString("0", CultureInfo.InvariantCulture), false);
+            speed = ChartStill(g, new RectangleF(P.X + 22, P.Y + (stacked ? 232 : 216), P.Width - 44, stacked ? 444 : 300), SwimLang.T("Ταχύτητα"), "m/s  ·  " + SwimLang.T("η σκιά: η ακρίβεια") + " ± " + Num(a.SpeedError, "0.00"),
+                null, 0, Math.Max(3, Math.Ceiling(Max(a.Speed, 0, 0) + 0.5)), 1, v => v.ToString("0", CultureInfo.InvariantCulture), false, stacked, true);
             List<PointF> hi = new List<PointF>(), lo = new List<PointF>(), curve = new List<PointF>();
             for (int i = 0; i < a.T.Length; i += 2)
             {
@@ -1427,34 +1430,36 @@ namespace Kinovea.ScreenManager
 
             if (hi.Count > 2)
                 Band(g, hi, lo, Color.FromArgb(70, SwimTheme.Accent));
-            Curve(g, curve, SwimTheme.AccentPale, 2, true, speed.Area.Bottom);
-            using (Pen stroke = new Pen(SwimTheme.Amber, 2))
+            Curve(g, curve, SwimTheme.AccentPale, stacked ? 3.5f : 2, true, speed.Area.Bottom);
+            using (Pen stroke = new Pen(SwimTheme.Amber, stacked ? 2.5f : 2))
             {
                 foreach (double s in a.Strokes)
                 {
                     double t = VideoAt(s);
                     if (t >= 0 && t <= length)
-                        g.DrawLine(stroke, speed.X(t), speed.Area.Bottom - 6, speed.X(t), speed.Area.Bottom);
+                        g.DrawLine(stroke, speed.X(t), speed.Area.Bottom - (stacked ? 9 : 6), speed.X(t), speed.Area.Bottom);
                 }
             }
 
-            roll = ChartStill(g, new RectangleF(P.X + 22, P.Y + (stacked ? 536 : 528), P.Width - 44, 150), SwimLang.T("Ρολάρισμα λεκάνης"), "°",
-                !double.IsNaN(a.RollLeft) && !double.IsNaN(a.RollRight) ? SwimLang.T("αριστερά") + " " + Math.Round(a.RollLeft).ToString(CultureInfo.InvariantCulture) + "°  ·  " + SwimLang.T("δεξιά") + " " + Math.Round(a.RollRight).ToString(CultureInfo.InvariantCulture) + "°" : null,
-                -50, 50, 50, v => v > 0 ? "+" + v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0", CultureInfo.InvariantCulture), true);
-            Curve(g, Points(roll, a.Roll), SwimTheme.AccentPale, 2, false, 0);
+            // (2.55.6) Stacked: the roll and the hips side by side under the speed, their names short (the speed takes the height).
+            float half = (P.Width - 44 - 12) / 2f;
+            string rollLegend = !double.IsNaN(a.RollLeft) && !double.IsNaN(a.RollRight) ? SwimLang.T("αριστερά") + " " + Math.Round(a.RollLeft).ToString(CultureInfo.InvariantCulture) + "°  ·  " + SwimLang.T("δεξιά") + " " + Math.Round(a.RollRight).ToString(CultureInfo.InvariantCulture) + "°" : null;
+            roll = ChartStill(g, stacked ? new RectangleF(P.X + 22, P.Y + 688, half, 198) : new RectangleF(P.X + 22, P.Y + 528, P.Width - 44, 150), stacked ? SwimLang.T("ΡΟΛΑΡΙΣΜΑ") : SwimLang.T("Ρολάρισμα λεκάνης"), "°",
+                rollLegend, -50, 50, 50, v => v > 0 ? "+" + v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0", CultureInfo.InvariantCulture), true, stacked, !stacked);
+            Curve(g, Points(roll, a.Roll), SwimTheme.AccentPale, stacked ? 2.5f : 2, false, 0);
 
             string legend = SwimLang.T("πάνω - κάτω") + " " + Num(a.HeaveSwim * 100, "0.0") + "  ·  " + SwimLang.T("πλάγια") + " " + Num(a.SwaySwim * 100, "0.0") + " cm";
-            hips = ChartStill(g, new RectangleF(P.X + 22, P.Y + (stacked ? 698 : 690), P.Width - 44, 150), SwimLang.T("Μετατόπιση ισχίου"), "cm", legend,
-                -6, 6, 6, v => v > 0 ? "+" + v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0", CultureInfo.InvariantCulture), true);
+            hips = ChartStill(g, stacked ? new RectangleF(P.X + 22 + half + 12, P.Y + 688, half, 198) : new RectangleF(P.X + 22, P.Y + 690, P.Width - 44, 150), stacked ? SwimLang.T("ΙΣΧΙΟ") : SwimLang.T("Μετατόπιση ισχίου"), "cm", legend,
+                -6, 6, 6, v => v > 0 ? "+" + v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0", CultureInfo.InvariantCulture), true, stacked, !stacked);
             if (a.Sway.Length == a.T.Length)
-                Lines(g, hips, a.Sway, 100, SwimTheme.Amber, 1.5f);
+                Lines(g, hips, a.Sway, 100, SwimTheme.Amber, stacked ? 2f : 1.5f);
             if (a.Heave.Length == a.T.Length)
-                Lines(g, hips, a.Heave, 100, SwimTheme.AccentPale, 2f);
+                Lines(g, hips, a.Heave, 100, SwimTheme.AccentPale, stacked ? 2.5f : 2f);
 
             if (stacked)
             {
                 Say(g, SwimLang.T("Ταχύτητα, ρολάρισμα, ισχίο, χεριές: αισθητήρας") + (a.Recording != null && a.Recording.Rate > 0 ? " (" + Math.Round(a.Recording.Rate).ToString(CultureInfo.InvariantCulture) + " Hz)" : "") +
-                    "  ·  " + SwimLang.T("≈ αποστάσεις: εκτίμηση του αισθητήρα"), Px(12), SwimTheme.Faint, P.X + 22, P.Y + 960);
+                    "  ·  " + SwimLang.T("≈ αποστάσεις: εκτίμηση του αισθητήρα"), Px(12.5f), SwimTheme.Faint, P.X + 22, P.Y + 1002);
                 return;
             }
 
@@ -1513,22 +1518,27 @@ namespace Kinovea.ScreenManager
             }
         }
 
-        private SwimPlot ChartStill(Graphics g, RectangleF box, string title, string unit, string right, double v0, double v1, double step, Func<double, string> format, bool zeroLine)
+        /// <summary>
+        /// A chart of the panel: its card, its name, unit and legend, the lines of its values and the distances of the swim. (2.55.6) big:
+        /// larger names and values (two cameras one over the other); splits: the distances on it (not on the small charts side by side).
+        /// </summary>
+        private SwimPlot ChartStill(Graphics g, RectangleF box, string title, string unit, string right, double v0, double v1, double step, Func<double, string> format, bool zeroLine,
+            bool big = false, bool splitsToo = true)
         {
             Card(g, box, Color.FromArgb(9, 17, 29), Color.FromArgb(30, 60, 80));
             string caps = SwimLang.Upper(title);
-            Font tf = Px(13, FontStyle.Bold);
+            Font tf = Px(big ? 15 : 13, FontStyle.Bold);
             using (SolidBrush amber = new SolidBrush(SwimTheme.Amber))
                 SwimTheme.Tracked(g, caps, tf, amber, box.X + 16, box.Y + 10, 0.14f);
-            Say(g, unit, Px(12.5f), SwimTheme.Dim, box.X + 16 + SwimTheme.TrackedWidth(g, caps, tf, 0.14f) + 10, box.Y + 8);
+            Say(g, unit, Px(big ? 14 : 12.5f), SwimTheme.Dim, box.X + 16 + SwimTheme.TrackedWidth(g, caps, tf, 0.14f) + 10, box.Y + (big ? 9 : 8));
             if (!string.IsNullOrEmpty(right))
             {
-                Font rf = Px(12.5f, FontStyle.Bold);
-                Say(g, right, rf, SwimTheme.Text, box.Right - 16 - Width(g, right, rf), box.Y + 8);
+                Font rf = Px(big ? 13.5f : 12.5f, FontStyle.Bold);
+                Say(g, right, rf, SwimTheme.Text, box.Right - 16 - Width(g, right, rf), box.Y + (big ? 9 : 8));
             }
 
-            SwimPlot p = new SwimPlot { Area = new RectangleF(box.X + 44, box.Y + 34, box.Width - 58, box.Height - 52), T0 = 0, T1 = length, V0 = v0, V1 = v1 };
-            Font sf = Px(10.5f);
+            SwimPlot p = new SwimPlot { Area = new RectangleF(box.X + 44, box.Y + (big ? 40 : 34), box.Width - 58, box.Height - (big ? 60 : 52)), T0 = 0, T1 = length, V0 = v0, V1 = v1 };
+            Font sf = Px(big ? 11.5f : 10.5f);
             using (Pen grid = new Pen(SwimTheme.GridLine))
             using (Pen zero0 = new Pen(Color.FromArgb(40, 90, 110)))
             {
@@ -1544,7 +1554,7 @@ namespace Kinovea.ScreenManager
             // The distances of the swim under the chart (≈), the events as dashed lines.
             foreach (KeyValuePair<int, double> d in splits)
             {
-                if (double.IsNaN(d.Value))
+                if (double.IsNaN(d.Value) || !splitsToo)
                     continue;
 
                 double t = VideoAt(d.Value);
@@ -1573,15 +1583,19 @@ namespace Kinovea.ScreenManager
                 RectangleF done = new RectangleF(track.X, track.Y, Math.Max(0, x - track.X), track.Height);
                 using (SolidBrush accent = new SolidBrush(SwimTheme.Accent))
                     g.FillRectangle(accent, done);
+                float knob = l.Stacked ? 10 : 8;
                 using (SolidBrush white = new SolidBrush(SwimTheme.Text))
                 using (Pen ring = new Pen(SwimTheme.Accent, 2))
                 {
-                    g.FillEllipse(white, x - 8, track.Y + track.Height / 2 - 8, 16, 16);
-                    g.DrawEllipse(ring, x - 8, track.Y + track.Height / 2 - 8, 16, 16);
+                    g.FillEllipse(white, x - knob, track.Y + track.Height / 2 - knob, 2 * knob, 2 * knob);
+                    g.DrawEllipse(ring, x - knob, track.Y + track.Height / 2 - knob, 2 * knob, 2 * knob);
                 }
 
                 string now = a != null ? (SensorAt(t) - zero).ToString("0.00", CultureInfo.InvariantCulture) + " s" : t.ToString("0.00", CultureInfo.InvariantCulture) + " s";
-                Say(g, now, Px(16), SwimTheme.Dim, l.Timeline.X + 20, track.Y - 10);
+                if (l.Stacked)
+                    Say(g, now, Light(24), SwimTheme.Text, l.Timeline.X + 20, track.Y + track.Height / 2 - 16);
+                else
+                    Say(g, now, Px(16), SwimTheme.Dim, l.Timeline.X + 20, track.Y - 10);
             }
 
             if (a == null)
@@ -1613,49 +1627,87 @@ namespace Kinovea.ScreenManager
             };
 
             float x0 = hud.X + 18, w = (hud.Width - 36) / items.Length;
+            bool large = l.Stacked;
             for (int k = 0; k < items.Length; k++)
             {
                 float x = x0 + k * w;
                 using (SolidBrush dim = new SolidBrush(SwimTheme.Dim))
-                    SwimTheme.Tracked(g, items[k][0], Px(11, FontStyle.Bold), dim, x, hud.Y + 14, 0.12f);
-                Font vf = Light(36);
-                Say(g, items[k][1], vf, SwimTheme.Text, x, hud.Y + 36);
-                if (items[k][2].Length > 0)
-                    Say(g, items[k][2], Px(13), SwimTheme.Dim, x + Width(g, items[k][1], vf) + 4, hud.Y + 62);
+                    SwimTheme.Tracked(g, items[k][0], Px(large ? 12 : 11, FontStyle.Bold), dim, x, hud.Y + 14, 0.12f);
+                if (!large)
+                {
+                    Font vf = Light(36);
+                    Say(g, items[k][1], vf, SwimTheme.Text, x, hud.Y + 36);
+                    if (items[k][2].Length > 0)
+                        Say(g, items[k][2], Px(13), SwimTheme.Dim, x + Width(g, items[k][1], vf) + 4, hud.Y + 62);
+                    continue;
+                }
+
+                // (2.55.6) Larger, the speed the largest and in the colour of its curve; a long unit under the value when it does not fit beside it.
+                bool lead = k == 2;
+                Font lf = Light(lead ? 62 : 48);
+                Say(g, items[k][1], lf, lead ? SwimTheme.Accent : SwimTheme.Text, x, hud.Y + (lead ? 17 : 30));
+                if (items[k][2].Length == 0)
+                    continue;
+
+                Font uf = Px(14);
+                float ux = x + Width(g, items[k][1], lf) + 5, uw = Width(g, items[k][2], uf);
+                if (ux + uw <= x + w + 6 || k == items.Length - 1 && ux + uw <= hud.Right - 8)
+                    Say(g, items[k][2], uf, SwimTheme.Dim, ux, hud.Y + (lead ? 64 : 63));
+                else
+                    Say(g, items[k][2], Px(12), SwimTheme.Dim, x, hud.Y + 92);
             }
 
             // A line at the moment on each chart, the value of the speed beside it.
-            Cursor(g, speed, t, moving ? Math.Max(0, v) : 0, true);
-            Cursor(g, roll, t, r, false);
-            Cursor(g, hips, t, double.IsNaN(h) ? double.NaN : h * 100, false);
+            Cursor(g, speed, t, moving ? Math.Max(0, v) : 0, true, large);
+            Cursor(g, roll, t, r, false, large);
+            Cursor(g, hips, t, double.IsNaN(h) ? double.NaN : h * 100, false, large);
         }
 
-        private void Cursor(Graphics g, SwimPlot p, double t, double value, bool label)
+        /// <summary>A line at the moment on a chart, a dot at its value; label: the value beside it. (2.55.6) big: thicker, the dot with a halo,
+        /// the value larger in a box.</summary>
+        private void Cursor(Graphics g, SwimPlot p, double t, double value, bool label, bool big = false)
         {
             if (p == null || t < 0 || t > length)
                 return;
 
             float x = p.X(t);
-            using (Pen line = new Pen(Color.FromArgb(230, 255, 255, 255), 1.5f))
+            using (Pen line = new Pen(Color.FromArgb(230, 255, 255, 255), big ? 2.5f : 1.5f))
                 g.DrawLine(line, x, p.Area.Top, x, p.Area.Bottom);
             if (double.IsNaN(value))
                 return;
 
-            float y = p.Y(value);
+            float y = p.Y(value), r = big ? (label ? 9 : 6.5f) : 5;
+            if (big)
+            {
+                using (SolidBrush halo = new SolidBrush(Color.FromArgb(110, SwimTheme.AccentDark)))
+                    g.FillEllipse(halo, x - r - 6, y - r - 6, 2 * r + 12, 2 * r + 12);
+            }
+
             using (SolidBrush dot = new SolidBrush(SwimTheme.Text))
             using (Pen ring = new Pen(SwimTheme.Accent, 2))
             {
-                g.FillEllipse(dot, x - 5, y - 5, 10, 10);
-                g.DrawEllipse(ring, x - 5, y - 5, 10, 10);
+                g.FillEllipse(dot, x - r, y - r, 2 * r, 2 * r);
+                g.DrawEllipse(ring, x - r, y - r, 2 * r, 2 * r);
             }
 
             if (!label)
                 return;
 
             string s = value.ToString("0.00", CultureInfo.InvariantCulture);
-            Font f = Light(30);
-            float lx = x + 10 + Width(g, s, f) > p.Area.Right ? x - 10 - Width(g, s, f) : x + 10;
-            Say(g, s, f, SwimTheme.Text, lx, Math.Max(p.Area.Top, y - 46));
+            Font f = Light(big ? 44 : 30);
+            float sw = Width(g, s, f);
+            if (!big)
+            {
+                float lx = x + 10 + sw > p.Area.Right ? x - 10 - sw : x + 10;
+                Say(g, s, f, SwimTheme.Text, lx, Math.Max(p.Area.Top, y - 46));
+                return;
+            }
+
+            float bw = sw + 24, bh = 60;
+            float bx = x + 16 + bw > p.Area.Right ? x - 16 - bw : x + 16;
+            float by = Math.Max(p.Area.Top, y - bh - 14);
+            Card(g, new RectangleF(bx, by, bw, bh), Color.FromArgb(235, 3, 14, 23), SwimTheme.Accent, 1.5f);
+            Say(g, s, f, SwimTheme.Text, bx + 12, by + 4);
         }
         #endregion
     }
