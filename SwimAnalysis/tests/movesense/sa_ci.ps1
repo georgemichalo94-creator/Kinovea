@@ -79,7 +79,9 @@ public class FakeFlash : IMotionSensorLink
     public string Config = "";
     public int Connects;
     public int Fetches;
+    public int Cleared;
     public List<uint> Logs = new List<uint> { 1, 2 };
+    uint highest = 2;
     bool recorded;
     volatile bool connected;
     DateTime backAt = DateTime.MinValue;
@@ -140,9 +142,11 @@ public class FakeFlash : IMotionSensorLink
                 // The restart: the link drops before the answer; the log of the recording is closed; back 2.2 s later.
                 connected = false;
                 State = 2;
-                if (recorded) { Logs.Add(Logs.Max() + 1); recorded = false; }
+                // (2.55.3) Its numbers go on after its logbook is emptied.
+                if (recorded) { highest = Math.Max(highest, Logs.Count > 0 ? Logs.Max() : 0u) + 1; Logs.Add(highest); recorded = false; }
                 backAt = DateTime.UtcNow.AddSeconds(2.2);
                 break;
+            case 5: Logs.Clear(); Cleared++; Send(Ok(rf)); break;
             case 8: UtcMicros = BitConverter.ToInt64(body, 0); Send(Ok(rf)); break;
             case 9:
                 State = body[0];
@@ -281,6 +285,10 @@ public static class Steps
   } 45
   $b = $tTakes.GetMethod('Find').Invoke($null, @($takeB.Id)); $c = $tTakes.GetMethod('Find').Invoke($null, @($takeC.Id))
   Check ($bothDone -and [System.IO.File]::Exists($b.Sensor.Path) -and [System.IO.File]::Exists($c.Sensor.Path) -and $b.Sensor.Path -ne $c.Sensor.Path -and $b.Sensor.LogId -ne $c.Sensor.LogId) ('after the next recording both logs came down (' + $b.Sensor.LogId + ' and ' + $c.Sensor.LogId + '), each in its own file')
+
+  # (2.55.3) All its logs on the computer: its logbook emptied, so that the next stop finds its log in one answer.
+  $emptied = WaitFor { $fake.Cleared -ge 1 } 10
+  Check ($emptied -and $fake.Logs.Count -eq 0) ('its logbook emptied once its logs came down (' + $fake.Cleared + ' times, ' + $fake.Logs.Count + ' logs left on it)')
 
   # ---- 5) Turned off: let go.
   $tAtt.GetMethod('SetOn').Invoke($null, @($false))

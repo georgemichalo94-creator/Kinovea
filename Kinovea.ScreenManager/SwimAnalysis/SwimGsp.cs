@@ -408,6 +408,24 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>
+        /// (2.55.3) The logbook with the status of its answer: 200 its whole list; 100 only its first part (Movesense: «If the status was
+        /// HTTP_OK, the list is complete»; an answer is at most the size of one packet); 0 no answer in time; another status, none.
+        /// </summary>
+        public async Task<KeyValuePair<int, List<SwimSensorLogEntry>>> LogbookAsync(CancellationToken token)
+        {
+            KeyValuePair<int, byte[]> r = await SendAsync(SwimGsp.Get, SwimGsp.Paths("/Mem/Logbook/entries"), token).ConfigureAwait(false);
+            List<SwimSensorLogEntry> list = r.Key == 200 || r.Key == 100 ? SwimGsp.ParseEntries(r.Value) : null;
+            return new KeyValuePair<int, List<SwimSensorLogEntry>>(r.Key, list);
+        }
+
+        /// <summary>(2.55.3) Empties the logbook of the sensor (CLEAR_LOGBOOK): null when done, else why ("clear 0": no answer in time).</summary>
+        public async Task<string> ClearLogbookAsync(TimeSpan wait, CancellationToken token)
+        {
+            KeyValuePair<int, byte[]> r = await SendAsync(SwimGsp.ClearLogbook, null, wait, token).ConfigureAwait(false);
+            return r.Key == 200 || r.Key == 202 || r.Key == 204 ? null : "clear " + r.Key;
+        }
+
+        /// <summary>
         /// The bytes of a log (SBEM); null when the sensor refused or the log came with a hole. Waits for its end; a pause of the data
         /// longer than <paramref name="stall"/> ends it.
         /// </summary>

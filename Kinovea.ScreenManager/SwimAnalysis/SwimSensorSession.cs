@@ -80,6 +80,19 @@ namespace Kinovea.ScreenManager
         /// <summary>How long the stop waits for a sensor out of reach (the swimmer still in the water).</summary>
         public TimeSpan StopWait = TimeSpan.FromMinutes(4);
 
+        /// <summary>(2.55.3) How many times the logbook is asked after the stop when its answer does not come, and the pause between.</summary>
+        public int LogbookTries = 4;
+        public TimeSpan LogbookPause = TimeSpan.FromSeconds(1.5);
+
+        /// <summary>(2.55.3) How long the emptying of the logbook is waited for.</summary>
+        public TimeSpan ClearWait = TimeSpan.FromSeconds(60);
+
+        /// <summary>(2.55.3) The logbook of the sensor is known empty: emptied (or found empty) by this session, nothing recorded since.</summary>
+        public bool LogbookEmpty { get; private set; }
+
+        // (2.55.3) The sensor refused to empty its logbook once: not asked again in this session.
+        private bool clearRefused;
+
         public SwimSensorHello Hello { get; private set; }
         public int Battery { get; private set; }
 
@@ -220,6 +233,7 @@ namespace Kinovea.ScreenManager
 
             StartedUtc = now;
             logging = true;
+            LogbookEmpty = false;
             Note(string.Format(CultureInfo.InvariantCulture, "recording at {0} Hz from {1:HH:mm:ss.fff} UTC", Rate, now));
             Set(SwimSensorStage.Recording, SwimLang.F($"καταγράφει {Rate} Hz"));
             return true;
@@ -272,14 +286,16 @@ namespace Kinovea.ScreenManager
                 return null;
             }
 
-            List<SwimSensorLogEntry> entries = await talk.EntriesAsync(token).ConfigureAwait(false);
-            if (entries == null || entries.Count == 0)
+            // (2.55.3) The restart closed the recording: whatever its logbook answers, the sensor no longer records (a stop that failed
+            // here left it «on»: the next start asked it to stop again, «stop 403», and did not start).
+            logging = false;
+            List<SwimSensorLogEntry> entries = await LogbookAsync(token).ConfigureAwait(false);
+            if (entries == null)
             {
                 Fail("no logbook", SwimLang.T("δεν έδωσε τις καταγραφές του"));
                 return null;
             }
 
-            logging = false;
             SwimSensorLogEntry last = entries.OrderBy(e => e.Id).Last();
             Note(string.Format(CultureInfo.InvariantCulture, "{0} logs, the last {1} of {2} bytes", entries.Count, last.Id, last.Size));
             return entries;
@@ -289,6 +305,15 @@ namespace Kinovea.ScreenManager
         private async Task<string> CloseLeftOnAsync(CancellationToken token)
         {
             string why = await talk.StopAsync(true, token).ConfigureAwait(false);
+
+            // (2.55.3) 403: its logger was stopped already (its log closed by a restart before): nothing to close.
+            if (why == "stop 403")
+            {
+                logging = false;
+                Note("the recording of before was stopped already");
+                return null;
+            }
+
             if (why != null)
                 return why;
 
@@ -301,6 +326,77 @@ namespace Kinovea.ScreenManager
 
             logging = false;
             return null;
+        }
+
+        /// <summary>
+        /// (2.55.3) The logbook of the sensor, asked again a few times when its answer does not come (at the pool its first answer after
+        /// the restart did not come whole: «δεν έδωσε τις καταγραφές του»). Its list must come whole in one answer: status 100 is only
+        /// its first part, a logbook too long for one answer (5 logs did not fit, 4 did): not used, its last log would be an older one;
+        /// the logbook is emptied after the downloads so that this does not happen. Each answer in the log; null when it never came whole.
+        /// </summary>
+        private async Task<List<SwimSensorLogEntry>> LogbookAsync(CancellationToken token)
+        {
+            for (int attempt = 1; attempt <= LogbookTries; attempt++)
+            {
+                if (!device.IsConnected && await ReachAsync(TimeSpan.FromSeconds(8), token).ConfigureAwait(false) != null)
+                    return null;
+
+                KeyValuePair<int, List<SwimSensorLogEntry>> r = await talk.LogbookAsync(token).ConfigureAwait(false);
+                int count = r.Value != null ? r.Value.Count : 0;
+                if (r.Key == 200 && count > 0)
+                {
+                    if (attempt > 1)
+                        Note("logbook at attempt " + attempt);
+                    return r.Value;
+                }
+
+                Note(string.Format(CultureInfo.InvariantCulture, "logbook {0}: {1}", attempt,
+                    r.Key == 0 ? "no answer" : r.Key == 100 ? "only its first " + count + " logs: too long for one answer" :
+                    r.Key == 200 ? "empty" : "status " + r.Key));
+
+                // The same answer again: a logbook too long, or one without this log.
+                if (r.Key == 100 || r.Key == 200)
+                    return null;
+
+                if (attempt < LogbookTries)
+                    await Task.Delay(LogbookPause, token).ConfigureAwait(false);
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// (2.55.3) Empties the logbook of the sensor when nothing on it is waited for (the caller knows): `always`, or only when its list
+        /// is long (it does not come whole in one answer, or it has 3 logs or more: before a recording, its stop must find its log).
+        /// What the sensor answers and how long it took, in the log. Never while it records.
+        /// </summary>
+        public async Task TidyLogbookAsync(bool always, CancellationToken token)
+        {
+            if (logging || clearRefused || LogbookEmpty || !device.IsConnected)
+                return;
+
+            if (!always)
+            {
+                KeyValuePair<int, List<SwimSensorLogEntry>> r = await talk.LogbookAsync(token).ConfigureAwait(false);
+                int count = r.Value != null ? r.Value.Count : 0;
+                if (r.Key == 200 && count == 0)
+                    LogbookEmpty = true;
+
+                if (r.Key == 0 || (r.Key == 200 && count < 3))
+                    return;
+
+                Note(string.Format(CultureInfo.InvariantCulture, "logbook before the recording: {0}",
+                    r.Key == 100 ? "too long for one answer" : r.Key == 200 ? count + " logs" : "status " + r.Key));
+            }
+
+            DateTime asked = DateTime.UtcNow;
+            string why = await talk.ClearLogbookAsync(ClearWait, token).ConfigureAwait(false);
+            Note(string.Format(CultureInfo.InvariantCulture, "logbook emptied: {0} in {1:0.0} s", why ?? "done",
+                (DateTime.UtcNow - asked).TotalSeconds));
+            if (why == null)
+                LogbookEmpty = true;
+            else if (why != "clear 0")
+                clearRefused = true;
         }
 
         /// <summary>

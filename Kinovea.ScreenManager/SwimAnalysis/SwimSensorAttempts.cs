@@ -440,6 +440,9 @@ namespace Kinovea.ScreenManager
                 log.WarnFormat("Motion sensor {0} calibrated: zero {1:0.000} {2:0.000} {3:0.000} m/s², scale {4:0.0000} {5:0.0000} {6:0.0000}, left {7:0.000} m/s².",
                     c.Serial, c.Bias[0], c.Bias[1], c.Bias[2], c.Scale[0], c.Scale[1], c.Scale[2], c.Residual);
                 EndCalibrationWith("✓ " + SwimLang.F($"βαθμονομήθηκε: μηδέν {c.Bias[0]:0.000} / {c.Bias[1]:0.000} / {c.Bias[2]:0.000} m/s², κλίμακα {c.Scale[0]:0.000} / {c.Scale[1]:0.000} / {c.Scale[2]:0.000}· το σφάλμα από {c.ResidualBefore:0.000} έγινε {c.Residual:0.000} m/s²"));
+
+                // (2.55.3) The calibration kept: the logbook of the sensor emptied (after the message: it may take a few seconds).
+                await TidyAsync(s, true).ConfigureAwait(false);
             });
         }
 
@@ -529,6 +532,28 @@ namespace Kinovea.ScreenManager
             SwimSensorSession s = await EnsureSessionAsync().ConfigureAwait(false);
             if (s != null && !s.IsConnected && !s.Logging)
                 await s.ConnectAsync(CancellationToken.None).ConfigureAwait(false);
+
+            // (2.55.3) Connected (at «Σύνδεση τώρα»): its logbook emptied when none of its logs is waited for.
+            await TidyAsync(s, true).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// (2.55.3) Empties the logbook of the sensor when none of its recordings waits to come down from it: the list of its logs must come
+        /// whole in one answer after each stop, and a long one does not (at the pool, 5 logs on it: «δεν έδωσε τις καταγραφές του»).
+        /// `always`: whatever its list (after the downloads, at «Σύνδεση τώρα», after the calibration); else only a long one (before a
+        /// recording). Its logs are on the computer by then (the calibration kept, the recordings beside their videos).
+        /// </summary>
+        private static async Task TidyAsync(SwimSensorSession s, bool always)
+        {
+            if (s == null || s.Logging || !s.IsConnected || s.LogbookEmpty)
+                return;
+
+            string name = s.Name;
+            bool waited = SwimGoProTakes.Takes.Any(t => t.Sensor != null && t.Sensor.Pending && t.Sensor.Name == name);
+            if (waited)
+                return;
+
+            await s.TidyLogbookAsync(always, CancellationToken.None).ConfigureAwait(false);
         }
 
         private static Task DisconnectJob()
@@ -575,6 +600,15 @@ namespace Kinovea.ScreenManager
                 }
 
                 s.Rate = Settings.Rate;
+
+                // (2.55.3) A logbook too long for one answer is emptied first (when nothing on it is waited for): the stop must find this log.
+                if (!s.LogbookEmpty && !s.Logging)
+                {
+                    if (!s.IsConnected)
+                        await s.ConnectAsync(CancellationToken.None).ConfigureAwait(false);
+                    await TidyAsync(s, false).ConfigureAwait(false);
+                }
+
                 bool ok = await s.StartAsync(CancellationToken.None).ConfigureAwait(false);
                 SwimSensorHello hello = s.Hello;
                 DateTime started = ok ? s.StartedUtc.ToLocalTime() : DateTime.Now;
@@ -629,6 +663,10 @@ namespace Kinovea.ScreenManager
                 SwimSensorLogEntry last = entries.OrderBy(e => e.Id).Last();
                 SwimGoProTakes.SetSensor(takeId, x => { x.Stop = stopped; x.LogId = last.Id; x.Size = (long)last.Size; });
                 await FetchPendingAsync(s, entries).ConfigureAwait(false);
+
+                // (2.55.3) All its logs on the computer: its logbook emptied, so that the next stop finds its log in one answer.
+                if (Volatile.Read(ref startsWaiting) == 0)
+                    await TidyAsync(s, true).ConfigureAwait(false);
             }
 
             // The sensor turned off while it recorded: let go now.

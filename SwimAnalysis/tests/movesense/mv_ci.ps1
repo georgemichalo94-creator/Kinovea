@@ -110,6 +110,11 @@ public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorDevice
     public long UtcMicros;
     public string Config = "";
     public int Mode = -1;
+    public int LogbookMiss;
+    public bool LogbookContinue;
+    public bool Strict403;
+    public bool Empty;
+    public int Cleared;
     public Task<bool> WriteAsync(byte[] data)
     {
         if (!Connected) return Task.FromResult(false);
@@ -140,6 +145,16 @@ public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorDevice
                 else if (path == "/System/Energy/Level") Send(Ok(rf), new byte[] { 91 });
                 else if (path == "/Mem/Logbook/entries")
                 {
+                    // (2.55.3) An answer that does not come; a logbook emptied; one too long for one answer (status 100, its first part).
+                    if (LogbookMiss > 0) { LogbookMiss--; break; }
+                    if (Empty) { Send(Ok(rf), new byte[] { 0 }); break; }
+                    if (LogbookContinue)
+                    {
+                        List<byte> part = new List<byte> { 1 };
+                        part.AddRange(BitConverter.GetBytes((uint)2)); part.AddRange(BitConverter.GetBytes((uint)100)); part.AddRange(BitConverter.GetBytes((ulong)512));
+                        Send(new byte[] { 1, rf, 100, 0 }, part.ToArray());
+                        break;
+                    }
                     List<byte> e = new List<byte> { 2 };
                     e.AddRange(BitConverter.GetBytes((uint)2)); e.AddRange(BitConverter.GetBytes((uint)100)); e.AddRange(BitConverter.GetBytes((ulong)512));
                     e.AddRange(BitConverter.GetBytes((uint)3)); e.AddRange(BitConverter.GetBytes((uint)200)); e.AddRange(BitConverter.GetBytes((ulong)Log.Length));
@@ -154,8 +169,12 @@ public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorDevice
                 if (Reboots) { Connected = false; Rebooted = true; State = 2; backAt = DateTime.UtcNow.AddSeconds(2.2); }
                 else Send(new byte[] { 1, rf, 202, 0 });
                 break;
+            case 5: Cleared++; Empty = true; LogbookContinue = false; Send(Ok(rf)); break;
             case 8: UtcMicros = BitConverter.ToInt64(body, 0); Send(Ok(rf)); break;
-            case 9: State = body[0]; Send(Ok(rf)); break;
+            case 9:
+                // (2.55.3) As the real sensor: a logger stopped already refuses to stop (403).
+                if (Strict403 && body[0] == 2 && State == 2) { Send(new byte[] { 1, rf, 0x93, 1 }); break; }
+                State = body[0]; Send(Ok(rf)); break;
             case 3:
                 uint id = BitConverter.ToUInt32(body, 0);
                 if (id != 3) { Send(new byte[] { 1, rf, 0x94, 1 }); break; }
@@ -239,6 +258,52 @@ public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorDevice
   $out2 = [System.IO.Path]::Combine($dir, 'lost.sbem')
   $r2 = $session2.StopAsync($out2, $none).Result
   Check (-not $r2.Ok -and $null -ne $r2.Problem -and "$($session2.Stage)" -eq 'Failed' -and -not [System.IO.File]::Exists($out2)) ('a sensor that does not come back after its restart: ' + $session2.Stage + ', nothing saved · ' + (@($session2.Notes) -join '; '))
+
+  # ---- 6) (2.55.3) The logbook after the stop. At the pool its first answer after the restart did not come whole («δεν έδωσε τις
+  # καταγραφές του», 5 logs on the sensor) and the next start was refused («stop 403»). Now: asked again when it does not come; a
+  # logbook too long for one answer (status 100) is not used (its last log would be an older one) and leaves nothing «on»; a logger
+  # stopped already is no reason not to start; the logbook is emptied when nothing on it is waited for (before a recording only a long one).
+  $flags = [System.Reflection.BindingFlags]'NonPublic,Instance'
+  $dev3 = New-Object FakeMovesense
+  $dev3.Log = $bytes; $dev3.Reboots = $true; $dev3.Connected = $false; $dev3.Strict403 = $true; $dev3.LogbookMiss = 1
+  $session3 = [Activator]::CreateInstance($tSession, [object[]]@($dev3.psobject.BaseObject))
+  $session3.RestartPause = [TimeSpan]::FromMilliseconds(300); $session3.ConnectWait = [TimeSpan]::FromSeconds(5); $session3.LogbookPause = [TimeSpan]::FromMilliseconds(200)
+  $talk3 = $tSession.GetField('talk', $flags).GetValue($session3)
+  $talk3.CommandTimeout = [TimeSpan]::FromSeconds(1)
+  $null = $session3.StartAsync($none).Result
+  $out3 = [System.IO.Path]::Combine($dir, 'again.sbem')
+  if ([System.IO.File]::Exists($out3)) { [System.IO.File]::Delete($out3) }
+  $r3 = $session3.StopAsync($out3, $none).Result
+  $n3 = @($session3.Notes)
+  Check ($r3.Ok -and [System.IO.File]::Exists($out3) -and @($n3 | Where-Object { "$_" -like 'logbook 1: no answer*' }).Count -eq 1 -and @($n3 | Where-Object { "$_" -like 'logbook at attempt 2*' }).Count -eq 1) ('the logbook asked again when its answer did not come: ' + $(if ($r3.Ok) { 'the log saved' } else { $r3.Problem }))
+  $dev3.LogbookContinue = $true
+  $null = $session3.StartAsync($none).Result
+  $out4 = [System.IO.Path]::Combine($dir, 'long.sbem')
+  if ([System.IO.File]::Exists($out4)) { [System.IO.File]::Delete($out4) }
+  $r4 = $session3.StopAsync($out4, $none).Result
+  $n4 = @($session3.Notes)
+  Check (-not $r4.Ok -and -not [System.IO.File]::Exists($out4) -and -not $session3.Logging -and @($n4 | Where-Object { "$_" -like '*only its first 1 logs*' }).Count -ge 1) ('a logbook too long for one answer: no log taken (not an older one), nothing left «on» (' + $session3.Stage + ')')
+  $s5 = $session3.StartAsync($none).Result
+  Check ($s5 -and "$($session3.Stage)" -eq 'Recording' -and $dev3.State -eq 3) ('the next start goes after it (' + $session3.Stage + ')')
+  $dev3.LogbookContinue = $false
+  $null = $session3.StopAsync([System.IO.Path]::Combine($dir, 'after.sbem'), $none).Result
+  $tSession.GetField('logging', $flags).SetValue($session3, $true)
+  $s6 = $session3.StartAsync($none).Result
+  $n6 = @($session3.Notes)
+  Check ($s6 -and $dev3.State -eq 3 -and @($n6 | Where-Object { "$_" -like '*stopped already*' }).Count -ge 1) ('a recording «left on» whose logger was stopped already (403): the start goes (' + $session3.Stage + ')')
+  $null = $session3.StopAsync([System.IO.Path]::Combine($dir, 'after2.sbem'), $none).Result
+  $session3.TidyLogbookAsync($false, $none).Wait()
+  $short = $dev3.Cleared -eq 0 -and -not $session3.LogbookEmpty
+  $dev3.LogbookContinue = $true
+  $session3.TidyLogbookAsync($false, $none).Wait()
+  $n7 = @($session3.Notes)
+  Check ($short -and $dev3.Cleared -eq 1 -and $session3.LogbookEmpty -and @($n7 | Where-Object { "$_" -like 'logbook emptied: done*' }).Count -eq 1) ('before a recording: a logbook of 2 logs kept, one too long for one answer emptied (' + $dev3.Cleared + ')')
+  $s7 = $session3.StartAsync($none).Result
+  $notEmpty = -not $session3.LogbookEmpty
+  $dev3.Empty = $false
+  $null = $session3.StopAsync([System.IO.Path]::Combine($dir, 'after3.sbem'), $none).Result
+  $session3.TidyLogbookAsync($true, $none).Wait()
+  Check ($s7 -and $notEmpty -and $dev3.Cleared -eq 2 -and $session3.LogbookEmpty) ('a recording makes it not empty; after the downloads it is emptied whatever its list (' + $dev3.Cleared + ')')
 } catch { Check $false ('the motion sensor: ' + (Cause $_.Exception)) }
 
 if ($fails -gt 0) { Write-Output ('mv_ci: ' + $fails + ' checks failed'); exit 1 }
