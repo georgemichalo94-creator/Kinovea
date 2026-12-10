@@ -1800,19 +1800,19 @@ namespace Kinovea.ScreenManager
                     list.Add(B("t-entry", PlayerScreenCommands.SwimEntry, SwimLang.T("Είσοδος"), null, SwimLang.T("Το κεφάλι μπαίνει στο νερό.")));
                     list.Add(B("t-kick", PlayerScreenCommands.SwimKick, SwimLang.T("Δελφινισμός"), null, SwimLang.T("Κάθε υποβρύχιος δελφινισμός.")));
                     list.Add(B("t-breakout", PlayerScreenCommands.SwimBreakout, SwimLang.T("Έξοδος"), null, SwimLang.T("Το κεφάλι βγαίνει από το νερό.")));
-                    list.Add(B("t-split", PlayerScreenCommands.SwimTechSplit, SwimLang.T("Κεφάλι 5 / 10 / 15"), null, SwimLang.T("Το κεφάλι περνά τα 5, 10 και 15 μέτρα.")));
+                    list.Add(B("t-split", PlayerScreenCommands.SwimTechSplit, SwimLang.T("Κεφάλι 5 / 10 / 15"), race.IsTraining ? SplitsDone(SwimPhaseKind.Start, 5, 10, 15) : null, SwimLang.T("Το κεφάλι περνά τα 5, 10 και 15 μέτρα.")));
                     list.Add(B("t-stroke", PlayerScreenCommands.SwimStroke, SwimLang.T("Πρώτη χεριά"), null, SwimLang.T("Η πρώτη χεριά μετά την έξοδο.")));
                     break;
                 case 1:
                     title = race.IsTraining ? SwimLang.T("ΣΤΡΟΦΗ · W: ΝΕΑ ΣΤΡΟΦΗ") : SwimLang.T("ΣΤΡΟΦΗ");
-                    list.Add(B("t-in5", PlayerScreenCommands.SwimTechSplit, SwimLang.T("Κεφάλι −5"), null, SwimLang.T("Το κεφάλι 5 μέτρα πριν τον τοίχο.")));
+                    list.Add(B("t-in5", PlayerScreenCommands.SwimTechSplit, SwimLang.T("Κεφάλι −5"), race.IsTraining ? SplitsDone(SwimPhaseKind.Turn, -5) : null, SwimLang.T("Το κεφάλι 5 μέτρα πριν τον τοίχο.")));
                     list.Add(B("t-last", PlayerScreenCommands.SwimStroke, SwimLang.T("Τελευταία χεριά"), null, SwimLang.T("Η τελευταία χεριά πριν τον τοίχο.")));
                     list.Add(B("t-rotation", PlayerScreenCommands.SwimRotation, SwimLang.T("Περιστροφή"), null, SwimLang.T("Η αρχή της περιστροφής.")));
                     list.Add(B("t-wall", PlayerScreenCommands.SwimWallContact, SwimLang.T("Επαφή"), null, race.IsTraining ? SwimLang.T("Επαφή με τον τοίχο: νέα στροφή.") : SwimLang.T("Επαφή με τον τοίχο.")));
                     list.Add(B("t-pushoff", PlayerScreenCommands.SwimFeetOff, SwimLang.T("Αποκόλληση"), null, SwimLang.T("Τα πόδια φεύγουν από τον τοίχο.")));
                     list.Add(B("t-kick", PlayerScreenCommands.SwimKick, SwimLang.T("Δελφινισμός"), null, SwimLang.T("Κάθε υποβρύχιος δελφινισμός.")));
                     list.Add(B("t-breakout", PlayerScreenCommands.SwimBreakout, SwimLang.T("Έξοδος"), null, SwimLang.T("Το κεφάλι βγαίνει από το νερό.")));
-                    list.Add(B("t-out", PlayerScreenCommands.SwimTechSplit, SwimLang.T("Κεφάλι +5 / +10 / +15"), null, SwimLang.T("Το κεφάλι περνά τα 5, 10 και 15 μέτρα μετά τον τοίχο.")));
+                    list.Add(B("t-out", PlayerScreenCommands.SwimTechSplit, SwimLang.T("Κεφάλι +5 / +10 / +15"), race.IsTraining ? SplitsDone(SwimPhaseKind.Turn, 5, 10, 15) : null, SwimLang.T("Το κεφάλι περνά τα 5, 10 και 15 μέτρα μετά τον τοίχο.")));
                     list.Add(B("t-first", PlayerScreenCommands.SwimStroke, SwimLang.T("Πρώτη χεριά"), null, SwimLang.T("Η πρώτη χεριά μετά την έξοδο.")));
                     break;
                 default:
@@ -1863,6 +1863,21 @@ namespace Kinovea.ScreenManager
 
             string lane = race.Lane > 0 ? SwimLang.T(" · Δ") + race.Lane.ToString(CultureInfo.InvariantCulture) : "";
             return race.DistanceLabel + (race.IsYards ? "YD " : " ") + style + lane;
+        }
+
+        /// <summary>
+        /// (2.55.7) The distances of the head clicked in the attempt at the playhead, of its kind («5 · 10»; null: none yet): what the
+        /// motion sensor is tied to (its speed known to the last of them).
+        /// </summary>
+        private string SplitsDone(SwimPhaseKind kind, params int[] offsets)
+        {
+            SwimTechPhase p = manager.CurrentTechPhase;
+            if (p == null || p.Kind != kind || p.Splits == null || p.Splits.Count == 0)
+                return null;
+
+            List<string> done = offsets.Where(o => p.Splits.ContainsKey(o))
+                .Select(o => (o < 0 ? "−" : kind == SwimPhaseKind.Turn ? "+" : "") + Math.Abs(o).ToString(CultureInfo.InvariantCulture)).ToList();
+            return done.Count > 0 ? string.Join(" · ", done) : null;
         }
 
         private static Btn B(string id, PlayerScreenCommands command, string text, string value, string tip)

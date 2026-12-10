@@ -1863,11 +1863,16 @@ namespace Kinovea.ScreenManager
             Font tf = Px(big ? 15 : 13, FontStyle.Bold);
             using (SolidBrush amber = new SolidBrush(SwimTheme.Amber))
                 SwimTheme.Tracked(g, caps, tf, amber, box.X + 16, box.Y + 10, 0.14f);
-            Say(g, unit, Px(big ? 14 : 12.5f), SwimTheme.Dim, box.X + 16 + SwimTheme.TrackedWidth(g, caps, tf, 0.14f) + 10, box.Y + (big ? 9 : 8));
+            Font uf = Px(big ? 14 : 12.5f);
+            float ux = box.X + 16 + SwimTheme.TrackedWidth(g, caps, tf, 0.14f) + 10;
+            Say(g, unit, uf, SwimTheme.Dim, ux, box.Y + (big ? 9 : 8));
             if (!string.IsNullOrEmpty(right))
             {
+                // (2.55.7) The value on the right only where it does not run into the unit (a narrow chart: what it is comes first).
                 Font rf = Px(big ? 13.5f : 12.5f, FontStyle.Bold);
-                Say(g, right, rf, SwimTheme.Text, box.Right - 16 - Width(g, right, rf), box.Y + (big ? 9 : 8));
+                float rx = box.Right - 16 - Width(g, right, rf);
+                if (string.IsNullOrEmpty(unit) || rx >= ux + Width(g, unit, uf) + 10)
+                    Say(g, right, rf, SwimTheme.Text, rx, box.Y + (big ? 9 : 8));
             }
 
             SwimPlot p = new SwimPlot { Area = new RectangleF(box.X + 44, box.Y + (big ? 40 : 34), box.Width - 58, box.Height - (big ? 60 : 52)), T0 = 0, T1 = length, V0 = v0, V1 = v1 };
@@ -1978,7 +1983,16 @@ namespace Kinovea.ScreenManager
                     Font vf = Light(36);
                     Say(g, items[k][1], vf, SwimTheme.Text, x, hud.Y + 36);
                     if (items[k][2].Length > 0)
-                        Say(g, items[k][2], Px(13), SwimTheme.Dim, x + Width(g, items[k][1], vf) + 4, hud.Y + 62);
+                    {
+                        // (2.55.7) A long unit under the value when it does not fit beside it (inside the box).
+                        Font sf = Px(13);
+                        float sx = x + Width(g, items[k][1], vf) + 4;
+                        if (sx + Width(g, items[k][2], sf) <= Math.Min(x + w + 6, hud.Right - 8))
+                            Say(g, items[k][2], sf, SwimTheme.Dim, sx, hud.Y + 62);
+                        else
+                            Say(g, items[k][2], Px(12), SwimTheme.Dim, x, hud.Y + 86);
+                    }
+
                     continue;
                 }
 
