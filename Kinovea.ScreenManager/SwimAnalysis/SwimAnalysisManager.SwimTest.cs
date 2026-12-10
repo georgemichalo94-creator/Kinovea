@@ -103,7 +103,8 @@ namespace Kinovea.ScreenManager
                 if (SwimGoProTakes.SetSensorMarks(take.Id, marks))
                 {
                     log.InfoFormat("Motion sensor: {0} distances of the analysis kept with its recording; «all together» made again.", marks != null ? marks.Count : 0);
-                    SwimTogetherAuto.Again(take.Id);
+                    // Quietly: not opened by itself when made (the analysis goes on); over the video open now, once it is closed.
+                    SwimTogetherAuto.Again(take.Id, true);
                 }
             }
             catch (Exception e)

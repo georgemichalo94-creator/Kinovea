@@ -139,7 +139,7 @@ function Panel($p) {
   $events = @(); foreach ($e in (F $d 'Events')) { $events += [string]$e.GetType().GetField('Label', $all).GetValue($e) }
   $lines = @(); foreach ($e in (F $d 'Lines')) { $lines += [string]$e.GetType().GetField('Label', $all).GetValue($e) }
   $measured = @(); foreach ($e in (F $d 'Measured')) { $measured += [string]$e.GetType().GetField('Label', $all).GetValue($e) }
-  return [ordered]@{ values = $vals; segments = $segs; main = (F $d 'MainTime'); mainLabel = [string](F $d 'MainLabel'); events = $events; lines = $lines; measured = $measured; cmpLabel = [string](F $d 'CompareLabel') }
+  return [ordered]@{ values = $vals; segments = $segs; main = (F $d 'MainTime'); mainLabel = [string](F $d 'MainLabel'); events = $events; lines = $lines; measured = $measured; cmpLabel = [string](F $d 'CompareLabel'); speedTo = (F $d 'SpeedTo') }
 }
 function PanelValue($panel, $group, $label) { foreach ($v in $panel.values) { if ($v.g -eq $group -and $v.l -eq $label) { return $v.t } }; return $null }
 function Pictures($name, $p, $moments) {
@@ -366,6 +366,8 @@ try {
   $an.T = $ts.ToArray(); $an.Speed = $vs.ToArray(); $an.SpeedSigma = $sg.ToArray(); $an.Roll = $rl.ToArray()
   $an.Motion = 0.18; $an.Release = 0.70; $an.Entry = 1.00; $an.Touch = 12.62; $an.SpeedError = 0.05
   $an.RollLeft = 38.0; $an.RollRight = 33.0; $an.SpeedVariation = 9.4; $an.MaxSpeed = 4.5
+  # (2.55.7) Tied to the distances of the video: its speed known (without them the line of the video stays, below).
+  $an.SpeedKnown = $true
   for ($k = 0; $k -lt 16; $k++) { $an.Strokes.Add(3.58 + 0.56 * $k) }
   $sw = [Activator]::CreateInstance($tSSwim); $sw.Analysis = (B $an); $sw.Offset = 0.0; $sw.AlignedBy = 'entry'; $sw.Distances = 5
   $tTrack.GetMethod('Give').Invoke($null, [object[]]@('', $p.Id, (B $sw)))
@@ -374,9 +376,53 @@ try {
   $tSame = (PanelValue $panelS '25 Μ.' 'ΧΡΟΝΟΣ') -eq $s.Final.ToString('0.00', $inv) -and $panelS.segments.Count -eq 5
   Check ($sMax -eq '4.50' -and $sRoll -eq '38/33' -and $sAcc -eq '0.05' -and $sVar -eq '9' -and $tSame) ('the panel with the sensor: its group (highest ' + $sMax + ' m/s, roll ' + $sRoll + '°, variation ' + $sVar + ' %, ±' + $sAcc + ' m/s), the 25 m and the segments of the video kept')
   Pictures 'dive25sensor' $p @(6000, 13500)
+  # (2.55.7) The sensor not tied to distances of the video (no click): its speed not known, the panel as without it.
+  $an.SpeedKnown = $false
+  $panelU = Panel $p
+  Check (@($panelU.values | Where-Object { $_.g -eq 'ΑΙΣΘΗΤΗΡΑΣ' }).Count -eq 0 -and $panelU.segments.Count -eq 5) 'the sensor without distances of the video: no group of it, the line and the segments of the video'
   $tTrack.GetMethod('Give').Invoke($null, [object[]]@('', $p.Id, $null))
   $panelN = Panel $p
   Check (@($panelN.values | Where-Object { $_.g -eq 'ΑΙΣΘΗΤΗΡΑΣ' }).Count -eq 0) 'without the sensor the panel has no group of it'
+
+  # ---- (2.55.7) A start of the technique analysis (training, not a swim of 25 m) with the motion sensor tied to the head at 5/10/15:
+  # the group of the sensor on its panel, its line to the 15 m (after it the speed is not known); a start of a race never. FICTIONAL.
+  $raceT = NewSwimRace $null 25 'fs'
+  $o = 3000
+  $gT = Mark $raceT 'Signal' $o $null
+  [void](Mark $raceT 'Reaction' ($o + 180) $null); [void](Mark $raceT 'FeetOff' ($o + 700) $null); [void](Mark $raceT 'Entry' ($o + 1000) $null)
+  foreach ($k in @(1300, 1700, 2100, 2500, 2900)) { [void](Mark $raceT 'Kick' ($o + $k) $null) }
+  [void](Mark $raceT 'Breakout' ($o + 3500) $null)
+  for ($s2 = 3580; $s2 -le 7500; $s2 += 560) { [void](Mark $raceT 'Stroke' ($o + $s2) $null) }
+  [void](Mark $raceT 'TechSplit' ($o + 1620) 5); [void](Mark $raceT 'TechSplit' ($o + 4040) 10); [void](Mark $raceT 'TechSplit' ($o + 6940) 15)
+  $cT = Compute $raceT
+  $pT = @(@($cT.Phases) | Where-Object { "$($_.Kind)" -eq 'Start' })[0]
+  UsePhases $raceT $cT.Phases
+  $anT = [Activator]::CreateInstance($tImu)
+  $tsT = New-Object 'System.Collections.Generic.List[double]'; $vsT = New-Object 'System.Collections.Generic.List[double]'; $sgT = New-Object 'System.Collections.Generic.List[double]'; $rlT = New-Object 'System.Collections.Generic.List[double]'
+  for ($i = -100; $i -le 900; $i++) {
+    $t = $i / 100.0; $v = 0.0
+    if ($t -ge 0.18 -and $t -lt 0.70) { $x = ($t - 0.18) / 0.52; $v = 4.4 * $x * $x * (3 - 2 * $x) } elseif ($t -ge 0.70 -and $t -lt 1.00) { $v = 4.4 } elseif ($t -ge 1.00) { $v = 1.9 + 2.5 * [Math]::Exp(-($t - 1.0) / 0.6) }
+    $tsT.Add($t); $vsT.Add($v); $sgT.Add(0.04); $rlT.Add($(if ($t -gt 3.58) { 36 * [Math]::Sin([Math]::PI * ($t - 3.58) / 0.56) } else { 0 }))
+  }
+  $anT.T = $tsT.ToArray(); $anT.Speed = $vsT.ToArray(); $anT.SpeedSigma = $sgT.ToArray(); $anT.Roll = $rlT.ToArray()
+  $anT.Motion = 0.18; $anT.Release = 0.70; $anT.Entry = 1.00; $anT.SpeedError = 0.04; $anT.RollLeft = 36.0; $anT.RollRight = 34.0; $anT.SpeedVariation = 8.0; $anT.MaxSpeed = 4.4
+  for ($k = 0; $k -lt 8; $k++) { $anT.Strokes.Add(3.58 + 0.56 * $k) }
+  $anT.SpeedKnown = $true; $anT.KnownTo = 6.94
+  $swT = [Activator]::CreateInstance($tSSwim); $swT.Analysis = (B $anT); $swT.Offset = 0.0; $swT.AlignedBy = 'horn'; $swT.Distances = 3
+  $tTrack.GetMethod('Give').Invoke($null, [object[]]@('', $pT.Id, (B $swT)))
+  $panelT = Panel $pT
+  $tMax = PanelValue $panelT 'ΑΙΣΘΗΤΗΡΑΣ' 'ΜΕΓΙΣΤΗ'
+  Check ($null -ne $pT -and $pT.Attempt -gt 0 -and -not $pT.SwimTest -and $tMax -eq '4.40' -and (Near $panelT.speedTo 6.94 1e-6)) ('a start of the technique analysis with the sensor: its group (highest ' + $tMax + ' m/s), its line to the 15 m (' + $panelT.speedTo + ' s)')
+  $anT.SpeedKnown = $false
+  $panelT0 = Panel $pT
+  Check (@($panelT0.values | Where-Object { $_.g -eq 'ΑΙΣΘΗΤΗΡΑΣ' }).Count -eq 0) 'the start before its clicks: no group of the sensor (its speed not known)'
+  $anT.SpeedKnown = $true
+  $pT.Attempt = 0
+  $panelR = Panel $pT
+  Check (@($panelR.values | Where-Object { $_.g -eq 'ΑΙΣΘΗΤΗΡΑΣ' }).Count -eq 0) 'a start of a race (attempt 0): never the sensor'
+  $pT.Attempt = 1
+  Pictures 'start-sensor' $pT @(2000, 6000)
+  $tTrack.GetMethod('Give').Invoke($null, [object[]]@('', $pT.Id, $null))
 } catch {
   Check $false ('the swims: ' + (Cause $_.Exception))
 }

@@ -738,6 +738,12 @@ namespace Kinovea.ScreenManager
         private static readonly HashSet<string> again = new HashSet<string>();
         private static Timer sensorTimer;
 
+        // (2.55.7) Made again for the clicks of the analysis: not opened by itself when made (the analysis goes on in Kinovea). Made
+        // again over a video open now (in Kinovea: it cannot be written over): once it is closed, looked at every 15 s.
+        private static readonly HashSet<string> quiet = new HashSet<string>();
+        private static readonly HashSet<string> waitingFree = new HashSet<string>();
+        private static Timer freeTimer;
+
         /// <summary>Where the making is changed (any thread).</summary>
         public static event Action Changed;
 
@@ -862,13 +868,82 @@ namespace Kinovea.ScreenManager
         /// </summary>
         public static void Again(string takeId)
         {
+            Again(takeId, false);
+        }
+
+        /// <summary>
+        /// (2.55.7) The same; quietly: not opened by itself when made (made again for the clicks of the analysis, which goes on). Asked
+        /// while it is being made: made again after it, with what is asked last.
+        /// </summary>
+        public static void Again(string takeId, bool quietly)
+        {
             if (string.IsNullOrEmpty(takeId))
                 return;
 
             lock (locker)
+            {
                 again.Add(takeId);
+                if (quietly)
+                    quiet.Add(takeId);
+                else
+                    quiet.Remove(takeId);
+                if (waitingFree.Contains(takeId))
+                    return;
+            }
 
             Enqueue(takeId);
+        }
+
+        /// <summary>(2.55.7) The recordings whose «all together» waits for its video to be closed: in line once it is.</summary>
+        private static void CheckFree()
+        {
+            List<string> waiting;
+            lock (locker)
+                waiting = waitingFree.ToList();
+
+            List<string> ready = new List<string>();
+            foreach (string id in waiting)
+            {
+                SwimTake take = SwimGoProTakes.Find(id);
+                if (take == null || string.IsNullOrEmpty(take.Together) || !File.Exists(take.Together) || !Open(take.Together))
+                    ready.Add(id);
+            }
+
+            if (ready.Count == 0)
+                return;
+
+            lock (locker)
+            {
+                foreach (string id in ready)
+                    waitingFree.Remove(id);
+
+                if (waitingFree.Count == 0 && freeTimer != null)
+                {
+                    freeTimer.Dispose();
+                    freeTimer = null;
+                }
+            }
+
+            foreach (string id in ready)
+                Enqueue(id);
+        }
+
+        /// <summary>(2.55.7) A file open by a program now (Kinovea plays it): it cannot be written over.</summary>
+        private static bool Open(string path)
+        {
+            try
+            {
+                using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    return false;
+            }
+            catch (IOException)
+            {
+                return true;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
         }
 
         /// <summary>The video of a recording, made after the ones in line.</summary>
@@ -909,14 +984,33 @@ namespace Kinovea.ScreenManager
                 }
 
                 string made = null;
+                bool silent = false;
                 try
                 {
                     SwimTake take = SwimGoProTakes.Find(id);
                     bool remake;
                     lock (locker)
+                    {
                         remake = again.Remove(id);
+                        silent = quiet.Remove(id);
+                    }
 
-                    if (take != null && !remake && !string.IsNullOrEmpty(take.Together) && File.Exists(take.Together))
+                    if (take != null && remake && !string.IsNullOrEmpty(take.Together) && File.Exists(take.Together) && Open(take.Together))
+                    {
+                        // (2.55.7) Open in Kinovea now (its analysis): made again once it is closed.
+                        lock (locker)
+                        {
+                            again.Add(id);
+                            if (silent)
+                                quiet.Add(id);
+                            waitingFree.Add(id);
+                            if (freeTimer == null)
+                                freeTimer = new Timer(_ => CheckFree(), null, 15000, 15000);
+                        }
+
+                        log.InfoFormat("«All together» of the recording {0} is open: made again once it is closed.", id);
+                    }
+                    else if (take != null && !remake && !string.IsNullOrEmpty(take.Together) && File.Exists(take.Together))
                     {
                         made = take.Together;
                     }
@@ -956,8 +1050,15 @@ namespace Kinovea.ScreenManager
                         making.Remove(id);
                 }
 
+                // (2.55.7) Asked again while it was made (newer clicks of the analysis): again, with them.
+                bool more;
+                lock (locker)
+                    more = again.Contains(id) && !waitingFree.Contains(id);
+                if (more)
+                    Enqueue(id);
+
                 Raise();
-                if (made != null)
+                if (made != null && !silent)
                 {
                     Action<string, string> handler = Made;
                     if (handler != null)
