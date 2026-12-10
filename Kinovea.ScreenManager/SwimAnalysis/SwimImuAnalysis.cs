@@ -60,6 +60,17 @@ namespace Kinovea.ScreenManager
         public double[] SpeedSigma = new double[0];
         public double SpeedError = double.NaN;
 
+        /// <summary>
+        /// (2.55.7) The speed and the distances are known: tied to distances of the video (the clicks of the analysis: the head at 5/10/15,
+        /// the touch at 25…). Without them the sensor alone does not know them (an error of a degree of tilt is metres in seconds) and no
+        /// distance is taken for granted (no 25 m at the touch): what it gives then is the change of the speed (Forward, ChangeAt), the
+        /// path of the hips and the roll. Speed and Distance are then its integration from rest, for nothing shown.
+        /// </summary>
+        public bool SpeedKnown;
+
+        /// <summary>(2.55.7) The last distance of the video it was tied to (sensor time; NaN: none): after it the speed is not known.</summary>
+        public double KnownTo = double.NaN;
+
         /// <summary>(2.55.0) How far the head is ahead of the hips (with where the hips stood at the start), as the distances say (m).</summary>
         public double HeadOffset = double.NaN;
 
@@ -919,9 +930,9 @@ namespace Kinovea.ScreenManager
         /// (2.55.0) The motion of the hips along the lane by a Kalman smoother (forward, then backward: Rauch–Tung–Striebel) with the
         /// state position, speed, a bias of the forward acceleration (what a tilt error or the zero of the accelerometer leaves in it,
         /// changing slowly) and the length from the hips to the head (with where the hips stood at the start). Its input the forward
-        /// acceleration; its measurements the head at the distances of the video (±5 cm, the touch ±10 cm); without the video the hips
-        /// at the touch (25 m less the body ahead of them) and still 0.6 s after it. Its speed passes through the distances as the
-        /// sensor shapes it between them, and its uncertainty is the band of the speed (SpeedSigma).
+        /// acceleration; its measurements the head at the distances of the video (±5 cm, the touch ±10 cm). (2.55.7) Without a distance
+        /// of the video no speed: no distance is taken for granted (SpeedKnown). Its speed passes through the distances as the sensor
+        /// shapes it between them, and its uncertainty is the band of the speed (SpeedSigma).
         /// </summary>
         private void Smooth(IList<KeyValuePair<double, double>> splits, int motion, bool calibrated)
         {
@@ -964,7 +975,26 @@ namespace Kinovea.ScreenManager
 
             List<KeyValuePair<double, double>> ordered = splits == null ? new List<KeyValuePair<double, double>>()
                 : splits.Where(s => s.Key > T[motion] && s.Key <= T[n - 1]).OrderBy(s => s.Key).ToList();
-            bool video = ordered.Count >= 2;
+            // (2.55.7) One distance of the video is enough (the rest at the first movement is the other end of the line).
+            bool video = ordered.Count >= 1;
+            SpeedKnown = video;
+            KnownTo = video ? ordered[ordered.Count - 1].Key : double.NaN;
+            if (!video)
+            {
+                // (2.55.7) No distance taken for granted: the integration from rest, kept but not shown (SpeedKnown false).
+                for (int i = 0; i < n; i++)
+                {
+                    Speed[i] = i > motion ? Speed[i - 1] + 0.5 * (Forward[i] + Forward[i - 1]) * (T[i] - T[i - 1]) : 0;
+                    Distance[i] = i > motion ? Distance[i - 1] + 0.5 * (Speed[i] + Speed[i - 1]) * (T[i] - T[i - 1]) : 0;
+                    SpeedSigma[i] = 0;
+                }
+
+                SpeedError = double.NaN;
+                HeadOffset = double.NaN;
+                Notes.Add("no distance of the video: the change of the speed, the path and the roll only (no speed, no distance)");
+                return;
+            }
+
             if (video)
             {
                 double last = ordered[ordered.Count - 1].Key;
@@ -975,14 +1005,6 @@ namespace Kinovea.ScreenManager
                 }
 
                 Anchors = ordered;
-            }
-            else if (!double.IsNaN(Touch))
-            {
-                // Without the video: the hips at the touch 25 m less the body ahead of them (≈ 1.3 m with the arm) plus where they
-                // stood (≈ 0.3 m behind the wall on the block), and still at the wall 0.6 s after it. An estimate.
-                add(Touch, 1, 0, 0, 25.0 - 1.3 + (double.IsNaN(Release) ? 0 : 0.3), 0.3 * 0.3);
-                add(Math.Min(T[n - 1], Touch + 0.6), 0, 1, 0, 0, 0.1 * 0.1);
-                Notes.Add("tied to the 25 m and to the stillness at the wall only (no distances of the video): an estimate");
             }
 
             // Forward: the state x = (p, v, b, c), its covariance P (4 × 4, by rows).
@@ -1109,8 +1131,6 @@ namespace Kinovea.ScreenManager
 
             band.Sort();
             SpeedError = band.Count > 0 ? band[band.Count / 2] : double.NaN;
-            if (!video && double.IsNaN(Touch))
-                Notes.Add("no distance at all: the speed is the integrated one (it drifts)");
         }
 
         private void Store(int i, double[] x, double[] p)
@@ -1274,7 +1294,7 @@ namespace Kinovea.ScreenManager
             List<double> v = new List<double>();
             for (int i = 0; i < n; i++)
             {
-                if (T[i] >= cleanFrom && T[i] <= end)
+                if (SpeedKnown && T[i] >= cleanFrom && T[i] <= end)
                     v.Add(Speed[i]);
             }
             if (v.Count > 10)
@@ -1314,7 +1334,7 @@ namespace Kinovea.ScreenManager
                 if (T[i] <= end && Speed[i] > max)
                     max = Speed[i];
             }
-            MaxSpeed = max;
+            MaxSpeed = SpeedKnown ? max : double.NaN;
         }
 
         /// <summary>The time the hips reach a distance (from their start), NaN when they do not.</summary>
@@ -1335,6 +1355,32 @@ namespace Kinovea.ScreenManager
         {
             return Interp(T, Speed, t);
         }
+
+        /// <summary>
+        /// (2.55.7) How the speed changes at a time (m/s², along the swim: + it gains, − it loses): the forward acceleration, the mean of
+        /// ChangeSmooth around it (the shake of the sensor on its strap out). NaN out of the recording.
+        /// </summary>
+        public double ChangeAt(double t)
+        {
+            if (T.Length == 0 || Forward.Length != T.Length || t < T[0] || t > T[T.Length - 1])
+                return double.NaN;
+
+            int i = Array.BinarySearch(T, t - ChangeSmooth / 2);
+            if (i < 0)
+                i = ~i;
+            double sum = 0;
+            int count = 0;
+            for (; i < T.Length && T[i] <= t + ChangeSmooth / 2; i++)
+            {
+                sum += Forward[i];
+                count++;
+            }
+
+            return count > 0 ? sum / count : Interp(T, Forward, t);
+        }
+
+        /// <summary>(2.55.7) The span the change of the speed is averaged over (s): a twentieth of a second, the frame of a video at 50.</summary>
+        public const double ChangeSmooth = 0.05;
 
         public double RollAt(double t)
         {

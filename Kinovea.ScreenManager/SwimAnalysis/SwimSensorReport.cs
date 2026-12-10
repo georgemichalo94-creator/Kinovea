@@ -196,6 +196,10 @@ namespace Kinovea.ScreenManager
                 if (a == null || take == null)
                     return SwimLang.T("χωρίς αισθητήρα");
 
+                // (2.55.7) The report gives the speed and the distances: with the clicks of the analysis only (none taken for granted).
+                if (!a.SpeedKnown)
+                    return SwimLang.T("χωρίς κλικ αποστάσεων: βγαίνει με τα κλικ της ανάλυσης");
+
                 Attempt current = Attempt.Of(a, horn, 1, take.Start);
                 if (!current.Valid || double.IsNaN(current.Time))
                     return SwimLang.T("ο αισθητήρας δεν βρήκε την προσπάθεια");

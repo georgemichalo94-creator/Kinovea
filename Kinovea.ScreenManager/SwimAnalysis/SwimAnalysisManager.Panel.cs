@@ -510,6 +510,11 @@ namespace Kinovea.ScreenManager
                 CompareSwim(d, p);
                 SensorPanel(d, p);
             }
+            else if (p.Kind == SwimPhaseKind.Start && p.Attempt > 0 && !p.SwimTest)
+            {
+                // (2.55.7) A start with the motion sensor: its speed through the clicks of the head at 5/10/15, at once.
+                SensorPanel(d, p);
+            }
 
             // The part drawn: from a little before the first event to a little after the last one, inside the window of the phase (the
             // window of a training attempt lasts 25 s after its origin: its events would be squeezed into a corner).
@@ -668,7 +673,14 @@ namespace Kinovea.ScreenManager
                 return;
 
             SwimImuAnalysis a = s.Analysis;
-            double from = s.From, to = p.Swim.Final.HasValue ? Math.Min(s.To, p.Swim.Final.Value) : s.To;
+            // (2.55.7) Without a distance of the video (no click yet) the sensor does not know the speed: the line of the video stays.
+            if (!a.SpeedKnown)
+                return;
+
+            double from = s.From, to = p.Swim != null && p.Swim.Final.HasValue ? Math.Min(s.To, p.Swim.Final.Value) : s.To;
+            // (2.55.7) To the last distance clicked: after it the speed is not known (a start: to its 15 m).
+            if (!double.IsNaN(a.KnownTo))
+                to = Math.Min(to, s.OnSwim(a.KnownTo));
             if (to <= from + 0.5)
                 return;
 

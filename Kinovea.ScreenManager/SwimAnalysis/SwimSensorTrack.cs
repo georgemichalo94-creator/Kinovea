@@ -48,7 +48,9 @@ namespace Kinovea.ScreenManager
         /// <summary>The sensor of a swim of a video (null: no sensor, or it does not hold that swim).</summary>
         public static SwimSensorSwim SwimOf(string videoPath, SwimTechPhase phase, string style)
         {
-            if (phase == null || !phase.SwimTest)
+            // (2.55.7) A swim of 25 m, or a start of the technique analysis (its head at 5/10/15 as the distances of the sensor).
+            // A start of a race (Attempt 0) never: the race analysis stays as it is.
+            if (phase == null || (!phase.SwimTest && !(phase.Kind == SwimPhaseKind.Start && phase.Attempt > 0)))
                 return null;
 
             lock (locker)
@@ -292,6 +294,10 @@ namespace Kinovea.ScreenManager
                     key.Append('|').Append(swim.TimeAt(d));
             }
 
+            // (2.55.7) The clicks of a start (the head at 5/10/15): each one changes the speed.
+            foreach (KeyValuePair<int, double> split in p.Splits)
+                key.Append('|').Append(split.Key).Append(':').Append(split.Value.ToString("R", CultureInfo.InvariantCulture));
+
             lock (swims)
             {
                 SwimSensorSwim known;
@@ -325,15 +331,17 @@ namespace Kinovea.ScreenManager
                 offset = off;
                 by = "push-off";
             }
+            else if (!double.IsNaN(signal))
+            {
+                // (2.55.7) The horn first: heard by the cameras (SwimSensorTrack.HornShift) as the signal of the video is, the same moment
+                // as «όλα μαζί»; the entry of the sensor (the end of its flight, at the hips) is not the entry of the head of the video.
+                offset = signal;
+                by = "horn";
+            }
             else if (p.Entry.HasValue && !double.IsNaN(first.Entry))
             {
                 offset = first.Entry - p.Entry.Value;
                 by = "entry";
-            }
-            else if (!double.IsNaN(signal))
-            {
-                offset = signal;
-                by = "horn";
             }
             else if (p.Reaction.HasValue)
             {
@@ -349,6 +357,17 @@ namespace Kinovea.ScreenManager
             // the touch (the head 0.7 m short of the hands).
             List<KeyValuePair<double, double>> splits = new List<KeyValuePair<double, double>>();
             double touch = double.NaN;
+            if (p.Swim == null && p.Kind == SwimPhaseKind.Start)
+            {
+                // (2.55.7) A start: the head at 5/10/15 m as clicked (t from the signal).
+                foreach (int d in new[] { 5, 10, 15 })
+                {
+                    double t;
+                    if (p.Splits.TryGetValue(d, out t))
+                        splits.Add(new KeyValuePair<double, double>(offset + t, d));
+                }
+            }
+
             if (p.Swim != null)
             {
                 foreach (int d in new[] { 5, 10, 15, 20 })
@@ -368,7 +387,8 @@ namespace Kinovea.ScreenManager
             }
 
             // (2.55.6) Without a horn the time 0 of the video stands for the signal: the movement is not looked for only after it.
-            SwimImuAnalysis a = SwimImuAnalysis.Analyze(Recording, style, double.IsNaN(signal) ? offset : signal, splits.Count >= 2 ? splits : null, touch, !double.IsNaN(signal));
+            // (2.55.7) One distance is enough: the rest at the first movement is the other end.
+            SwimImuAnalysis a = SwimImuAnalysis.Analyze(Recording, style, double.IsNaN(signal) ? offset : signal, splits.Count >= 1 ? splits : null, touch, !double.IsNaN(signal));
             if (a.Speed.Length == 0 || double.IsNaN(a.Motion))
                 return null;
 

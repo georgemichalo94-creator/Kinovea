@@ -4239,6 +4239,8 @@ namespace Kinovea.ScreenManager
                 dirty = false;
                 // (2.54.0) The swims of 25 m of the analysis, for the comparisons of the next ones.
                 KeepSwimTests();
+                // (2.55.7) Its distances on the clock of the motion sensor of the recording: «όλα μαζί» again with them.
+                KeepSensorMarks();
                 return;
             }
             catch (Exception e)
@@ -4254,6 +4256,7 @@ namespace Kinovea.ScreenManager
                 SwimFiles.WriteText(fallback, json, Encoding.UTF8);
                 dirty = false;
                 KeepSwimTests();
+                KeepSensorMarks();
             }
             catch (Exception e)
             {

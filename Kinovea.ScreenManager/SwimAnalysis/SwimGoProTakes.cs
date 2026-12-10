@@ -335,6 +335,13 @@ namespace Kinovea.ScreenManager
 
         /// <summary>(2.55.0) The motion sensor of the recording (null: none).</summary>
         public SwimTakeSensor Sensor;
+
+        /// <summary>
+        /// (2.55.7) The distances of the analysis of its videos on the clock of its sensor ({seconds of the sensor, metres of the head}:
+        /// the clicks of the head at 5/10/15, the touch at 25), kept when the analysis is saved: «όλα μαζί» and its PDF are made again with
+        /// them (the speed and the distances known). Null: none (the change of the speed only).
+        /// </summary>
+        public List<double[]> SensorMarks;
     }
 
     /// <summary>
@@ -1020,6 +1027,56 @@ namespace Kinovea.ScreenManager
             }
 
             Save();
+        }
+
+        /// <summary>
+        /// (2.55.7) The distances of the analysis on the clock of the sensor of a recording (SwimTake.SensorMarks; null or empty: none).
+        /// True when they changed (the same ones, to a thousandth, are not written again).
+        /// </summary>
+        public static bool SetSensorMarks(string takeId, IList<KeyValuePair<double, double>> marks)
+        {
+            lock (locker)
+            {
+                SwimTake take = Data.Takes.FirstOrDefault(t => t.Id == takeId);
+                if (take == null)
+                    return false;
+
+                List<double[]> next = marks != null && marks.Count > 0
+                    ? marks.OrderBy(m => m.Key).Select(m => new[] { Math.Round(m.Key, 4), Math.Round(m.Value, 3) }).ToList()
+                    : null;
+                List<double[]> before = take.SensorMarks;
+                bool same = (before == null || before.Count == 0) ? next == null
+                    : next != null && before.Count == next.Count && before.Zip(next, (x, y) => Math.Abs(x[0] - y[0]) < 1e-3 && Math.Abs(x[1] - y[1]) < 1e-3).All(b => b);
+                if (same)
+                    return false;
+
+                take.SensorMarks = next;
+            }
+
+            Save();
+            return true;
+        }
+
+        /// <summary>(2.55.7) The recording of a video: of a camera, its video of all the cameras or its «όλα μαζί» (null: none).</summary>
+        public static SwimTake TakeOfVideo(string videoPath)
+        {
+            if (string.IsNullOrEmpty(videoPath))
+                return null;
+
+            lock (locker)
+            {
+                for (int i = Data.Takes.Count - 1; i >= 0; i--)
+                {
+                    SwimTake take = Data.Takes[i];
+                    bool mine = take.Cameras.Any(c => c.Targets != null && c.Targets.Any(x => string.Equals(x, videoPath, StringComparison.OrdinalIgnoreCase)))
+                        || string.Equals(take.Composite, videoPath, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(take.Together, videoPath, StringComparison.OrdinalIgnoreCase);
+                    if (mine)
+                        return JsonConvert.DeserializeObject<SwimTake>(JsonConvert.SerializeObject(take));
+                }
+            }
+
+            return null;
         }
 
         /// <summary>(2.22.0) What the sound of a recording said of the measured starts of its cameras (see SwimTake.Clock).</summary>

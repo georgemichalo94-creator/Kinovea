@@ -347,9 +347,20 @@ namespace Kinovea.ScreenManager
             {
                 Header(g, m);
                 Values(g, m);
-                SpeedChart(g, m);
-                if (!PathChart(g, m))
-                    DistanceChart(g, m);
+                if (m.A.SpeedKnown)
+                {
+                    SpeedChart(g, m);
+                    if (!PathChart(g, m))
+                        DistanceChart(g, m);
+                }
+                else
+                {
+                    // (2.55.7) No distance of the video yet: how the speed changes and the path of the hips in time; the m/s and the metres
+                    // with the clicks of the analysis.
+                    ChangeChart(g, m);
+                    HeightChart(g, m);
+                }
+
                 RollChart(g, m);
                 Hips(g, m);
                 Downloads(g, m);
@@ -623,6 +634,104 @@ namespace Kinovea.ScreenManager
                 string s = SwimLang.T("κολύμβηση") + " ≈ " + m.SwimSpeed.ToString("0.00", CultureInfo.InvariantCulture) + " m/s";
                 Font f = Px(13, FontStyle.Bold);
                 Say(g, s, f, SwimTheme.Amber, (x0 + x1) / 2 - Width(g, s, f) / 2, y - 22);
+            }
+        }
+
+        /// <summary>
+        /// (2.55.7) Without a distance of the video: how the speed changes at each moment (m/s²: over 0 it gains, under 0 it loses), its
+        /// gains green and its losses amber from the 0 to the line, the events, the strokes.
+        /// </summary>
+        private void ChangeChart(Graphics g, Model m)
+        {
+            SwimImuAnalysis a = m.A;
+            double top = 10;
+            List<KeyValuePair<double, double>> values = new List<KeyValuePair<double, double>>();
+            for (int i = 0; i < a.T.Length; i += 2)
+            {
+                double t = a.T[i] - m.Origin;
+                if (t < 0 || a.T[i] > m.End)
+                    continue;
+
+                double c = a.ChangeAt(a.T[i]);
+                if (double.IsNaN(c))
+                    continue;
+
+                values.Add(new KeyValuePair<double, double>(t, c));
+                top = Math.Max(top, Math.Abs(c));
+            }
+
+            top = Math.Ceiling(top / 10) * 10;
+            SwimPlot p = Chart(g, new RectangleF(24, 206, 1198, 342), SwimLang.T("Μεταβολή ταχύτητας"),
+                "m/s²  ·  " + SwimLang.T("πάνω από το 0 κερδίζει, κάτω χάνει") + "  ·  " + SwimLang.T("τα m/s και τα μέτρα με τα κλικ της ανάλυσης"), null, m, -top, top, top > 30 ? 20 : 10,
+                v => v > 0 ? "+" + v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0", CultureInfo.InvariantCulture), true);
+            Event(g, p, m, a.Release, SwimLang.T("Αποδέσμευση"), 0);
+            Event(g, p, m, a.Entry, SwimLang.T("Είσοδος"), 1);
+            Event(g, p, m, a.Breakout, SwimLang.T("Έξοδος"), 0);
+            float y0 = p.Y(0);
+            using (Pen gain = new Pen(Color.FromArgb(150, SwimTheme.Green), 2.5f))
+            using (Pen loss = new Pen(Color.FromArgb(150, SwimTheme.Amber), 2.5f))
+            {
+                foreach (KeyValuePair<double, double> v in values)
+                {
+                    float x = p.X(v.Key), y = p.Y(v.Value);
+                    if (Math.Abs(y - y0) >= 1)
+                        g.DrawLine(v.Value >= 0 ? gain : loss, x, y0, x, y);
+                }
+            }
+
+            Curve(g, values.Select(v => new PointF(p.X(v.Key), p.Y(v.Value))).ToList(), SwimTheme.AccentPale, 2, false, 0);
+            using (Pen stroke = new Pen(SwimTheme.Amber, 2))
+            {
+                foreach (double s in a.Strokes)
+                {
+                    if (s > m.End)
+                        continue;
+
+                    float x = p.X(s - m.Origin);
+                    g.DrawLine(stroke, x, p.Area.Bottom - 6, x, p.Area.Bottom);
+                }
+            }
+        }
+
+        /// <summary>
+        /// (2.55.7) Without a distance of the video: the path of the hips in time, their height from the signal (cm: the dive, the deepest
+        /// point, the breakout, the level of the swim).
+        /// </summary>
+        private void HeightChart(Graphics g, Model m)
+        {
+            SwimImuAnalysis a = m.A;
+            int n = a.T.Length;
+            double low = -50, high = 50;
+            for (int i = 0; i < n && i < a.Height.Length; i++)
+            {
+                if (double.IsNaN(a.Height[i]) || a.T[i] > m.End)
+                    continue;
+
+                low = Math.Min(low, a.Height[i] * 100);
+                high = Math.Max(high, a.Height[i] * 100);
+            }
+
+            low = Math.Floor(low / 50) * 50;
+            high = Math.Ceiling(high / 50) * 50;
+            string deepest = !double.IsNaN(a.Deepest) ? SwimLang.T("βαθύτερα") + " " + (a.Deepest * 100).ToString("0", CultureInfo.InvariantCulture) + " cm" : null;
+            SwimPlot p = Chart(g, new RectangleF(24, 560, 1198, 234), SwimLang.T("Τροχιά ισχίου"), "cm  ·  " + SwimLang.T("πάνω - κάτω από το σήμα · στην απόσταση με τα κλικ"), deepest, m, low, high, 50,
+                v => v > 0 ? "+" + v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0", CultureInfo.InvariantCulture), true);
+            Event(g, p, m, a.Entry, SwimLang.T("Είσοδος"), 0);
+            Event(g, p, m, a.Breakout, SwimLang.T("Έξοδος"), 0);
+            List<PointF> part = new List<PointF>();
+            using (Pen pen = new Pen(SwimTheme.AccentPale, 2.5f) { LineJoin = LineJoin.Round })
+            {
+                for (int i = 0; i < n && i < a.Height.Length; i += 2)
+                {
+                    double t = a.T[i] - m.Origin;
+                    bool inside = t >= 0 && a.T[i] <= m.End && !double.IsNaN(a.Height[i]);
+                    if (inside)
+                        part.Add(new PointF(p.X(t), p.Y(a.Height[i] * 100)));
+                    if ((!inside || i + 2 >= n) && part.Count > 1)
+                        g.DrawLines(pen, part.ToArray());
+                    if (!inside)
+                        part.Clear();
+                }
             }
         }
 
@@ -1341,7 +1450,9 @@ namespace Kinovea.ScreenManager
             private void Analyse(SwimImuRecording recording, string style, double horn)
             {
                 Model m = this;
-                SwimImuAnalysis a = SwimImuAnalysis.Analyze(recording, style, horn, null, double.NaN);
+                // (2.55.7) With the distances of the analysis when they are kept with the recording (the speed known), else none.
+                SwimTake owner = !string.IsNullOrEmpty(TakeId) ? SwimGoProTakes.Find(TakeId) : null;
+                SwimImuAnalysis a = SwimImuAnalysis.Analyze(recording, style, horn, SwimTakeTogether.MarksOf(owner), double.NaN);
                 m.A = a;
                 if (a.T.Length == 0 || double.IsNaN(a.Motion) || a.Speed.Length != a.T.Length || a.Distance.Length != a.T.Length || a.Roll.Length != a.T.Length)
                 {
@@ -1359,8 +1470,8 @@ namespace Kinovea.ScreenManager
                 if (!double.IsNaN(a.Breakout))
                     m.Strokes = a.Strokes.Count(s => s >= a.Breakout - 0.05 && s <= swimTo);
 
-                // ≈ The speed of the swim: from a second after the breakout to the touch.
-                if (!double.IsNaN(a.Breakout) && swimTo - a.Breakout > 3)
+                // ≈ The speed of the swim: from a second after the breakout to the touch (known only through the clicks).
+                if (a.SpeedKnown && !double.IsNaN(a.Breakout) && swimTo - a.Breakout > 3)
                 {
                     double sum = 0;
                     int count = 0;
@@ -1377,11 +1488,11 @@ namespace Kinovea.ScreenManager
                         m.SwimSpeed = sum / count;
                 }
 
-                // ≈ The head at each 5 m.
+                // ≈ The head at each 5 m (known only through the clicks).
                 foreach (int d in new[] { 5, 10, 15, 20, 25 })
                 {
                     double at = double.NaN;
-                    for (int i = 1; i < a.T.Length; i++)
+                    for (int i = 1; i < a.T.Length && a.SpeedKnown; i++)
                     {
                         if (a.T[i] < a.Motion)
                             continue;
@@ -1394,7 +1505,7 @@ namespace Kinovea.ScreenManager
                         }
                     }
 
-                    if (d == 25 && !double.IsNaN(m.Time))
+                    if (d == 25 && !double.IsNaN(m.Time) && a.SpeedKnown)
                         at = m.Time;
                     m.Splits.Add(new KeyValuePair<int, double>(d, at));
                 }

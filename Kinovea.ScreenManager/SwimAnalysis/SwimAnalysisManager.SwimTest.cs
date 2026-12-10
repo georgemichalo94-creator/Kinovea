@@ -73,6 +73,45 @@ namespace Kinovea.ScreenManager
             return list;
         }
 
+        /// <summary>
+        /// (2.55.7) The distances of the analysis on the clock of the motion sensor of the recording of this video (the head at 5/10/15 of
+        /// its start, the distances of its swim of 25 m: Anchors of the analysis of the sensor tied to them), kept with the recording
+        /// (SwimTake.SensorMarks): when they changed, «όλα μαζί» and its PDF are made again with them, in the background.
+        /// </summary>
+        private void KeepSensorMarks()
+        {
+            try
+            {
+                if (Race == null || TechPhases == null || string.IsNullOrEmpty(videoPath))
+                    return;
+
+                SwimTake take = SwimGoProTakes.TakeOfVideo(videoPath);
+                if (take == null || take.Sensor == null || string.IsNullOrEmpty(take.Sensor.Path))
+                    return;
+
+                List<KeyValuePair<double, double>> marks = null;
+                foreach (SwimTechPhase p in TechPhases)
+                {
+                    SwimSensorSwim s = SwimSensorTrack.SwimOf(videoPath, p, Race.Style);
+                    if (s != null && s.Analysis != null && s.Analysis.SpeedKnown && s.Analysis.Anchors.Count > 0)
+                    {
+                        marks = s.Analysis.Anchors;
+                        break;
+                    }
+                }
+
+                if (SwimGoProTakes.SetSensorMarks(take.Id, marks))
+                {
+                    log.InfoFormat("Motion sensor: {0} distances of the analysis kept with its recording; «all together» made again.", marks != null ? marks.Count : 0);
+                    SwimTogetherAuto.Again(take.Id);
+                }
+            }
+            catch (Exception e)
+            {
+                log.Error("The distances of the analysis could not be kept with the motion sensor.", e);
+            }
+        }
+
         /// <summary>The swims of this analysis with their time of 25 m, kept on this computer for the comparisons (after a save).</summary>
         private void KeepSwimTests()
         {

@@ -458,6 +458,55 @@ public static class SynthSwim
         return c > 0 ? Math.Sqrt(sum / c) : double.NaN;
     }
 
+    /// <summary>(2.55.7) The analysis with some of the distances of the video only (the head at the metres given; touch: the touch as the
+    /// head at 24.3 m too), as the clicks of a start.</summary>
+    public static SwimImuAnalysis RunAt(SynthAttempt s, int[] metres, bool touch)
+    {
+        SwimImuRecording rec = new SwimImuRecording { Time = s.T, Acc = s.Acc, Gyro = s.Gyro, Stream = "MeasIMU6" };
+        List<KeyValuePair<double, double>> splits = new List<KeyValuePair<double, double>>();
+        foreach (KeyValuePair<double, double> k in s.Splits)
+            if (Array.IndexOf(metres, (int)Math.Round(k.Value)) >= 0)
+                splits.Add(k);
+        if (touch)
+            splits.Add(new KeyValuePair<double, double>(s.Touch, 24.3));
+        return SwimImuAnalysis.Analyze(rec, "fs", s.Signal, splits, double.NaN);
+    }
+
+    /// <summary>(2.55.7) The speed of the hips against the truth to a time (the last distance clicked), rms from the entry (or the push).</summary>
+    public static double SpeedRmsTo(SynthAttempt s, SwimImuAnalysis a, double to)
+    {
+        double from = !double.IsNaN(s.Entry) ? s.Entry : s.Reaction + 0.4, sum = 0;
+        int c = 0;
+        for (int i = 0; i < s.T.Length; i++)
+        {
+            if (s.T[i] < from || s.T[i] > to) continue;
+            double d = a.Speed[i] - s.V[i];
+            sum += d * d;
+            c++;
+        }
+        return c > 0 ? Math.Sqrt(sum / c) : double.NaN;
+    }
+
+    /// <summary>(2.55.7) The change of the speed of the analysis (ChangeAt) against the truth at the point of the sensor (the change of
+    /// VAtSensor over the same span), rms from the entry (or the push) to the touch, m/s²; truth: the rms of the true change there.</summary>
+    public static double ChangeRms(SynthAttempt s, SwimImuAnalysis a, out double truth)
+    {
+        double from = !double.IsNaN(s.Entry) ? s.Entry : s.Reaction + 0.4, sum = 0, sumT = 0, h = SwimImuAnalysis.ChangeSmooth / 2;
+        int c = 0;
+        for (int i = 0; i < s.T.Length; i++)
+        {
+            if (s.T[i] < from || s.T[i] > s.Touch - 0.1) continue;
+            double t = s.T[i];
+            double v = (SwimImuAnalysis.Interp(s.T, s.VAtSensor, t + h) - SwimImuAnalysis.Interp(s.T, s.VAtSensor, t - h)) / (2 * h);
+            double d = a.ChangeAt(t) - v;
+            sum += d * d;
+            sumT += v * v;
+            c++;
+        }
+        truth = c > 0 ? Math.Sqrt(sumT / c) : double.NaN;
+        return c > 0 ? Math.Sqrt(sum / c) : double.NaN;
+    }
+
     /// <summary>The head at a distance by the sensor (the hips + 1.0 m) against the truth: the largest gap over 5–20 m, s.</summary>
     public static double SplitGap(SynthAttempt s, SwimImuAnalysis a)
     {
@@ -557,7 +606,7 @@ public static class SynthSwim
         };
         DateTime t0 = new DateTime(2026, 12, 7, 17, 28, 0);
         for (int k = 0; k < day.Length; k++)
-            r.Day.Add(SwimSensorReport.Attempt.Of(Run(day[k], false), day[k].Signal, k + 1, t0.AddMinutes(6 * k)));
+            r.Day.Add(SwimSensorReport.Attempt.Of(Run(day[k], true), day[k].Signal, k + 1, t0.AddMinutes(6 * k)));
         r.Current = r.Day[current];
         r.Moments = SwimSensorReport.Moments(r.Current);
         foreach (SwimSensorReport.Moment m in r.Moments)
@@ -614,6 +663,13 @@ public static class SynthSwim
     public static System.Drawing.Bitmap TogetherDrawing(SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, double horn, string style,
         double start, string way, double t, out double from, out System.Drawing.Rectangle[] cameras)
     {
+        return TogetherDrawing(take, views, recording, horn, style, start, way, t, null, out from, out cameras);
+    }
+
+    /// <summary>(2.55.7) The same with the distances clicked on the clock of the sensor (null: none, the change of the speed).</summary>
+    public static System.Drawing.Bitmap TogetherDrawing(SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, double horn, string style,
+        double start, string way, double t, IList<KeyValuePair<double, double>> marks, out double from, out System.Drawing.Rectangle[] cameras)
+    {
         double to;
         if (!SwimTakeComposite.Common(views, out from, out to))
             throw new InvalidOperationException("the views have no common part");
@@ -621,7 +677,8 @@ public static class SynthSwim
         object page = Activator.CreateInstance(pt, new object[] { take, views, from, to - from });
         try
         {
-            pt.GetMethod("SetSensor").Invoke(page, new object[] { recording, style, horn, start, way });
+            pt.GetMethod("SetSensor", new Type[] { typeof(SwimImuRecording), typeof(string), typeof(double), typeof(double), typeof(string), typeof(IList<KeyValuePair<double, double>>) })
+                .Invoke(page, new object[] { recording, style, horn, start, way, marks });
             TogetherLayout layout = (TogetherLayout)pt.GetProperty("Layout").GetValue(page, null);
             cameras = layout.Cameras.ToArray();
             System.Drawing.Bitmap b = new System.Drawing.Bitmap(SwimTakeTogether.Width, SwimTakeTogether.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
@@ -901,10 +958,21 @@ public static class SynthSwim
     }
     $cov = [SynthSwim]::Coverage($s, $an)
     Check ($cov -ge 0.9 -and $an.SpeedError -gt 0 -and $an.SpeedError -lt 0.2) ('  the band of the speed: ±' + (R2 $an.SpeedError) + ' m/s (1 σ), the truth within 2 σ in ' + [Math]::Round($cov * 100) + ' % of the samples; the head ' + (R2 $an.HeadOffset) + ' m ahead (truth 1)')
+    # (2.55.7) The sensor alone takes no distance for granted (no 25 m at the touch): no speed, no distance; its change of the speed as
+    # the truth at the point of the sensor.
     $alone = [SynthSwim]::Run($s, $false)
-    $rmsA = [SynthSwim]::SpeedRms($s, $alone)
-    $gap = [SynthSwim]::SplitGap($s, $alone)
-    Check ($rmsA -lt 0.2 -and $gap -lt 0.6) ('  with the sensor alone: the speed within ' + (R2 $rmsA) + ' m/s, the head at 5–20 m within ' + (R2 $gap) + ' s (an estimate)')
+    $trueChange = 0.0
+    $rmsC = [SynthSwim]::ChangeRms($s, $alone, [ref]$trueChange)
+    Check (-not $alone.SpeedKnown -and [double]::IsNaN($alone.MaxSpeed) -and [double]::IsNaN($alone.CycleLength) -and [double]::IsNaN($alone.SpeedError) -and @($alone.Notes | Where-Object { "$_" -like '*no distance of the video*' }).Count -eq 1) ('  with the sensor alone: no speed, no distance (none taken for granted)')
+    Check ($rmsC -lt 0.6) ('  with the sensor alone: how the speed changes within ' + (R2 $rmsC) + ' m/s² of the truth at the sensor (rms; the truth itself ' + (R2 $trueChange) + ' m/s²)')
+    if (-not $case.push) {
+      # The clicks of a start: the head at 5 · 10 · 15, or at 15 only; the speed to the 15 m (after it not known).
+      $c3 = [SynthSwim]::RunAt($s, [int[]]@(5, 10, 15), $false)
+      $c1 = [SynthSwim]::RunAt($s, [int[]]@(15), $false)
+      $t15 = @($s.Splits | Where-Object { [Math]::Round($_.Value) -eq 15 })[0].Key
+      $r3 = [SynthSwim]::SpeedRmsTo($s, $c3, $t15); $r1 = [SynthSwim]::SpeedRmsTo($s, $c1, $t15)
+      Check ($c3.SpeedKnown -and [Math]::Abs($c3.KnownTo - $t15) -lt 1e-6 -and $r3 -lt 0.12 -and $c1.SpeedKnown -and $r1 -lt 0.25) ('  the clicks of a start: with 5 · 10 · 15 the speed within ' + (R2 $r3) + ' m/s to the 15 m, with the 15 alone within ' + (R2 $r1) + ' m/s (rms, entry→15 m)')
+    }
   }
 
   # ---- (2.55.0) An accelerometer with the zero of an uncalibrated sensor (0.3 m/s² an axis): the smoother follows it; calibrated
@@ -1128,6 +1196,10 @@ public static class SynthSwim
       $info = (Native @('-hide_banner', '-nostdin', '-i', $output)) -join "`n"
       $dur = if ($info -match 'Duration: (\d+):(\d+):(\d+(?:\.\d+)?)') { [double]$Matches[3] + 60 * [double]$Matches[2] } else { 0 }
       Check ($null -eq $err -and [System.IO.File]::Exists($output) -and $info -like '*1920x1080*' -and [Math]::Abs($dur - 13.2) -lt 0.3) ('«όλα μαζί» made in ' + [Math]::Round($watch.Elapsed.TotalSeconds) + ' s: 1920 × 1080, ' + (R2 $dur) + ' s (the part all the cameras have: 13.2)' + $(if ($err) { ' · ' + $err } else { '' }))
+      # (2.55.7) Without the clicks of the analysis: the change of the speed, no PDF (its speed and distances come with the clicks).
+      $report0 = $a.GetType('Kinovea.ScreenManager.SwimSensorReport', $true)
+      $pdf0 = $report0::OutputPath($output)
+      Check (-not [System.IO.File]::Exists($pdf0)) '«όλα μαζί» without the clicks of the analysis: no PDF (the speed and the distances come with them)'
 
       # (2.55.0) The current ffmpeg beside the program (ffmpeg-swim, put there by the CI) makes «όλα μαζί» faster with the same
       # arguments: the same video with the ffmpeg of the program and again with the current one (its first start above is slowed by
@@ -1203,6 +1275,15 @@ public static class SynthSwim
       $tp = @($takesT::Takes | Where-Object { $_.Start -eq $t1 })[0]
       foreach ($c in $poleClips) { $l = New-Object 'System.Collections.Generic.List[string]'; $l.Add($c[1]); $takesT::MarkDone($tp.Id, $c[0], 'GX02000' + $poleClips.IndexOf($c) + '.MP4', $l) }
       $tp = @($takesT::Takes | Where-Object { $_.Start -eq $t1 })[0]
+      # (2.55.7) The clicks of the analysis kept with the recording (the head at 5 · 10 · 15 · 20, the touch): «όλα μαζί» and its PDF
+      # with the speed and the distances known.
+      $pm = New-Object 'System.Collections.Generic.List[System.Collections.Generic.KeyValuePair[double,double]]'
+      foreach ($k in $sw.Splits) { $pm.Add($k) }
+      $pm.Add((New-Object 'System.Collections.Generic.KeyValuePair[double,double]' -ArgumentList $sw.Touch, 24.3))
+      $kept = $takesT::SetSensorMarks($tp.Id, $pm)
+      $again = $takesT::SetSensorMarks($tp.Id, $pm)
+      $tp = @($takesT::Takes | Where-Object { $_.Start -eq $t1 })[0]
+      Check ($kept -and -not $again -and $tp.SensorMarks.Count -eq 5) ('the clicks of the analysis kept with the recording: ' + $tp.SensorMarks.Count + ' (the same again not written)')
       $pviews = $compT::Views($tp.psobject.BaseObject)
       foreach ($v in $pviews) { $e = $null; $null = $compT::Probe($ff, $v, [ref]$e) }
       $compT::LineUp($ff, $pviews, $none, $tp.psobject.BaseObject)
@@ -1219,7 +1300,7 @@ public static class SynthSwim
       Check ($pok -and (Get-Item $ppdf).Length -gt 60000) ('the PDF of the attempt beside «όλα μαζί» of a pole: ' + $(if ($pok) { [System.IO.Path]::GetFileName($ppdf) + ' (' + [Math]::Round((Get-Item $ppdf).Length / 1024) + ' kB)' } else { 'not made' }))
       Native @('-nostdin', '-v', 'error', '-ss', '4.000', '-i', $poutput, '-frames:v', '1', '-y', [System.IO.Path]::Combine($out, 'together-pole-4s.png')) | ForEach-Object { Write-Output ('  ffmpeg: ' + $_) }
       $pfrom = 0.0; $pcams = $null
-      $pdrawing = [SynthSwim]::TogetherDrawing($tp.psobject.BaseObject, $pviews, $rec, $sw.Signal, 'fs', $pstart, $pway, 4.0, [ref]$pfrom, [ref]$pcams)
+      $pdrawing = [SynthSwim]::TogetherDrawing($tp.psobject.BaseObject, $pviews, $rec, $sw.Signal, 'fs', $pstart, $pway, 4.0, $pm, [ref]$pfrom, [ref]$pcams)
       $pdrawing.Save([System.IO.Path]::Combine($out, 'together-pole-drawing-4s.png'), [System.Drawing.Imaging.ImageFormat]::Png)
       $under = [Array]::IndexOf(@($pviews | ForEach-Object { $_.Camera }), 'Κοντάρι κάτω')
       Check ($pcams.Length -eq 2 -and $pcams[$under].Y -eq 540 -and $pcams[1 - $under].Y -eq 0 -and $pcams[0].Width -eq 960 -and $pcams[1].Height -eq 540) ('«όλα μαζί» of a pole: one over the other, the camera under the water below (' +
@@ -1242,6 +1323,16 @@ public static class SynthSwim
   $anC = [SynthSwim]::Run($c, $true)
   Check ($an0.ClippedAcc -eq 0 -and $an0.ClippedGyro -eq 0 -and $anC.ClippedAcc -gt 0 -and @($anC.Notes | Where-Object { "$_" -like '*end of its range*' }).Count -ge 1) ('a strong entry beyond the range of the accelerometer (2.2 g): ' + $anC.ClippedAcc + ' samples marked (none without it)')
 } catch { Check $false ('the analysis of the sensor: ' + (Cause $_.Exception)) }
+
+# ---- (2.55.7) The English of the new texts.
+try {
+  $mapE = $a.GetType('Kinovea.ScreenManager.SwimLangEnglish', $true).GetField('Map', [System.Reflection.BindingFlags]'Static,NonPublic,Public').GetValue($null)
+  $keysE = @('Από το σήμα ως τα {0} μ. (κεφάλι)', 'Σήμα → 15 μ.: με το κλικ των 15 μ.', 'Δεμένο στα κλικ {0} μ. και στο σήμα (0 μ.)', 'μετά τα {0} μ. δεν μετράει',
+    'Χωρίς κλικ: πώς αλλάζει η ταχύτητα κάθε στιγμή, η τροχιά και το ρολάρισμα (ακριβή)', 'Μεταβολή ταχύτητας', 'πάνω από το 0 κερδίζει, κάτω χάνει', 'ΜΕΤΑΒΟΛΗ',
+    'ΤΡΟΧΙΑ ΙΣΧΙΟΥ', 'χωρίς κλικ αποστάσεων: βγαίνει με τα κλικ της ανάλυσης', 'η ταχύτητα σε m/s και η απόσταση έρχονται με τα κλικ {0} μ. της ανάλυσης στο Kinovea')
+  $missingE = @($keysE | Where-Object { -not $mapE.ContainsKey($_) })
+  Check ($missingE.Count -eq 0) ('the English of the new texts of the sensor (' + $missingE.Count + ' missing: ' + ($missingE -join ' | ') + ')')
+} catch { Check $false ('the English of the new texts of the sensor: ' + (Cause $_.Exception)) }
 
 if ($fails -gt 0) { Write-Output ('si_ci: ' + $fails + ' checks failed'); exit 1 }
 Write-Output 'si_ci ok: a sensor on the hips gives the speed, the events, the strokes, the kicks and the roll of fictional attempts'
