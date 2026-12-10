@@ -1668,16 +1668,16 @@ namespace Kinovea.ScreenManager
                 // (2.55.6) Larger, the speed the largest and in the colour of its curve; a long unit under the value when it does not fit beside it.
                 bool lead = k == 2;
                 Font lf = Light(lead ? 62 : 48);
-                Say(g, items[k][1], lf, lead ? SwimTheme.Accent : SwimTheme.Text, x, hud.Y + (lead ? 17 : 30));
+                Say(g, items[k][1], lf, lead ? SwimTheme.Accent : SwimTheme.Text, x, hud.Y + (lead ? 30 : 43));
                 if (items[k][2].Length == 0)
                     continue;
 
                 Font uf = Px(14);
                 float ux = x + Width(g, items[k][1], lf) + 5, uw = Width(g, items[k][2], uf);
                 if (ux + uw <= x + w + 6 || k == items.Length - 1 && ux + uw <= hud.Right - 8)
-                    Say(g, items[k][2], uf, SwimTheme.Dim, ux, hud.Y + (lead ? 64 : 63));
+                    Say(g, items[k][2], uf, SwimTheme.Dim, ux, hud.Y + 69);
                 else
-                    Say(g, items[k][2], Px(12), SwimTheme.Dim, x, hud.Y + 92);
+                    Say(g, items[k][2], Px(12), SwimTheme.Dim, x, hud.Y + 95);
             }
 
             // A line at the moment on each chart, the value of the speed beside it.
