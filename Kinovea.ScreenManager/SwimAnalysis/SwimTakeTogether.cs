@@ -887,6 +887,9 @@ namespace Kinovea.ScreenManager
         private static readonly object locker = new object();
         private static readonly Queue<string> queue = new Queue<string>();
         private static readonly Dictionary<string, double> making = new Dictionary<string, double>();
+
+        /// <summary>(2.56.4) The recording whose «όλα μαζί» the worker is making now (null: none).</summary>
+        private static string begunId;
         private static readonly Dictionary<string, string> problems = new Dictionary<string, string>();
         private static bool working;
         private static bool installed;
@@ -1129,17 +1132,17 @@ namespace Kinovea.ScreenManager
             try
             {
                 SwimTake take = SwimGoProTakes.Find(takeId);
-                bool makingNow, inLine;
+                bool begun, inLine;
                 lock (locker)
                 {
-                    makingNow = making.ContainsKey(takeId);
+                    begun = begunId == takeId;
                     inLine = queue.Contains(takeId);
                 }
 
                 // In line and not begun: made with the log. Being made now without it (begun before the log came): made again after it.
-                if (inLine && !makingNow)
+                if (inLine)
                     return;
-                if (!RemakeForLateLog(take) && !makingNow)
+                if (!begun && !RemakeForLateLog(take))
                     return;
 
                 // (2.56.4) The most recent recording: shown (the athlete out of the water, the clicks of the distances next); an older
@@ -1360,6 +1363,10 @@ namespace Kinovea.ScreenManager
                     }
 
                     id = queue.Dequeue();
+
+                    // (2.56.4) Begun: a log of its sensor saved from now on makes it again after it (SensorSaved); one saved while it
+                    // was still in line is in it.
+                    begunId = id;
                 }
 
                 string made = null;
@@ -1457,7 +1464,10 @@ namespace Kinovea.ScreenManager
                 finally
                 {
                     lock (locker)
+                    {
                         making.Remove(id);
+                        begunId = null;
+                    }
                 }
 
                 // (2.55.7) Asked again while it was made (newer clicks of the analysis): again, with them.
