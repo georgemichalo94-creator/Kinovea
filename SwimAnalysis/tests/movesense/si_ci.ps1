@@ -1563,15 +1563,17 @@ try {
   $autoTL = $a.GetType('Kinovea.ScreenManager.SwimTogetherAuto', $true)
   $tkL = [Activator]::CreateInstance($takeTL)
   $tkL.Sensor = [Activator]::CreateInstance($sensTL)
-  $tkL.Sensor.Path = $logL; $tkL.Together = $togL; $tkL.Sensor.Tries = 1
+  # (2.56.4) Known by their times: «όλα μαζί» written before the log (made without it), or after it (made with it).
+  $tkL.Sensor.Path = $logL; $tkL.Together = $togL
+  [System.IO.File]::SetLastWriteTimeUtc($togL, [DateTime]::UtcNow.AddMinutes(-2)); [System.IO.File]::SetLastWriteTimeUtc($logL, [DateTime]::UtcNow.AddMinutes(-1))
   $late1 = $autoTL::RemakeForLateLog($tkL)
-  $tkL.Sensor.Tries = 0
+  [System.IO.File]::SetLastWriteTimeUtc($togL, [DateTime]::UtcNow)
   $late0 = $autoTL::RemakeForLateLog($tkL)
-  $tkL.Sensor.Tries = 2; $tkL.Together = [System.IO.Path]::Combine($dirL, 'not made.mp4')
+  $tkL.Together = [System.IO.Path]::Combine($dirL, 'not made.mp4')
   $lateN = $autoTL::RemakeForLateLog($tkL)
   $mapL = $a.GetType('Kinovea.ScreenManager.SwimLangEnglish', $true).GetField('Map', [System.Reflection.BindingFlags]'Static,NonPublic,Public').GetValue($null)
   $keyL = 'η καταγραφή δεν κατέβηκε ακόμα · ξαναδοκιμάζει μόνη της: φέρε τον αισθητήρα έξω από το νερό, κοντά στον υπολογιστή'
-  Check ($late1 -and (-not $late0) -and (-not $lateN) -and $mapL.ContainsKey($keyL)) ('«όλα μαζί» made again for a log of the sensor that came later: ' + $late1 + ' (one that came at once: ' + $late0 + ', «όλα μαζί» not made yet: ' + $lateN + '); the text of the row in English: ' + $mapL.ContainsKey($keyL))
+  Check ($late1 -and (-not $late0) -and (-not $lateN) -and $mapL.ContainsKey($keyL)) ('«όλα μαζί» made again for a log of the sensor that came after it: ' + $late1 + ' (made after the log: ' + $late0 + ', «όλα μαζί» not made yet: ' + $lateN + '); the text of the row in English: ' + $mapL.ContainsKey($keyL))
 } catch { Check $false ('«όλα μαζί» for a log of the sensor that came later: ' + (Cause $_.Exception)) }
 
 if ($fails -gt 0) { Write-Output ('si_ci: ' + $fails + ' checks failed'); exit 1 }

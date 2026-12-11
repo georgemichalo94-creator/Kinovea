@@ -350,7 +350,8 @@ public static class Steps
   finally { $tAtt.GetField('RetryEvery').SetValue($null, [TimeSpan]::FromSeconds(15)); $fake.DropFetches = 0 }
 
   # ---- 4c) (2.55.4) The videos of a recording first, then the log of its sensor: while a camera of the recording downloads by
-  # itself the log waits (the sensor closed already), then comes down; «all together» waits for the log of the sensor.
+  # itself the log waits (the sensor closed already), then comes down. (2.56.4) «all together» is made at once when the videos are
+  # down, without waiting for the log (made again with it when it comes).
   $tAuto = T 'SwimTakeAutoVideos'
   $tTog = T 'SwimTogetherAuto'
   $priv = [System.Reflection.BindingFlags]'NonPublic,Static'
@@ -376,14 +377,14 @@ public static class Steps
   $busyF = $tAuto.GetMethod('Busy').Invoke($null, @($takeF.Id))
   $waitsF = WaitFor { "" + $tAtt.GetProperty('Status').GetValue($null) -like '*πρώτα τα βίντεο*' } 30
   $tTog.GetMethod('VideosReady').Invoke($null, @($takeF.Id))
-  Start-Sleep -Milliseconds 1500
+  # (2.56.4) Made at once (here it cannot be: no video of it on the disk, so its problem says it was tried), the log not down yet.
+  $triedF = WaitFor { $tTog.GetMethod('ProblemOf').Invoke($null, @($takeF.Id)) -ne '' } 15
   $f = $tTakes.GetMethod('Find').Invoke($null, @($takeF.Id))
-  $notYet = $f.Sensor.Path -eq '' -and $tTog.GetMethod('WaitsForSensor').Invoke($null, @($takeF.Id))
+  $atOnce = $triedF -and $f.Sensor.Path -eq '' -and -not $tTog.GetMethod('WaitsForSensor').Invoke($null, @($takeF.Id))
   $camF.State = [Enum]::Parse((T 'SwimAutoVideoState'), 'Done')
   $downF = WaitFor { $x = $tTakes.GetMethod('Find').Invoke($null, @($takeF.Id)); $x.Sensor.Path -ne '' } 45
-  $togF = WaitFor { -not $tTog.GetMethod('WaitsForSensor').Invoke($null, @($takeF.Id)) -and $tTog.GetMethod('ProblemOf').Invoke($null, @($takeF.Id)) -ne '' } 30
   $queueF.Remove($takeF.Id) | Out-Null
-  Check ($gaveUp -and $busyF -and $waitsF -and $notYet -and $downF -and $togF) ('the videos first: the log waited while a camera of its recording downloaded (' + $waitsF + '), came down after it (' + $downF + '); «all together» waited for the log (' + $notYet + ') and was made after it (' + $togF + ')')
+  Check ($gaveUp -and $busyF -and $waitsF -and $atOnce -and $downF) ('the videos first: the log waited while a camera of its recording downloaded (' + $waitsF + '), came down after it (' + $downF + '); «all together» made at once when the videos were down, before the log (' + $atOnce + ')')
   $tAtt.GetMethod('SetAutoVideos').Invoke($null, @($false))
   $tTakes.GetProperty('Root').SetValue($null, $root)
 

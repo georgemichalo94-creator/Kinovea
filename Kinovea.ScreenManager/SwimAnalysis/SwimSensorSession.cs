@@ -454,7 +454,7 @@ namespace Kinovea.ScreenManager
         /// </summary>
         public Task<SwimSensorResult> SaveAsync(SwimSensorLogEntry entry, string path, CancellationToken token)
         {
-            return SaveAsync(entry, path, token, false);
+            return SaveAsync(entry, path, token, FetchTries, false);
         }
 
         /// <summary>
@@ -463,9 +463,19 @@ namespace Kinovea.ScreenManager
         /// pool (11.12.2026) the log came at 1–2 kB/s with its link dropping while the athlete was in the water, at 21 kB/s in 5 s near
         /// the computer.
         /// </summary>
-        public async Task<SwimSensorResult> SaveAsync(SwimSensorLogEntry entry, string path, CancellationToken token, bool probe)
+        public Task<SwimSensorResult> SaveAsync(SwimSensorLogEntry entry, string path, CancellationToken token, bool probe)
         {
-            int tries = probe ? 1 : FetchTries;
+            return SaveAsync(entry, path, token, probe ? 1 : FetchTries, probe);
+        }
+
+        /// <summary>
+        /// (2.56.4) `tries` fetches at most; `slowEndsEach`: each fetch ends when it comes slower than FirstFetchSlowRate FirstFetchSlowAfter
+        /// after its data began (not only the first of several), and a log that did not come whole lets its link go (the sensor stops
+        /// sending it: the next try starts on a link made again, which near the computer comes at full speed).
+        /// </summary>
+        public async Task<SwimSensorResult> SaveAsync(SwimSensorLogEntry entry, string path, CancellationToken token, int tries, bool slowEndsEach)
+        {
+            tries = Math.Max(1, tries);
             SwimSensorResult result = new SwimSensorResult { Path = path, Entry = entry };
             lock (sync)
             {
@@ -518,7 +528,7 @@ namespace Kinovea.ScreenManager
                         try
                         {
                             why = await talk.FetchIntoAsync(entry.Id, log, new Counter(this), FetchStall,
-                                attempt == 1 && (probe || tries > 1) ? FirstFetchSlowAfter : TimeSpan.Zero, FirstFetchSlowRate, token).ConfigureAwait(false);
+                                (attempt == 1 && tries > 1) || slowEndsEach ? FirstFetchSlowAfter : TimeSpan.Zero, FirstFetchSlowRate, token).ConfigureAwait(false);
                         }
                         finally
                         {
@@ -560,7 +570,12 @@ namespace Kinovea.ScreenManager
             }
 
             if (why != null)
+            {
+                // (2.56.4) The sensor goes on sending what was asked last: its link let go (made again at the next try).
+                if (slowEndsEach)
+                    device.Disconnect();
                 return Fail(result, "fetch: " + why, SwimLang.T("η καταγραφή δεν κατέβηκε ολόκληρη"));
+            }
 
             byte[] bytes = log.ToArray();
 
@@ -599,7 +614,13 @@ namespace Kinovea.ScreenManager
         /// (2.55.4) A link lost in a download made again, the screen left as it is: a sensor connected stays awake for the next
         /// recording (one without a link sleeps after a minute and must be woken by hand). True when connected.
         /// </summary>
-        public async Task<bool> KeepAsync(CancellationToken token)
+        public Task<bool> KeepAsync(CancellationToken token)
+        {
+            return KeepAsync(ConnectWait, token);
+        }
+
+        /// <summary>(2.56.4) The same, listening `wait` at most (the tries by themselves: a sensor in the water is tried again a little later).</summary>
+        public async Task<bool> KeepAsync(TimeSpan wait, CancellationToken token)
         {
             if (device.IsConnected)
                 return true;
@@ -607,7 +628,7 @@ namespace Kinovea.ScreenManager
             if (logging)
                 return false;
 
-            string why = await ReachAsync(ConnectWait, token).ConfigureAwait(false);
+            string why = await ReachAsync(wait, token).ConfigureAwait(false);
             Note(why == null ? "connected again, to keep it awake" : "not connected again: " + why);
             return why == null;
         }

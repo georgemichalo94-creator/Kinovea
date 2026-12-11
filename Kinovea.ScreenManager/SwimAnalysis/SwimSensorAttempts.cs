@@ -129,8 +129,18 @@ namespace Kinovea.ScreenManager
         private static DateTime retrySince = DateTime.MinValue;
         private static int retryRounds;
 
-        /// <summary>(2.56.3) How often a log that did not come whole is tried again by itself (shorter in the checks).</summary>
-        public static TimeSpan RetryEvery = TimeSpan.FromSeconds(15);
+        /// <summary>(2.56.3) How often a log that did not come whole is tried again by itself (shorter in the checks). (2.56.4) 10 s.</summary>
+        public static TimeSpan RetryEvery = TimeSpan.FromSeconds(10);
+
+        /// <summary>(2.56.4) How long a try by itself listens for a sensor without a link (in the water: tried again at the next one).</summary>
+        public static TimeSpan RetryReach = TimeSpan.FromSeconds(6);
+
+        /// <summary>
+        /// (2.56.4) How a log is fetched: a round of FetchTries fetches, the first ended when slow («Σύνδεση τώρα», every RetryRoundEvery-th
+        /// try by itself); a quick round, each fetch ended when slow (after the stop: the athlete is often still in the water); one short
+        /// fetch ended when slow (the tries by themselves).
+        /// </summary>
+        private enum FetchWay { Round, Quick, Probe }
 
         /// <summary>(2.56.3) How long after its last failed round it is tried again by itself.</summary>
         public static TimeSpan RetryFor = TimeSpan.FromMinutes(20);
@@ -583,7 +593,7 @@ namespace Kinovea.ScreenManager
             {
                 List<SwimSensorLogEntry> entries = await s.LogsAsync(CancellationToken.None).ConfigureAwait(false);
                 if (entries != null)
-                    await FetchPendingAsync(s, entries, false, false).ConfigureAwait(false);
+                    await FetchPendingAsync(s, entries, false, FetchWay.Round).ConfigureAwait(false);
             }
 
             // (2.55.3) Connected (at «Σύνδεση τώρα»): its logbook emptied when none of its logs is waited for.
@@ -786,7 +796,7 @@ namespace Kinovea.ScreenManager
                 // (2.55.4) The videos of the recording first (Wi-Fi), then the log of its sensor (Bluetooth): one at a time on the radio
                 // of the computer (at the pool, the two together, the log came at 1 kB/s and its link dropped).
                 await WaitVideosAsync(takeId).ConfigureAwait(false);
-                await FetchPendingAsync(s, entries, false, false).ConfigureAwait(false);
+                await FetchPendingAsync(s, entries, false, FetchWay.Quick).ConfigureAwait(false);
 
                 // (2.55.3) All its logs on the computer: its logbook emptied, so that the next stop finds its log in one answer.
                 if (Volatile.Read(ref startsWaiting) == 0)
@@ -828,10 +838,11 @@ namespace Kinovea.ScreenManager
         /// <summary>
         /// The logs of this sensor on it and not downloaded yet, the latest recording first; a recording that starts stops the
         /// download (they come down after it). (2.56.3) `byItself`: tried again by itself (RetryJob), the time of the tries not counted
-        /// again from now; `probe`: one short fetch (a slow one ends at once), and none after the first that does not come.
+        /// again from now; a short fetch (FetchWay.Probe): none after the first that does not come.
         /// </summary>
-        private static async Task FetchPendingAsync(SwimSensorSession s, List<SwimSensorLogEntry> entries, bool byItself, bool probe)
+        private static async Task FetchPendingAsync(SwimSensorSession s, List<SwimSensorLogEntry> entries, bool byItself, FetchWay way)
         {
+            bool probe = way == FetchWay.Probe;
             List<SwimTake> pending = SwimGoProTakes.Takes
                 .Where(t => t.Sensor != null && t.Sensor.Pending && t.Sensor.Name == s.Name)
                 .OrderByDescending(t => t.Start)
@@ -864,7 +875,7 @@ namespace Kinovea.ScreenManager
 
                         try
                         {
-                            result = await s.SaveAsync(entry, path, cts.Token, probe).ConfigureAwait(false);
+                            result = await s.SaveAsync(entry, path, cts.Token, probe ? 1 : s.FetchTries, way != FetchWay.Round).ConfigureAwait(false);
                         }
                         finally
                         {
@@ -1018,7 +1029,7 @@ namespace Kinovea.ScreenManager
                     if (Volatile.Read(ref startsWaiting) > 0)
                         cts.Cancel();
 
-                    if (!s.IsConnected && !await s.KeepAsync(cts.Token).ConfigureAwait(false))
+                    if (!s.IsConnected && !await s.KeepAsync(RetryReach, cts.Token).ConfigureAwait(false))
                         return;
 
                     entries = await s.LogsAsync(cts.Token).ConfigureAwait(false);
@@ -1041,7 +1052,7 @@ namespace Kinovea.ScreenManager
             lock (locker)
                 round = ++retryRounds;
 
-            await FetchPendingAsync(s, entries, true, round % RetryRoundEvery != 0).ConfigureAwait(false);
+            await FetchPendingAsync(s, entries, true, round % RetryRoundEvery != 0 ? FetchWay.Probe : FetchWay.Round).ConfigureAwait(false);
             if (Waited(s.Name).Count == 0)
             {
                 StopRetries();

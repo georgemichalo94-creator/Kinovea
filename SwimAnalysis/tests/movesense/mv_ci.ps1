@@ -420,6 +420,26 @@ public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorDevice
     Check ((-not $r13.Ok) -and $f13 -eq 1 -and $sec13 -lt 8 -and @($n13 | Where-Object { "$_" -like 'fetch 1: slow*' }).Count -eq 1 -and $saved13 -and $d13.Fetches -eq 2 -and -not $tSensors.GetProperty('Downloading').GetValue($null)) ('a short fetch tried again by itself: a slow one ended after ' + [Math]::Round($sec13, 1) + ' s in one fetch, the next short one whole (' + ($n13 -join '; ') + ')')
   } catch { Check $false ('a short fetch tried again by itself: ' + (Cause $_.Exception)) }
 
+  # (2.56.4) A quick round (after the stop: the athlete often still in the water): each fetch ended when slow, not only the first; a
+  # link made again for the next one, which near the computer brings it whole.
+  try {
+    $d14 = New-Object FakeMovesense
+    $d14.Log = $bytes; $d14.Reboots = $true; $d14.Connected = $false; $d14.SlowFetches = 2; $d14.SlowPauseMs = 300
+    $s14 = [Activator]::CreateInstance($tSession, [object[]]@($d14.psobject.BaseObject))
+    $s14.RestartPause = [TimeSpan]::FromMilliseconds(300); $s14.ConnectWait = [TimeSpan]::FromSeconds(5); $s14.RefetchPause = [TimeSpan]::FromMilliseconds(100)
+    $s14.FetchStall = [TimeSpan]::FromSeconds(5); $s14.FetchTries = 4
+    $null = $s14.StartAsync($none).Result
+    $entries14 = @($s14.CloseAsync($none).Result)
+    $e14 = $entries14[$entries14.Count - 1]
+    $o14 = [System.IO.Path]::Combine($dir, 'quick14-' + [Guid]::NewGuid().ToString('N') + '.sbem')
+    $t14 = [DateTime]::UtcNow
+    $r14 = $s14.SaveAsync($e14, $o14, $none, 4, $true).Result
+    $sec14 = ([DateTime]::UtcNow - $t14).TotalSeconds
+    $saved14 = $r14.Ok -and [System.IO.File]::Exists($o14) -and [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($o14)) -eq [Convert]::ToBase64String($bytes)
+    $n14 = @($s14.Notes | Where-Object { "$_" -like 'fetch*' })
+    Check ($saved14 -and $d14.Fetches -eq 3 -and @($n14 | Where-Object { "$_" -like 'fetch [12]: slow*' }).Count -eq 2 -and @($n14 | Where-Object { "$_" -like 'fetch 3: whole*' }).Count -eq 1 -and $sec14 -lt 20) ('a quick round: each slow fetch ended (' + ($n14 -join '; ') + '), saved whole in ' + [Math]::Round($sec14, 1) + ' s')
+  } catch { Check $false ('a quick round: ' + (Cause $_.Exception)) }
+
   # The hold of the videos: waited for while a log comes down, at most as long as asked.
   $hold = $tSensors.GetMethod('Download').Invoke($null, $null)
   $busy = $tSensors.GetProperty('Downloading').GetValue($null)

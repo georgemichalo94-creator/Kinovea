@@ -1078,38 +1078,49 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>
-        /// (2.55.4) All the videos of a recording came down: «all together» now, or once the log of its sensor is down when it is still
-        /// coming (its stop not done yet, or its download going on). A log that did not come whole the first time is not waited for.
+        /// (2.55.4) All the videos of a recording came down: «all together» now. (2.56.4) At once, without waiting for the log of its sensor
+        /// (it waited while the athlete was still in the water, 11.12.2026): the athlete sees the videos right away; the log, when it comes
+        /// (the athlete out of the water, near the computer), makes it again with the sensor and shows it (SensorSaved).
         /// </summary>
         public static void VideosReady(string takeId)
         {
-            if (!SensorComing(takeId))
-            {
-                Enqueue(takeId);
-                return;
-            }
-
-            lock (locker)
-            {
-                if (!waitingSensor.ContainsKey(takeId))
-                    waitingSensor[takeId] = DateTime.UtcNow;
-
-                if (sensorTimer == null)
-                    sensorTimer = new Timer(_ => CheckSensors(), null, 15000, 15000);
-            }
-
-            log.WarnFormat("«All together» of the recording {0} waits for the log of its motion sensor.", takeId);
-            Raise();
+            if (SensorComing(takeId))
+                log.WarnFormat("«All together» of the recording {0} made at once: made again with the log of its motion sensor when it comes.", takeId);
+            Enqueue(takeId);
         }
 
         /// <summary>
-        /// (2.56.3) «Όλα μαζί» of a recording made again for the log of its sensor that came later (its first download did not come whole:
-        /// tried again by itself, after the next stop or at «Σύνδεση τώρα»): made already without it, the log there now.
+        /// (2.56.3) «Όλα μαζί» of a recording made again for the log of its sensor that came later: made already without it (before the log
+        /// was written), the log there now. (2.56.4) Known by their times: «όλα μαζί» made before the log was saved.
         /// </summary>
         public static bool RemakeForLateLog(SwimTake take)
         {
-            return take != null && take.Sensor != null && take.Sensor.Tries > 0 && !string.IsNullOrEmpty(take.Sensor.Path) && File.Exists(take.Sensor.Path) &&
-                !string.IsNullOrEmpty(take.Together) && File.Exists(take.Together);
+            try
+            {
+                return take != null && take.Sensor != null && !string.IsNullOrEmpty(take.Sensor.Path) && File.Exists(take.Sensor.Path) &&
+                    !string.IsNullOrEmpty(take.Together) && File.Exists(take.Together) &&
+                    File.GetLastWriteTimeUtc(take.Together) < File.GetLastWriteTimeUtc(take.Sensor.Path);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>(2.56.4) The most recent recording (the last one started): its «όλα μαζί» made again for its sensor is shown.</summary>
+        private static bool Latest(SwimTake take)
+        {
+            if (take == null)
+                return false;
+
+            SwimTake last = null;
+            foreach (SwimTake t in SwimGoProTakes.Takes)
+            {
+                if (last == null || t.Start >= last.Start)
+                    last = t;
+            }
+
+            return last != null && last.Id == take.Id;
         }
 
         /// <summary>(2.56.3) A log of the sensor saved (on the thread of the sensor): «όλα μαζί» made again quietly when it was made without it.</summary>
@@ -1118,16 +1129,24 @@ namespace Kinovea.ScreenManager
             try
             {
                 SwimTake take = SwimGoProTakes.Find(takeId);
-                bool makingNow;
+                bool makingNow, inLine;
                 lock (locker)
+                {
                     makingNow = making.ContainsKey(takeId);
+                    inLine = queue.Contains(takeId);
+                }
 
-                // Being made now without it (begun before the log came): made again after it.
-                if (!RemakeForLateLog(take) && !(makingNow && take != null && take.Sensor != null && take.Sensor.Tries > 0))
+                // In line and not begun: made with the log. Being made now without it (begun before the log came): made again after it.
+                if (inLine && !makingNow)
+                    return;
+                if (!RemakeForLateLog(take) && !makingNow)
                     return;
 
-                log.WarnFormat("«All together» of the recording {0} made again with the log of its sensor, which came later.", takeId);
-                Again(takeId, true);
+                // (2.56.4) The most recent recording: shown (the athlete out of the water, the clicks of the distances next); an older
+                // one quietly (the window shows a newer recording).
+                bool latest = Latest(take);
+                log.WarnFormat("«All together» of the recording {0} made again with the log of its sensor, which came later{1}.", takeId, latest ? ": shown" : "");
+                Again(takeId, !latest, latest);
             }
             catch (Exception e)
             {

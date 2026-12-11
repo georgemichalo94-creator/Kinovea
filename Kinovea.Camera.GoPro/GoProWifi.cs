@@ -186,14 +186,20 @@ namespace Kinovea.Camera.GoPro
             uint lastError = 0;
             bool restarted = restartNetwork == null;
             long restartTime = 0;
+            long heardAt = -1;
             while (watch.ElapsedMilliseconds < timeoutMs + held + restartTime && !token.IsCancellationRequested)
             {
                 if (CurrentProfile(used) == ssid)
                 {
                     // (2.55.4) At the level the daily keeps (WARN): the link to the camera (its channel and band, its signal).
-                    log.WarnFormat("On the Wi-Fi of the camera after {0} ms ({1}; \"{2}\", the only adapter: {3}).", watch.ElapsedMilliseconds, LinkText(used), AdapterName, SharedAdapter);
+                    // (2.56.4) And when its network was first heard (how much of the join is Windows joining after it is heard).
+                    log.WarnFormat("On the Wi-Fi of the camera after {0} ms ({1}; \"{2}\", the only adapter: {3}; its network heard after {4}).", watch.ElapsedMilliseconds, LinkText(used), AdapterName, SharedAdapter,
+                        heardAt >= 0 ? heardAt + " ms" : "?");
                     return null;
                 }
+
+                if (heardAt < 0 && IsHeard(ssid))
+                    heardAt = watch.ElapsedMilliseconds;
 
                 // (2.55.4) No scan and no join while a motion sensor gives its log by Bluetooth (2 minutes at most): the radio for it.
                 if (MotionSensors.Downloading && held < 120000)
