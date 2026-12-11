@@ -1512,6 +1512,45 @@ try {
   Check ($missingK.Count -eq 0) ('the English of the bar of the clicks (' + $missingK.Count + ' missing: ' + ($missingK -join ' | ') + ')')
 } catch { Check $false ('the clicks of the distances: ' + (Cause $_.Exception)) }
 
+# ---- (2.56.2) A «όλα μαζί» replaced for the clicks stays when it has an analysis of its own (its .swim.json, its copy in the
+# settings folder, its folder of exports): what was analysed on it is not left without its video; the others go once nothing has
+# them open. The file of the recordings held a moment (put in its place by its writer) is read again, not taken as empty.
+try {
+  $flagsS = [System.Reflection.BindingFlags]'Static,NonPublic'
+  $dirS = [System.IO.Path]::Combine($work, 'superseded')
+  New-Item -ItemType Directory -Force -Path $dirS | Out-Null
+  $keptS = [System.IO.Path]::Combine($dirS, 'kept_Όλα μαζί.mp4')
+  $goneS = [System.IO.Path]::Combine($dirS, 'gone_Όλα μαζί.mp4')
+  $folderS = [System.IO.Path]::Combine($dirS, 'folder_Όλα μαζί.mp4')
+  foreach ($p in @($keptS, $goneS, $folderS)) { [System.IO.File]::WriteAllBytes($p, [byte[]]@(0)) }
+  $managerT = $a.GetType('Kinovea.ScreenManager.SwimAnalysisManager', $true)
+  $has0 = $managerT::HasAnalysis($keptS)
+  [System.IO.File]::WriteAllText($keptS + '.swim.json', '{}')
+  New-Item -ItemType Directory -Force -Path ($folderS + '.swim') | Out-Null
+  $has1 = $managerT::HasAnalysis($keptS); $has2 = $managerT::HasAnalysis($folderS); $has3 = $managerT::HasAnalysis($goneS)
+  $autoT = $a.GetType('Kinovea.ScreenManager.SwimTogetherAuto', $true)
+  $listS = $autoT.GetField('superseded', $flagsS).GetValue($null)
+  foreach ($p in @($keptS, $goneS, $folderS)) { $listS.Add((New-Object 'System.Collections.Generic.KeyValuePair[string,datetime]' -ArgumentList $p, ([DateTime]::UtcNow))) }
+  $null = $autoT.GetMethod('CleanSuperseded', $flagsS).Invoke($null, [object[]]@())
+  Check ((-not $has0) -and $has1 -and $has2 -and (-not $has3) -and [System.IO.File]::Exists($keptS) -and [System.IO.File]::Exists($folderS) -and (-not [System.IO.File]::Exists($goneS)) -and $listS.Count -eq 0) ('«όλα μαζί» replaced for the clicks: kept with an analysis of its own (its .swim.json: ' + [System.IO.File]::Exists($keptS) + ', its folder .swim: ' + [System.IO.File]::Exists($folderS) + '), the one without it deleted (' + (-not [System.IO.File]::Exists($goneS)) + '), none left to look at (' + $listS.Count + ')')
+
+  $takesS = $a.GetType('Kinovea.ScreenManager.SwimGoProTakes', $true)
+  $countS = @($takesS::Takes).Count
+  $takesS::Save()
+  $fileS = [string]$takesS.GetProperty('FilePath', $flagsS).GetValue($null)
+  $tryS = $takesS.GetMethod('TryLoad', $flagsS)
+  $heldS = $null; $freeS = $null; $argsH = [object[]]@($null); $argsF = [object[]]@($null); $msS = -1
+  $fsS = New-Object System.IO.FileStream($fileS, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+  try {
+    $watchS = [System.Diagnostics.Stopwatch]::StartNew()
+    $heldS = $tryS.Invoke($null, $argsH)
+    $msS = $watchS.ElapsedMilliseconds
+  } finally { $fsS.Dispose() }
+  $freeS = $tryS.Invoke($null, $argsF)
+  $nS = if ($null -ne $argsF[0]) { $argsF[0].Takes.Count } else { -1 }
+  Check ((-not $heldS) -and $null -eq $argsH[0] -and $msS -ge 400 -and $freeS -and $nS -eq $countS) ('the file of the recordings held by its writer: not read as empty (tried again for ' + $msS + ' ms, then «not read»: the recordings read before stay), read whole once free (' + $nS + ' of ' + $countS + ')')
+} catch { Check $false ('the analysed «όλα μαζί» and the file of the recordings: ' + (Cause $_.Exception)) }
+
 if ($fails -gt 0) { Write-Output ('si_ci: ' + $fails + ' checks failed'); exit 1 }
 Write-Output 'si_ci ok: a sensor on the hips gives the speed, the events, the strokes, the kicks and the roll of fictional attempts'
 exit 0

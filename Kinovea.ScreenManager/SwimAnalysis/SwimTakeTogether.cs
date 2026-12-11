@@ -1034,6 +1034,16 @@ namespace Kinovea.ScreenManager
 
             foreach (KeyValuePair<string, DateTime> s in list)
             {
+                // (2.56.2) A video with an analysis of its own beside it (its .swim.json, its .swim folder) stays, with its PDF: what was
+                // analysed on it is not left without its video.
+                if (SwimAnalysisManager.HasAnalysis(s.Key))
+                {
+                    log.WarnFormat("«All together» replaced for the clicks kept: it has an analysis of its own.");
+                    lock (locker)
+                        superseded.Remove(s);
+                    continue;
+                }
+
                 string pdf = SwimSensorReport.OutputPath(s.Key);
                 bool gone = true;
                 foreach (string path in new[] { s.Key, pdf })

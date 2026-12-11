@@ -109,11 +109,28 @@ namespace Kinovea.Camera.GoPro
                 GoProWifi w = wifi;
                 string ssid = credentials[0];
                 string password = credentials[1];
-                string error = await Task.Run(() => w.Join(ssid, password, 30000, token)).ConfigureAwait(false);
+                // (2.56.2) Its network not on the air 12 s after the join began: its Wi-Fi off and on again by Bluetooth, once.
+                Func<bool> restart = () =>
+                {
+                    if (device.RecordingAsked || token.IsCancellationRequested)
+                        return false;
+
+                    bool off = device.SetWifiAsync(false).GetAwaiter().GetResult();
+                    Thread.Sleep(2000);
+                    bool takenAgain = device.SetDownloadWifiAsync().GetAwaiter().GetResult();
+                    bool onAgain = takenAgain && device.WaitWifiOnAsync(8000, token).GetAwaiter().GetResult();
+                    log.WarnFormat("GoPro {0:X12} videos: its network not heard: its Wi-Fi off ({1}), on again ({2}, said on {3}).", device.Address, off, takenAgain, onAgain);
+                    return onAgain;
+                };
+
+                string error = await Task.Run(() => w.Join(ssid, password, 30000, token, restart)).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 if (error != null)
                 {
-                    log.WarnFormat("GoPro {0:X12} videos: the computer did not join its Wi-Fi.", device.Address);
+                    // (2.56.2) What the camera says of itself then (a HERO9 that ran low or hot may say its Wi-Fi is on without sending it).
+                    GoProState state = device.Snapshot("");
+                    log.WarnFormat(CultureInfo.InvariantCulture, "GoPro {0:X12} videos: the computer did not join its Wi-Fi (the camera says: Wi-Fi on {1}, battery {2} %, hot {3}, cold {4}, busy {5}).",
+                        device.Address, state.WifiOn, state.BatteryPercent, state.Hot, state.Cold, state.Busy);
                     return error;
                 }
 

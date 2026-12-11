@@ -4416,6 +4416,22 @@ namespace Kinovea.ScreenManager
             return Path.Combine(Software.SettingsDirectory, "SwimAnalysis", name + "." + hash + ".swim.json");
         }
 
+        /// <summary>(2.56.2) A video with an analysis of its own: its file beside it or in the settings folder, or its folder of exports.</summary>
+        public static bool HasAnalysis(string videoPath)
+        {
+            if (string.IsNullOrEmpty(videoPath))
+                return false;
+
+            try
+            {
+                return File.Exists(videoPath + ".swim.json") || File.Exists(FallbackPath(videoPath)) || Directory.Exists(videoPath + ".swim");
+            }
+            catch (Exception)
+            {
+                return true;
+            }
+        }
+
         private void EnsureForm(bool activate)
         {
             if (form == null || form.IsDisposed)

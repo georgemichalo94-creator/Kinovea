@@ -432,11 +432,14 @@ namespace Kinovea.ScreenManager
                     {
                         // (2.56.0) The window of the videos «Προβολή Swim» is another Kinovea: the file of the recordings is written by the
                         // window of the cameras, read again here when it changed (the recordings made after this window opened).
+                        // (2.56.2) A reading that fails (the file being put in its place just then) keeps the recordings read before, and
+                        // is tried again a second later: before, an empty list took their place until the file changed again.
                         stampCheckedAt = DateTime.UtcNow;
                         DateTime now = FileStamp();
-                        if (now != DateTime.MinValue && now != loadedStamp)
+                        SwimTakeLog fresh;
+                        if (now != DateTime.MinValue && now != loadedStamp && TryLoad(out fresh))
                         {
-                            data = Load();
+                            data = fresh;
                             loadedStamp = now;
                         }
                     }
@@ -463,34 +466,76 @@ namespace Kinovea.ScreenManager
 
         private static SwimTakeLog Load()
         {
+            SwimTakeLog loaded;
+            return TryLoad(out loaded) ? loaded : new SwimTakeLog();
+        }
+
+        /// <summary>
+        /// (2.56.2) The file of the recordings read (none yet: an empty list); false when it is there but could not be read. A file held
+        /// a moment (put in its place by its writer, looked at by an antivirus) is read again up to 10 times, 50 ms apart.
+        /// </summary>
+        private static bool TryLoad(out SwimTakeLog result)
+        {
+            result = null;
+            string text = null;
+            for (int attempt = 0; text == null; attempt++)
+            {
+                try
+                {
+                    if (!File.Exists(FilePath))
+                    {
+                        result = new SwimTakeLog();
+                        return true;
+                    }
+
+                    text = File.ReadAllText(FilePath, Encoding.UTF8);
+                }
+                catch (IOException e)
+                {
+                    if (attempt >= 9)
+                    {
+                        log.Error("Could not read the recordings of the GoPro cameras.", e);
+                        return false;
+                    }
+
+                    System.Threading.Thread.Sleep(50);
+                }
+                catch (Exception e)
+                {
+                    log.Error("Could not read the recordings of the GoPro cameras.", e);
+                    return false;
+                }
+            }
+
             try
             {
-                if (File.Exists(FilePath))
+                SwimTakeLog loaded = JsonConvert.DeserializeObject<SwimTakeLog>(text);
+                if (loaded != null)
                 {
-                    SwimTakeLog loaded = JsonConvert.DeserializeObject<SwimTakeLog>(File.ReadAllText(FilePath, Encoding.UTF8));
-                    if (loaded != null)
-                    {
-                        if (loaded.Next == null)
-                            loaded.Next = new SwimTakeDetails();
+                    if (loaded.Next == null)
+                        loaded.Next = new SwimTakeDetails();
 
-                        if (loaded.Takes == null)
-                            loaded.Takes = new List<SwimTake>();
+                    if (loaded.Takes == null)
+                        loaded.Takes = new List<SwimTake>();
 
-                        if (loaded.FileSerials == null)
-                            loaded.FileSerials = new Dictionary<string, string>();
+                    if (loaded.FileSerials == null)
+                        loaded.FileSerials = new Dictionary<string, string>();
 
-                        // A new day: the date of the details is today's.
-                        loaded.Next.Date = DateTime.Now.ToString("d.M.yyyy", CultureInfo.InvariantCulture);
-                        return loaded;
-                    }
+                    // A new day: the date of the details is today's.
+                    loaded.Next.Date = DateTime.Now.ToString("d.M.yyyy", CultureInfo.InvariantCulture);
+                    result = loaded;
+                    return true;
                 }
             }
             catch (Exception e)
             {
                 log.Error("Could not read the recordings of the GoPro cameras.", e);
+                return false;
             }
 
-            return new SwimTakeLog();
+            // An empty file: an empty list.
+            result = new SwimTakeLog();
+            return true;
         }
 
         public static void Save()

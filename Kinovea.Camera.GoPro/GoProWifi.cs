@@ -139,6 +139,19 @@ namespace Kinovea.Camera.GoPro
         /// </summary>
         public string Join(string ssid, string password, int timeoutMs, CancellationToken token)
         {
+            return Join(ssid, password, timeoutMs, token, null);
+        }
+
+        /// <summary>After this long without the network of the camera heard, its Wi-Fi is turned off and on again once (restartNetwork).</summary>
+        public const int RestartAfterMs = 12000;
+
+        /// <summary>
+        /// (Swim 2.56.2) As above; `restartNetwork`: turns the Wi-Fi of the camera off and on again (by Bluetooth), asked once when its
+        /// network is still not heard RestartAfterMs after the join began (11.12.2026: a HERO9 said its Wi-Fi was on, its network was not
+        /// on the air at all for an hour), the join going on after it.
+        /// </summary>
+        public string Join(string ssid, string password, int timeoutMs, CancellationToken token, Func<bool> restartNetwork)
+        {
             uint negotiated;
             uint error = WlanOpenHandle(ClientVersion, IntPtr.Zero, out negotiated, out handle);
             if (error != 0)
@@ -171,7 +184,9 @@ namespace Kinovea.Camera.GoPro
             long nextAttempt = 0;
             long held = 0;
             uint lastError = 0;
-            while (watch.ElapsedMilliseconds < timeoutMs + held && !token.IsCancellationRequested)
+            bool restarted = restartNetwork == null;
+            long restartTime = 0;
+            while (watch.ElapsedMilliseconds < timeoutMs + held + restartTime && !token.IsCancellationRequested)
             {
                 if (CurrentProfile(used) == ssid)
                 {
@@ -185,6 +200,31 @@ namespace Kinovea.Camera.GoPro
                 {
                     Thread.Sleep(300);
                     held += 300;
+                    continue;
+                }
+
+                // (2.56.2) Its network still not on the air: the Wi-Fi of the camera off and on again, once; the time it takes added.
+                if (!restarted && watch.ElapsedMilliseconds >= RestartAfterMs + held)
+                {
+                    restarted = true;
+                    if (IsHeard(ssid))
+                        continue;
+
+                    log.WarnFormat("The Wi-Fi of the camera not heard after {0} ms ({1}): turned off and on again.", watch.ElapsedMilliseconds, OthersText(ssid));
+                    long before = watch.ElapsedMilliseconds;
+                    bool again = false;
+                    try
+                    {
+                        again = restartNetwork();
+                    }
+                    catch (Exception e)
+                    {
+                        log.Error("The Wi-Fi of the camera could not be turned off and on again.", e);
+                    }
+
+                    restartTime += watch.ElapsedMilliseconds - before;
+                    nextAttempt = watch.ElapsedMilliseconds;
+                    log.WarnFormat("The Wi-Fi of the camera turned off and on again in {0} ms (said on: {1}).", watch.ElapsedMilliseconds - before, again);
                     continue;
                 }
 
@@ -220,8 +260,8 @@ namespace Kinovea.Camera.GoPro
                 return null;
 
             // (2.55.4) Why not, at the level the daily keeps: whether the computer hears the network of the camera at all (its band).
-            log.WarnFormat("Did not join the Wi-Fi of the camera in {0} s (\"{1}\", the only adapter: {2}, last error {3}; its network {4}).",
-                timeoutMs / 1000, AdapterName, SharedAdapter, lastError, Heard(ssid));
+            log.WarnFormat("Did not join the Wi-Fi of the camera in {0} s (\"{1}\", the only adapter: {2}, last error {3}; its network {4}; {5}).",
+                timeoutMs / 1000, AdapterName, SharedAdapter, lastError, Heard(ssid), OthersText(ssid));
 
             return GoProText.T("ο υπολογιστής δεν μπήκε στο Wi-Fi της κάμερας σε " + (timeoutMs / 1000) + " s: δες αν το Wi-Fi του υπολογιστή είναι ανοιχτό.",
                 "the computer did not join the Wi-Fi of the camera within " + (timeoutMs / 1000) + " s: check that the Wi-Fi of the computer is on.");
@@ -455,6 +495,57 @@ namespace Kinovea.Camera.GoPro
             {
                 log.Debug("Could not read the link to the camera.", e);
                 return "?";
+            }
+        }
+
+        /// <summary>(2.56.2) The network of the camera is in the list of the networks heard.</summary>
+        private bool IsHeard(string ssid)
+        {
+            return Heard(ssid).StartsWith("heard", StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// (2.56.2) What else is heard, for the log (no names): how many networks named as the networks of GoPro cameras ("GP" and digits),
+        /// and whether one of them has a name close to that of this camera (another name than the one it gave by Bluetooth).
+        /// </summary>
+        private string OthersText(string ssid)
+        {
+            IntPtr list = IntPtr.Zero;
+            try
+            {
+                if (WlanGetAvailableNetworkList(handle, ref used, 0, IntPtr.Zero, out list) != 0 || list == IntPtr.Zero)
+                    return "the others not listed";
+
+                int count = Marshal.ReadInt32(list, 0), gopro = 0, close = 0;
+                string wanted = (ssid ?? "").Trim().ToUpperInvariant();
+                for (int i = 0; i < count; i++)
+                {
+                    IntPtr item = IntPtr.Add(list, 8 + i * AvailableNetworkSize);
+                    int length = Marshal.ReadInt32(item, 512);
+                    if (length <= 0 || length > 32)
+                        continue;
+
+                    byte[] seen = new byte[length];
+                    Marshal.Copy(IntPtr.Add(item, 516), seen, 0, length);
+                    string name = Encoding.UTF8.GetString(seen).Trim().ToUpperInvariant();
+                    if ((name.Length >= 4 && name.StartsWith("GP", StringComparison.Ordinal) && char.IsDigit(name[2])) || name.Contains("GOPRO") || name.Contains("HERO"))
+                        gopro++;
+                    if (name != wanted && wanted.Length >= 4 && name.Length >= 4 && (name.Contains(wanted) || wanted.Contains(name) ||
+                        (name.Length >= 6 && wanted.Length >= 6 && name.Substring(name.Length - 4) == wanted.Substring(wanted.Length - 4))))
+                        close++;
+                }
+
+                return string.Format(System.Globalization.CultureInfo.InvariantCulture, "networks of GoPro cameras heard: {0}, with a name close to its own: {1}", gopro, close);
+            }
+            catch (Exception e)
+            {
+                log.Debug("Could not list the networks heard.", e);
+                return "the others ?";
+            }
+            finally
+            {
+                if (list != IntPtr.Zero)
+                    WlanFreeMemory(list);
             }
         }
 
