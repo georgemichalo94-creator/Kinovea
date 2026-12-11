@@ -96,6 +96,14 @@ namespace Kinovea.ScreenManager
         public TimeSpan FetchBudget = TimeSpan.FromMinutes(3);
         public TimeSpan RefetchPause = TimeSpan.FromSeconds(1);
 
+        /// <summary>
+        /// (2.56.0) The first fetch slower than FirstFetchSlowRate (bytes/s) FirstFetchSlowAfter after its data began ends and is fetched
+        /// again on a link made again (11.12.2026: the first came at 0.7 kB/s for a minute, the next at 21 kB/s in 5 s). The next ones go on
+        /// at any rate (a sensor far away is slow on every link).
+        /// </summary>
+        public TimeSpan FirstFetchSlowAfter = TimeSpan.FromSeconds(3);
+        public double FirstFetchSlowRate = 5 * 1024;
+
         /// <summary>(2.55.3) The logbook of the sensor is known empty: emptied (or found empty) by this session, nothing recorded since.</summary>
         public bool LogbookEmpty { get; private set; }
 
@@ -497,7 +505,8 @@ namespace Kinovea.ScreenManager
                         string link;
                         try
                         {
-                            why = await talk.FetchIntoAsync(entry.Id, log, new Counter(this), FetchStall, token).ConfigureAwait(false);
+                            why = await talk.FetchIntoAsync(entry.Id, log, new Counter(this), FetchStall,
+                                attempt == 1 && FetchTries > 1 ? FirstFetchSlowAfter : TimeSpan.Zero, FirstFetchSlowRate, token).ConfigureAwait(false);
                         }
                         finally
                         {

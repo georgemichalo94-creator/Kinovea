@@ -450,7 +450,18 @@ namespace Kinovea.ScreenManager
         /// "stalled" (no data for <paramref name="stall"/>), "holes" (its end came, bytes missing), "cancelled". The progress: the bytes of
         /// the log known so far, as they come.
         /// </summary>
-        public async Task<string> FetchIntoAsync(uint id, SwimLogAssembler log, IProgress<long> progress, TimeSpan stall, CancellationToken token)
+        public Task<string> FetchIntoAsync(uint id, SwimLogAssembler log, IProgress<long> progress, TimeSpan stall, CancellationToken token)
+        {
+            return FetchIntoAsync(id, log, progress, stall, TimeSpan.Zero, 0, token);
+        }
+
+        /// <summary>
+        /// (2.56.0) As above; also "slow": slower than `slowRate` (bytes/s) `slowAfter` after its data began (TimeSpan.Zero: never). At the
+        /// pool (11.12.2026) the first fetch after the videos came at 0.7 kB/s for a minute before its link dropped, the next one on a
+        /// link made again at 21 kB/s in 5 s.
+        /// </summary>
+        public async Task<string> FetchIntoAsync(uint id, SwimLogAssembler log, IProgress<long> progress, TimeSpan stall, TimeSpan slowAfter, double slowRate,
+            CancellationToken token)
         {
             TaskCompletionSource<bool> ended = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             byte reference;
@@ -490,6 +501,8 @@ namespace Kinovea.ScreenManager
 
                 long seen = -1;
                 DateTime lastData = DateTime.UtcNow;
+                long arrivedAtStart = log.Arrived;
+                DateTime dataBegan = DateTime.MinValue;
                 while (!ended.Task.IsCompleted)
                 {
                     Task t = await Task.WhenAny(ended.Task, Task.Delay(FetchTick, token)).ConfigureAwait(false);
@@ -503,6 +516,8 @@ namespace Kinovea.ScreenManager
                     {
                         seen = now;
                         lastData = DateTime.UtcNow;
+                        if (dataBegan == DateTime.MinValue && now > arrivedAtStart)
+                            dataBegan = DateTime.UtcNow;
                         if (progress != null)
                             progress.Report(log.Received);
                     }
@@ -511,6 +526,9 @@ namespace Kinovea.ScreenManager
                         return "link lost";
                     if (DateTime.UtcNow - lastData >= stall)
                         return "stalled";
+                    if (slowAfter > TimeSpan.Zero && dataBegan != DateTime.MinValue && DateTime.UtcNow - dataBegan >= slowAfter &&
+                        TooSlow(now - arrivedAtStart, (DateTime.UtcNow - dataBegan).TotalSeconds, slowRate))
+                        return "slow";
                 }
             }
             finally
@@ -527,6 +545,12 @@ namespace Kinovea.ScreenManager
             if (progress != null)
                 progress.Report(log.Received);
             return log.Ended && log.Missing == 0 ? null : "holes";
+        }
+
+        /// <summary>(2.56.0) Bytes come slower than `rate` (bytes/s) over `seconds`.</summary>
+        public static bool TooSlow(long bytes, double seconds, double rate)
+        {
+            return rate > 0 && seconds > 0 && bytes / seconds < rate;
         }
     }
 }

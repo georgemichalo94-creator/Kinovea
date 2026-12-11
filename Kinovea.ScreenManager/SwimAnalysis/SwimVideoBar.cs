@@ -2172,4 +2172,797 @@ namespace Kinovea.ScreenManager
         }
         #endregion
     }
+    /// <summary>
+    /// (2.56.0) The bar of the clicks of the distances above a video of a recording with the motion sensor («όλα μαζί», the video of all
+    /// the cameras, a camera), in any Kinovea (the window of the videos «Προβολή Swim» too) and without the analysis: the kind of the
+    /// attempt (from the recording; a click on it changes it: start, swim of 25 m, turn), the signal at 0 m from the horn, the buttons of
+    /// the distances (the next one amber, the ones clicked green with their time from the signal; again at another frame: moved there;
+    /// a right click: gone), the speed with them, «Πλήρης ανάλυση ▶» (the window of the cameras makes «όλα μαζί» again with them and its
+    /// PDF, and shows it here in its place). The clicks on the clock of the sensor in the companion of its log (SwimSensorCompanion),
+    /// where «όλα μαζί» put this video on that clock. As the mockup «Μακέτα κλικ 5-10-15 πάνω από το βίντεο» (11.12.2026).
+    /// </summary>
+    internal sealed class SwimClicksBar : Control
+    {
+        private static readonly log4net.ILog log = log4net.LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
+        private static readonly object barsLock = new object();
+        private static readonly Dictionary<PlayerScreenUserInterface, SwimClicksBar> bars = new Dictionary<PlayerScreenUserInterface, SwimClicksBar>();
+
+        /// <summary>Its height at 96 dpi.</summary>
+        public const int Height96 = 64;
+
+        /// <summary>«Πλήρης ανάλυση ▶» waits this long for «όλα μαζί» before it says it did not come.</summary>
+        private static readonly TimeSpan FullWait = TimeSpan.FromSeconds(120);
+
+        private static readonly Color BarBack = Color.FromArgb(6, 18, 28);
+        private static readonly Color DoneBack = Color.FromArgb(14, 60, 36);
+        private static readonly Color DoneLine = Color.FromArgb(92, 220, 140);
+        private static readonly Color NextBack = Color.FromArgb(48, 34, 8);
+
+        private readonly PlayerScreenUserInterface screen;
+        private readonly Timer poll = new Timer { Interval = 1000 };
+        private readonly List<KeyValuePair<RectangleF, Action<MouseButtons>>> hits = new List<KeyValuePair<RectangleF, Action<MouseButtons>>>();
+        private FrameServerPlayer server;
+        private string videoPath = "";
+        private string takeId = "";
+        private string logPath = "";
+        private string recordedKind = SwimSensorClicks.KindStart;
+        private string style = "fs";
+        private SwimSensorClicks clicks = new SwimSensorClicks();
+        private double videoAt0 = double.NaN;
+        private double horn = double.NaN;
+        private bool hornHeard;
+        private double zero = double.NaN;
+        private DateTime companionStamp = DateTime.MinValue;
+        private string result = "";
+        private string resultNote = "";
+        private int resultVersion;
+        private DateTime fullAsked = DateTime.MinValue;
+        private bool room = true;
+        private int lastHeight;
+        private int polls;
+
+        private SwimClicksBar(PlayerScreenUserInterface screen)
+        {
+            this.screen = screen;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            SetStyle(ControlStyles.Selectable, false);
+            TabStop = false;
+            BackColor = BarBack;
+            poll.Tick += (s, e) => Poll();
+        }
+
+        #region The bars of the screens
+        /// <summary>
+        /// A video loaded in a screen (ScreenManager): the bar above it when it is a video of a recording with the motion sensor (a start
+        /// or a turn of the technique; not a race), else none.
+        /// </summary>
+        public static void VideoLoaded(PlayerScreenUserInterface screen, FrameServerPlayer server)
+        {
+            VideoLoaded(screen, server, 0);
+        }
+
+        private static void VideoLoaded(PlayerScreenUserInterface screen, FrameServerPlayer server, int retry)
+        {
+            if (screen == null || server == null || screen.IsDisposed || SwimAnalysisManager.InBackground(screen))
+                return;
+
+            try
+            {
+                string path = server.Loaded && server.VideoReader != null ? server.VideoReader.FilePath : null;
+                SwimTake take = string.IsNullOrEmpty(path) ? null : SwimGoProTakes.TakeOfVideo(path);
+                bool wanted = Wanted(take);
+
+                // A video opened just as its recording was written by the window of the cameras: looked for again twice.
+                if (take == null && retry < 2 && !string.IsNullOrEmpty(path))
+                    LookAgain(screen, server, path, retry + 1);
+
+                SwimClicksBar bar;
+                lock (barsLock)
+                    bars.TryGetValue(screen, out bar);
+
+                if (!wanted)
+                {
+                    if (bar != null)
+                        Remove(screen);
+                    return;
+                }
+
+                if (bar == null || bar.IsDisposed)
+                {
+                    bar = new SwimClicksBar(screen);
+                    lock (barsLock)
+                        bars[screen] = bar;
+                    screen.panelCenter.Controls.Add(bar);
+                    bar.BringToFront();
+                    screen.Disposed += Screen_Disposed;
+                }
+
+                bar.ShowFor(server, path, take);
+                screen.SwimLayoutChanged();
+            }
+            catch (Exception e)
+            {
+                log.Error("The bar of the clicks could not be shown.", e);
+            }
+        }
+
+        /// <summary>A start or a turn of the technique with the motion sensor: its log down, or still to come down.</summary>
+        private static bool Wanted(SwimTake take)
+        {
+            if (take == null || take.Sensor == null || take.Details == null || take.Details.Kind == SwimTakeDetails.KindRace)
+                return false;
+
+            return !string.IsNullOrEmpty(take.Sensor.Path) ? System.IO.File.Exists(take.Sensor.Path) : take.Sensor.Pending;
+        }
+
+        private static void LookAgain(PlayerScreenUserInterface screen, FrameServerPlayer server, string path, int retry)
+        {
+            Timer again = new Timer { Interval = retry == 1 ? 1500 : 4000 };
+            again.Tick += (s, e) =>
+            {
+                again.Stop();
+                again.Dispose();
+                if (!screen.IsDisposed && server.Loaded && server.VideoReader != null &&
+                    string.Equals(server.VideoReader.FilePath, path, StringComparison.OrdinalIgnoreCase))
+                    VideoLoaded(screen, server, retry);
+            };
+            again.Start();
+        }
+
+        private static void Screen_Disposed(object sender, EventArgs e)
+        {
+            PlayerScreenUserInterface s = sender as PlayerScreenUserInterface;
+            if (s != null)
+                Remove(s);
+        }
+
+        private static void Remove(PlayerScreenUserInterface screen)
+        {
+            SwimClicksBar bar;
+            lock (barsLock)
+            {
+                if (!bars.TryGetValue(screen, out bar))
+                    return;
+                bars.Remove(screen);
+            }
+
+            screen.Disposed -= Screen_Disposed;
+            if (bar != null && !bar.IsDisposed)
+            {
+                bar.poll.Stop();
+                if (bar.Parent != null)
+                    bar.Parent.Controls.Remove(bar);
+                bar.Dispose();
+            }
+
+            if (!screen.IsDisposed)
+                screen.SwimLayoutChanged();
+        }
+
+        /// <summary>
+        /// The height the bar takes above the image of a screen (0: none), its place set between the bars of the analysis on the sides
+        /// (`side`: their width). From the thread of the export (the image placed out of the screen): the height of before, untouched.
+        /// </summary>
+        public static int Layout(PlayerScreenUserInterface screen, Size viewport, int side)
+        {
+            SwimClicksBar bar;
+            lock (barsLock)
+            {
+                if (screen == null || !bars.TryGetValue(screen, out bar) || bar == null || bar.IsDisposed)
+                    return 0;
+            }
+
+            if (screen.InvokeRequired)
+                return bar.room ? bar.lastHeight : 0;
+            if (SwimAnalysisManager.InBackground(screen))
+                return 0;
+
+            float scale = Math.Max(1f, bar.DeviceDpi / 96f);
+            int h = (int)Math.Round(Height96 * scale);
+            bool fits = viewport.Height >= 4 * h && viewport.Width - 2 * side >= 640 * scale;
+            bar.room = fits;
+            bar.lastHeight = fits ? h : 0;
+            if (bar.Visible != fits)
+                bar.Visible = fits;
+            if (!fits)
+                return 0;
+
+            Rectangle bounds = new Rectangle(side, 0, Math.Max(1, viewport.Width - 2 * side), h);
+            if (bar.Bounds != bounds)
+                bar.Bounds = bounds;
+            return h;
+        }
+        #endregion
+
+        #region Its recording and its clicks
+        private void ShowFor(FrameServerPlayer server, string path, SwimTake take)
+        {
+            bool same = string.Equals(videoPath, path, StringComparison.OrdinalIgnoreCase) && takeId == take.Id;
+            this.server = server;
+            videoPath = path;
+            takeId = take.Id;
+            logPath = take.Sensor.Path ?? "";
+            recordedKind = take.Details.Kind == SwimTakeDetails.KindStart ? SwimSensorClicks.KindStart : SwimSensorClicks.KindTurn;
+            style = !string.IsNullOrEmpty(take.Details.Style) ? take.Details.Style : "fs";
+            if (!same)
+            {
+                fullAsked = DateTime.MinValue;
+                result = "";
+                resultNote = "";
+            }
+
+            Reload(true);
+            poll.Start();
+            Invalidate();
+        }
+
+        private DateTime CompanionStamp()
+        {
+            if (string.IsNullOrEmpty(logPath))
+                return DateTime.MinValue;
+
+            try
+            {
+                string path = SwimSensorCompanion.PathOf(logPath);
+                return System.IO.File.Exists(path) ? System.IO.File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
+            }
+            catch (Exception)
+            {
+                return DateTime.MinValue;
+            }
+        }
+
+        /// <summary>The companion read again when it changed: where this video is on the clock of the sensor, its horn, the clicks.</summary>
+        private void Reload(bool force)
+        {
+            DateTime stamp = CompanionStamp();
+            if (!force && stamp == companionStamp)
+                return;
+
+            companionStamp = stamp;
+            Newtonsoft.Json.Linq.JObject o = string.IsNullOrEmpty(logPath) ? null : SwimSensorCompanion.Read(logPath);
+            videoAt0 = SwimSensorCompanion.VideoAt0(o, videoPath);
+            horn = SwimSensorCompanion.Horn(o, out hornHeard);
+            SwimSensorClicks kept = SwimSensorCompanion.ClicksOf(o);
+            clicks = kept ?? new SwimSensorClicks { Kind = recordedKind };
+            if (string.IsNullOrEmpty(clicks.Kind))
+                clicks.Kind = recordedKind;
+            zero = horn;
+
+            // «Πλήρης ανάλυση ▶» done: «όλα μαζί» made with the clicks asked for (it opens in the window by itself).
+            DateTime full = SwimSensorClicks.Utc(clicks.Full);
+            if (fullAsked != DateTime.MinValue && full != DateTime.MinValue && SwimSensorClicks.Utc(clicks.MadeFor) >= full)
+                fullAsked = DateTime.MinValue;
+            Compute();
+            Invalidate();
+        }
+
+        private void Poll()
+        {
+            if (IsDisposed)
+                return;
+
+            // The log still to come down: its recording looked at again every 3 s (the window of the cameras writes it).
+            if (string.IsNullOrEmpty(logPath) && ++polls % 3 == 0)
+            {
+                SwimTake take = SwimGoProTakes.TakeOfVideo(videoPath);
+                if (take == null || !Wanted(take))
+                {
+                    Remove(screen);
+                    return;
+                }
+
+                if (!string.IsNullOrEmpty(take.Sensor.Path))
+                {
+                    logPath = take.Sensor.Path;
+                    Reload(true);
+                }
+            }
+
+            Reload(false);
+            if (fullAsked != DateTime.MinValue)
+                Invalidate();
+        }
+
+        private string Kind
+        {
+            get { return string.IsNullOrEmpty(clicks.Kind) ? recordedKind : clicks.Kind; }
+        }
+
+        /// <summary>The second of this video now (its first frame at 0, as ffmpeg made «όλα μαζί»); NaN without a video.</summary>
+        private double VideoNow()
+        {
+            if (server == null || !server.Loaded || server.VideoReader == null)
+                return double.NaN;
+
+            var info = server.VideoReader.Info;
+            double tps = info.AverageTimeStampsPerSeconds;
+            return tps > 0 ? (screen.CurrentTimestamp - info.FirstTimeStamp) / tps : double.NaN;
+        }
+
+        private void ClickDistance(int metres, MouseButtons button)
+        {
+            if (button == MouseButtons.Right)
+            {
+                if (clicks.Of(metres) == null)
+                    return;
+                clicks.At.RemoveAll(c => c.Metres == metres);
+            }
+            else
+            {
+                double t = VideoNow();
+                if (double.IsNaN(t) || double.IsNaN(videoAt0))
+                    return;
+                clicks.Set(metres, videoAt0 + t);
+            }
+
+            clicks.Kind = Kind;
+            Keep();
+        }
+
+        /// <summary>The kind changed (start → swim of 25 m → turn): the clicks of 5/10/15 stay between start and swim; a turn starts again.</summary>
+        private void CycleKind()
+        {
+            string now = Kind;
+            string next = now == SwimSensorClicks.KindStart ? SwimSensorClicks.KindSwim : now == SwimSensorClicks.KindSwim ? SwimSensorClicks.KindTurn : SwimSensorClicks.KindStart;
+            if (now == SwimSensorClicks.KindTurn || next == SwimSensorClicks.KindTurn)
+                clicks.At.Clear();
+            else
+                clicks.At.RemoveAll(c => !SwimSensorClicks.DistancesOf(next).Contains(c.Metres));
+
+            clicks.Kind = next;
+            Keep();
+        }
+
+        private void Keep()
+        {
+            if (string.IsNullOrEmpty(logPath))
+                return;
+
+            clicks.Source = "bar";
+            clicks.Changed = SwimSensorClicks.Now();
+            if (!SwimSensorCompanion.KeepClicks(logPath, clicks))
+                log.Error("The clicks could not be kept with the log of the sensor.");
+            companionStamp = CompanionStamp();
+            Compute();
+            Invalidate();
+            screen.SwimBarClicked();
+        }
+
+        /// <summary>«Πλήρης ανάλυση ▶»: the window of the cameras makes «όλα μαζί» again with the clicks and its PDF, and shows it here.</summary>
+        private void AskFull()
+        {
+            if (string.IsNullOrEmpty(logPath) || Kind == SwimSensorClicks.KindTurn || clicks.At.Count == 0 || double.IsNaN(videoAt0) || Waiting)
+                return;
+
+            clicks.Changed = SwimSensorClicks.Now();
+            clicks.Full = clicks.Changed;
+            clicks.Source = "bar";
+            if (!SwimSensorCompanion.KeepClicks(logPath, clicks))
+                log.Error("«Πλήρης ανάλυση» could not be kept with the log of the sensor.");
+            companionStamp = CompanionStamp();
+            fullAsked = DateTime.UtcNow;
+            log.WarnFormat("Clicks of the distances: «Πλήρης ανάλυση» asked ({0} clicks).", clicks.At.Count);
+            Invalidate();
+            screen.SwimBarClicked();
+        }
+
+        private bool Waiting
+        {
+            get { return fullAsked != DateTime.MinValue && DateTime.UtcNow - fullAsked < FullWait; }
+        }
+
+        /// <summary>The speed with the clicks (as «όλα μαζί» makes it), in the background: the time to the last one and the highest.</summary>
+        private void Compute()
+        {
+            int version = ++resultVersion;
+            result = "";
+            resultNote = "";
+            if (Kind == SwimSensorClicks.KindTurn || clicks.At.Count == 0)
+                return;
+
+            List<KeyValuePair<double, double>> head = clicks.Head();
+            double touch = clicks.Touch, hornNow = horn;
+            string sensorLog = logPath, st = style;
+            SwimSensorClick last = clicks.At.OrderBy(c => c.Sensor).Last();
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                string r = "", note = "";
+                double z = double.NaN;
+                try
+                {
+                    SwimSensorTrack track = SwimSensorTrack.OfLog(sensorLog);
+                    if (track != null && head.Count > 0)
+                    {
+                        SwimImuAnalysis a = SwimImuAnalysis.Analyze(track.Recording, st, hornNow, head, touch);
+                        if (a.SpeedKnown && !double.IsNaN(a.Motion))
+                        {
+                            bool fromHorn = !double.IsNaN(hornNow) && hornNow <= a.Motion + 0.5;
+                            z = fromHorn ? hornNow : a.Motion;
+                            string where = last.Metres >= 25 ? SwimLang.T("25 μ. (άγγιγμα)") : last.Metres.ToString(CultureInfo.InvariantCulture) + SwimLang.T(" μ.");
+                            // The numbers with a point, as on «όλα μαζί» and its PDF (this thread has the culture of Windows).
+                            string secs = (last.Sensor - z).ToString("0.00", CultureInfo.InvariantCulture);
+                            string top = a.MaxSpeed.ToString("0.00", CultureInfo.InvariantCulture);
+                            string error = a.SpeedError.ToString("0.00", CultureInfo.InvariantCulture);
+                            r = SwimLang.F($"{where} σε {secs} s · μέγιστη {top} m/s");
+                            note = !fromHorn ? SwimLang.T("χωρίς κόρνα: οι χρόνοι από την πρώτη κίνηση") :
+                                double.IsNaN(a.SpeedError) ? SwimLang.T("ταχύτητα δεμένη στα κλικ") : SwimLang.F($"ταχύτητα δεμένη στα κλικ ± {error} m/s");
+                        }
+                    }
+                }
+                catch (Exception e)
+                {
+                    log.Error("The speed of the clicks could not be found.", e);
+                }
+
+                try
+                {
+                    if (!IsDisposed && IsHandleCreated)
+                    {
+                        BeginInvoke(new Action(() =>
+                        {
+                            if (version != resultVersion)
+                                return;
+                            result = r;
+                            resultNote = note;
+                            if (!double.IsNaN(z))
+                                zero = z;
+                            Invalidate();
+                        }));
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                }
+            });
+        }
+        #endregion
+
+        #region Drawing and clicks
+        private static string KindName(string kind)
+        {
+            switch (kind)
+            {
+                case SwimSensorClicks.KindSwim: return SwimLang.T("ΚΟΛΥΜΒΗΣΗ 25 Μ.");
+                case SwimSensorClicks.KindTurn: return SwimLang.T("ΣΤΡΟΦΗ");
+                default: return SwimLang.T("ΕΚΚΙΝΗΣΗ");
+            }
+        }
+
+        private string Label(int metres, bool tight)
+        {
+            if (metres < 0)
+                return "−" + (-metres).ToString(CultureInfo.InvariantCulture) + SwimLang.T(" μ.");
+            if (Kind == SwimSensorClicks.KindTurn)
+                return "+" + metres.ToString(CultureInfo.InvariantCulture) + SwimLang.T(" μ.");
+            if (metres >= 25 && !tight)
+                return SwimLang.T("25 μ. · άγγιγμα");
+            return metres.ToString(CultureInfo.InvariantCulture) + SwimLang.T(" μ.");
+        }
+
+        /// <summary>
+        /// How much the bar draws in its width: everything; without the hint between; the signal as a small chip; «▶» alone on the
+        /// right; the buttons tight (the 25 as «25 μ.»). Each step only when the one before does not fit (two screens, the bars of the
+        /// analysis on the sides).
+        /// </summary>
+        private int Compactness(Graphics g, float s, string kind, string chipTop, string chipBottom)
+        {
+            Font kindFont = SwimTheme.Ui(9.75f, FontStyle.Bold), cap = SwimTheme.Ui(7f, FontStyle.Bold), small = SwimTheme.Ui(7.25f, FontStyle.Regular);
+            Font chipFont = SwimTheme.Ui(8.25f, FontStyle.Bold), bf = SwimTheme.Ui(9.75f, FontStyle.Bold);
+            float kindW = Math.Max(Measure(g, SwimLang.T("ΚΛΙΚ ΑΠΟΣΤΑΣΕΩΝ"), cap), Measure(g, KindName(kind), kindFont) + 14 * s) + 12 * s + 10 * s;
+            float chipW = Math.Max(Measure(g, chipTop, chipFont), Measure(g, chipBottom, small)) + 34 * s + 10 * s;
+            float chipSmall = Measure(g, SwimLang.T("0 μ."), chipFont) + 34 * s + 10 * s;
+            float fullW = Measure(g, SwimLang.T("Πλήρης ανάλυση ▶"), bf) + 32 * s + 14 * s;
+            float fullSmall = Measure(g, "▶", bf) + 28 * s + 14 * s;
+            float buttons = 0, tight = 0;
+            foreach (int m in SwimSensorClicks.DistancesOf(kind))
+            {
+                float w = Measure(g, Label(m, false), bf) + 40 * s;
+                float wt = Measure(g, Label(m, true), bf) + 30 * s;
+                buttons += w + 8 * s;
+                tight += wt + 6 * s;
+            }
+
+            float room = Width - 14 * s;
+            float text = 6 * s + 60 * s + 12 * s;
+            if (kindW + chipW + buttons + text + fullW <= room)
+                return 0;
+            if (kindW + chipW + buttons + 12 * s + fullW <= room)
+                return 1;
+            if (kindW + chipSmall + buttons + 12 * s + fullW <= room)
+                return 2;
+            if (kindW + chipSmall + buttons + 12 * s + fullSmall <= room)
+                return 3;
+            return 4;
+        }
+
+        private static float Measure(Graphics g, string text, Font font)
+        {
+            return TextRenderer.MeasureText(g, text, font, Size.Empty, TextFormatFlags.NoPadding).Width;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(BarBack);
+            hits.Clear();
+            float s = Math.Max(1f, DeviceDpi / 96f);
+            float h = Height;
+            using (Pen line = new Pen(SwimTheme.Border))
+                g.DrawLine(line, 0, h - 1, Width, h - 1);
+
+            bool known = !double.IsNaN(videoAt0);
+            string kind = Kind;
+
+            // The 0 m: the signal from the horn (a turn: the wall).
+            string chipTop, chipBottom;
+            Color chipColor;
+            if (kind == SwimSensorClicks.KindTurn)
+            {
+                chipTop = SwimLang.T("0 μ. · τοίχος");
+                chipBottom = SwimLang.T("η επαφή");
+                chipColor = SwimTheme.Dim;
+            }
+            else if (!double.IsNaN(horn))
+            {
+                chipTop = SwimLang.T("0 μ. · σήμα");
+                chipBottom = hornHeard ? SwimLang.T("από την κόρνα") : SwimLang.T("από το ρολόι");
+                chipColor = hornHeard ? DoneLine : SwimTheme.Amber;
+            }
+            else
+            {
+                chipTop = SwimLang.T("0 μ. · κίνηση");
+                chipBottom = SwimLang.T("χωρίς κόρνα");
+                chipColor = SwimTheme.Faint;
+            }
+
+            int compact = Compactness(g, s, kind, chipTop, chipBottom);
+            bool showText = compact == 0, smallChip = compact >= 2, smallFull = compact >= 3, tight = compact >= 4;
+
+            // The kind of the attempt: a click changes it.
+            Font cap = SwimTheme.Ui(7f, FontStyle.Bold), kindFont = SwimTheme.Ui(9.75f, FontStyle.Bold);
+            string capText = SwimLang.T("ΚΛΙΚ ΑΠΟΣΤΑΣΕΩΝ"), kindText = KindName(kind);
+            float x = 14 * s;
+            Size capSize = TextRenderer.MeasureText(g, capText, cap, Size.Empty, TextFormatFlags.NoPadding);
+            Size kindSize = TextRenderer.MeasureText(g, kindText, kindFont, Size.Empty, TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, capText, cap, new Point((int)x, (int)(13 * s)), SwimTheme.Dim, TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, kindText, kindFont, new Point((int)x, (int)(31 * s)), SwimTheme.Amber, TextFormatFlags.NoPadding);
+            float tx = x + kindSize.Width + 6 * s, ty = 31 * s + kindSize.Height / 2f;
+            using (SolidBrush brush = new SolidBrush(SwimTheme.Amber))
+                g.FillPolygon(brush, new[] { new PointF(tx, ty - 2 * s), new PointF(tx + 8 * s, ty - 2 * s), new PointF(tx + 4 * s, ty + 3 * s) });
+            RectangleF kindRect = new RectangleF(x - 6 * s, 6 * s, Math.Max(capSize.Width, kindSize.Width + 14 * s) + 12 * s, h - 12 * s);
+            hits.Add(new KeyValuePair<RectangleF, Action<MouseButtons>>(kindRect, b => CycleKind()));
+            x = kindRect.Right + 10 * s;
+
+            float top = 12 * s, bh = h - 24 * s;
+            Font small = SwimTheme.Ui(7.25f, FontStyle.Regular), chipFont = SwimTheme.Ui(8.25f, FontStyle.Bold);
+            string chipText = smallChip ? SwimLang.T("0 μ.") : chipTop;
+            float chipW = (smallChip ? Measure(g, chipText, chipFont) : Math.Max(Measure(g, chipTop, chipFont), Measure(g, chipBottom, small))) + 34 * s;
+            RectangleF chip = new RectangleF(x, top, chipW, bh);
+            SwimTheme.FillRounded(g, SwimTheme.Mix(BarBack, chipColor, 0.12), chip, 6);
+            SwimTheme.DrawRounded(g, SwimTheme.Mix(BarBack, chipColor, 0.55), chip, 6);
+            if (kind != SwimSensorClicks.KindTurn && hornHeard)
+                Tick(g, chip.X + 9 * s, chip.Y + bh / 2f - 3 * s, 10 * s, chipColor);
+            if (smallChip)
+            {
+                Size cs = TextRenderer.MeasureText(g, chipText, chipFont, Size.Empty, TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(g, chipText, chipFont, new Point((int)(chip.X + 24 * s), (int)(chip.Y + (bh - cs.Height) / 2f)), chipColor, TextFormatFlags.NoPadding);
+            }
+            else
+            {
+                TextRenderer.DrawText(g, chipTop, chipFont, new Point((int)(chip.X + 24 * s), (int)(chip.Y + 4 * s)), chipColor, TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(g, chipBottom, small, new Point((int)(chip.X + 24 * s), (int)(chip.Y + bh / 2f + 1 * s)), SwimTheme.Dim, TextFormatFlags.NoPadding);
+            }
+
+            x = chip.Right + 10 * s;
+
+            // The distances: the next one amber, the clicked ones green with their time from the signal.
+            Font bf = SwimTheme.Ui(9.75f, FontStyle.Bold);
+            int[] distances = SwimSensorClicks.DistancesOf(kind);
+            int next = distances.FirstOrDefault(m => clicks.Of(m) == null);
+            bool anyNext = distances.Any(m => clicks.Of(m) == null);
+            foreach (int m in distances)
+            {
+                SwimSensorClick c = clicks.Of(m);
+                string text = Label(m, tight);
+                string sub = c != null && !double.IsNaN(zero) ? (c.Sensor - zero).ToString("0.00", CultureInfo.InvariantCulture) + " s" : null;
+                float pad = tight ? 30 * s : (c != null ? 40 : 28) * s;
+                float w = Measure(g, text, bf) + pad;
+                if (sub != null)
+                    w = Math.Max(w, Measure(g, sub, small) + pad);
+                RectangleF r = new RectangleF(x, top, w, bh);
+                Color fill, edge, ink;
+                if (!known)
+                {
+                    fill = SwimTheme.Mix(BarBack, SwimTheme.Raised, 0.5);
+                    edge = SwimTheme.Mix(BarBack, SwimTheme.Border, 0.6);
+                    ink = SwimTheme.Faint;
+                }
+                else if (c != null)
+                {
+                    fill = DoneBack;
+                    edge = DoneLine;
+                    ink = DoneLine;
+                }
+                else if (anyNext && m == next)
+                {
+                    fill = NextBack;
+                    edge = SwimTheme.Amber;
+                    ink = SwimTheme.Amber;
+                }
+                else
+                {
+                    fill = SwimTheme.Back;
+                    edge = SwimTheme.Mix(SwimTheme.Border, SwimTheme.Accent, 0.6);
+                    ink = SwimTheme.Accent;
+                }
+
+                SwimTheme.FillRounded(g, fill, r, 6);
+                using (GraphicsPath path = SwimTheme.Rounded(r, 6))
+                using (Pen pen = new Pen(edge, c != null || (anyNext && m == next) ? 2f * s : 1.2f * s))
+                    g.DrawPath(pen, path);
+
+                float lx = r.X + (c != null ? (tight ? 22 : 30) : (tight ? 15 : 14)) * s;
+                if (c != null)
+                    Tick(g, r.X + (tight ? 6 : 10) * s, sub != null ? r.Y + 7 * s : r.Y + bh / 2f - 4 * s, (tight ? 10 : 12) * s, DoneLine);
+                if (sub != null)
+                {
+                    TextRenderer.DrawText(g, text, bf, new Point((int)lx, (int)(r.Y + 3 * s)), ink, TextFormatFlags.NoPadding);
+                    TextRenderer.DrawText(g, sub, small, new Point((int)lx, (int)(r.Y + bh / 2f + 2 * s)), SwimTheme.AccentPale, TextFormatFlags.NoPadding);
+                }
+                else
+                {
+                    Size ts = TextRenderer.MeasureText(g, text, bf, Size.Empty, TextFormatFlags.NoPadding);
+                    TextRenderer.DrawText(g, text, bf, new Point((int)lx, (int)(r.Y + (bh - ts.Height) / 2f)), ink, TextFormatFlags.NoPadding);
+                }
+
+                if (known)
+                {
+                    int metres = m;
+                    hits.Add(new KeyValuePair<RectangleF, Action<MouseButtons>>(r, b => ClickDistance(metres, b)));
+                }
+
+                x = r.Right + (tight ? 6 : 8) * s;
+            }
+
+            // «Πλήρης ανάλυση ▶» on the right («▶» alone when there is no room).
+            bool waiting = Waiting;
+            bool late = fullAsked != DateTime.MinValue && !waiting;
+            string fullText = smallFull ? (waiting ? "…" : "▶") : (waiting ? SwimLang.T("ετοιμάζεται…") : SwimLang.T("Πλήρης ανάλυση ▶"));
+            bool ready = known && !waiting && kind != SwimSensorClicks.KindTurn && clicks.At.Count > 0;
+            Font ff = SwimTheme.Ui(9.75f, FontStyle.Bold);
+            float fw = smallFull ? Measure(g, "▶", ff) + 28 * s :
+                Math.Max(Measure(g, SwimLang.T("Πλήρης ανάλυση ▶"), ff), Measure(g, fullText, ff)) + 32 * s;
+            RectangleF full = new RectangleF(Width - 14 * s - fw, top, fw, bh);
+            SwimTheme.FillRounded(g, ready ? SwimTheme.AccentDark : SwimTheme.Mix(BarBack, SwimTheme.Raised, 0.6), full, 6);
+            using (GraphicsPath path = SwimTheme.Rounded(full, 6))
+            using (Pen pen = new Pen(ready ? SwimTheme.Accent : SwimTheme.Mix(BarBack, SwimTheme.Border, 0.7), ready ? 2f * s : 1.2f * s))
+                g.DrawPath(pen, path);
+            Size fs = TextRenderer.MeasureText(g, fullText, ff, Size.Empty, TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, fullText, ff, new Point((int)(full.X + (fw - fs.Width) / 2f), (int)(full.Y + (bh - fs.Height) / 2f)),
+                ready ? SwimTheme.Text : (waiting ? SwimTheme.Amber : SwimTheme.Faint), TextFormatFlags.NoPadding);
+            if (ready)
+                hits.Add(new KeyValuePair<RectangleF, Action<MouseButtons>>(full, b => { if (b == MouseButtons.Left) AskFull(); }));
+
+            // Between: what to do, or the speed with the clicks.
+            if (!showText)
+                return;
+
+            string lineTop, lineBottom;
+            Color topInk = SwimTheme.Text;
+            if (!known)
+            {
+                lineTop = SwimLang.T("περιμένει το «Όλα μαζί»");
+                lineBottom = SwimLang.T("εκεί μπαίνει το βίντεο στο ρολόι του αισθητήρα");
+                topInk = SwimTheme.Amber;
+            }
+            else if (waiting)
+            {
+                lineTop = SwimLang.T("το νέο «Όλα μαζί» και το PDF γίνονται");
+                lineBottom = SwimLang.T("ανοίγει εδώ μόνο του σε ~30 s");
+            }
+            else if (late)
+            {
+                lineTop = SwimLang.T("το «Όλα μαζί» δεν ήρθε ακόμα");
+                lineBottom = SwimLang.T("είναι ανοιχτό το Kinovea των καμερών;");
+                topInk = SwimTheme.Amber;
+            }
+            else if (kind == SwimSensorClicks.KindTurn)
+            {
+                lineTop = SwimLang.T("0 μ. ο τοίχος · τα κλικ κρατιούνται");
+                lineBottom = SwimLang.T("η ταχύτητα της στροφής: σε επόμενη έκδοση");
+            }
+            else if (result.Length > 0)
+            {
+                lineTop = result;
+                lineBottom = resultNote;
+            }
+            else
+            {
+                lineTop = SwimLang.T("στο καρέ που το κεφάλι περνά το σημάδι");
+                lineBottom = SwimLang.T("← → ένα καρέ · ξανά σε άλλο καρέ: διορθώνεται · δεξί κλικ: σβήνει");
+            }
+
+            float textW = full.X - 12 * s - (x + 6 * s);
+            if (textW > 60 * s)
+            {
+                Font tf = SwimTheme.Ui(8.5f, FontStyle.Regular);
+                TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine;
+                TextRenderer.DrawText(g, lineTop, tf, new Rectangle((int)(x + 6 * s), (int)(top + 3 * s), (int)textW, (int)(bh / 2f)), topInk, flags);
+                TextRenderer.DrawText(g, lineBottom, small, new Rectangle((int)(x + 6 * s), (int)(top + bh / 2f + 2 * s), (int)textW, (int)(bh / 2f)), SwimTheme.Dim, flags);
+            }
+        }
+
+        private static void Tick(Graphics g, float x, float y, float size, Color color)
+        {
+            using (Pen pen = new Pen(color, Math.Max(2f, size / 5f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                g.DrawLines(pen, new[] { new PointF(x, y + size * 0.55f), new PointF(x + size * 0.38f, y + size * 0.9f), new PointF(x + size, y + size * 0.1f) });
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            foreach (KeyValuePair<RectangleF, Action<MouseButtons>> hit in hits.ToList())
+            {
+                if (hit.Key.Contains(e.Location))
+                {
+                    try
+                    {
+                        hit.Value(e.Button);
+                    }
+                    catch (Exception ex)
+                    {
+                        log.Error("A click of the bar of the clicks failed.", ex);
+                    }
+
+                    return;
+                }
+            }
+
+            screen.SwimBarClicked();
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            bool over = hits.Any(h => h.Key.Contains(e.Location));
+            Cursor want = over ? Cursors.Hand : Cursors.Default;
+            if (Cursor != want)
+                Cursor = want;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                poll.Stop();
+                poll.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+        #endregion
+
+        /// <summary>(2.56.0, CI) The bar drawn as it is now at a size, on a picture (states set by the test).</summary>
+        internal static Bitmap Drawing(SwimSensorClicks clicks, string kind, double videoAt0, double horn, bool heard, string result, string note, bool waiting, int width, int height)
+        {
+            SwimClicksBar bar = new SwimClicksBar(null);
+            bar.clicks = clicks ?? new SwimSensorClicks { Kind = kind };
+            bar.recordedKind = kind;
+            bar.videoAt0 = videoAt0;
+            bar.horn = horn;
+            bar.hornHeard = heard;
+            bar.zero = horn;
+            bar.result = result ?? "";
+            bar.resultNote = note ?? "";
+            bar.fullAsked = waiting ? DateTime.UtcNow : DateTime.MinValue;
+            bar.Size = new Size(width, height);
+            Bitmap bmp = new Bitmap(width, height);
+            using (Graphics g = Graphics.FromImage(bmp))
+                bar.OnPaint(new PaintEventArgs(g, new Rectangle(0, 0, width, height)));
+            bar.Dispose();
+            return bmp;
+        }
+    }
 }

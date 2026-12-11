@@ -10,6 +10,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -38,6 +39,9 @@ namespace Kinovea.ScreenManager
         public double HornShift;
 
         private DateTime written;
+
+        /// <summary>(2.56.0) When its companion was written: the horns heard, the clicks of the distances, read again when it changes.</summary>
+        private DateTime companionWritten;
         private readonly Dictionary<string, SwimSensorSwim> swims = new Dictionary<string, SwimSensorSwim>();
         private static readonly object locker = new object();
         private static readonly Dictionary<string, KeyValuePair<DateTime, string>> found = new Dictionary<string, KeyValuePair<DateTime, string>>(StringComparer.OrdinalIgnoreCase);
@@ -108,25 +112,57 @@ namespace Kinovea.ScreenManager
                 }
             }
 
+            return OfLog(logPath);
+        }
+
+        /// <summary>(2.56.0) The sensor of a log, read (null: none): read again when the log or its companion changed.</summary>
+        public static SwimSensorTrack OfLog(string logPath)
+        {
             if (string.IsNullOrEmpty(logPath) || !File.Exists(logPath))
                 return null;
 
             DateTime stamp = File.GetLastWriteTimeUtc(logPath);
+            DateTime companionStamp = CompanionStamp(logPath);
             lock (locker)
             {
                 SwimSensorTrack track;
-                if (read.TryGetValue(logPath, out track) && track.written == stamp)
+                if (read.TryGetValue(logPath, out track) && track.written == stamp && track.companionWritten == companionStamp)
                     return track;
 
                 track = Load(logPath);
                 if (track != null)
                 {
                     track.written = stamp;
+                    track.companionWritten = companionStamp;
                     read[logPath] = track;
                 }
 
                 return track;
             }
+        }
+
+        /// <summary>(2.56.0) When the companion of a log was written (MinValue: none).</summary>
+        private static DateTime CompanionStamp(string logPath)
+        {
+            try
+            {
+                string companion = System.IO.Path.ChangeExtension(logPath, ".json");
+                return File.Exists(companion) ? File.GetLastWriteTimeUtc(companion) : DateTime.MinValue;
+            }
+            catch (Exception)
+            {
+                return DateTime.MinValue;
+            }
+        }
+
+        /// <summary>(2.56.0) A log read again the next time (its companion changed in this program).</summary>
+        public static void Forget(string logPath)
+        {
+            if (string.IsNullOrEmpty(logPath))
+                return;
+
+            lock (locker)
+                read.Remove(logPath);
         }
 
         /// <summary>
@@ -247,27 +283,34 @@ namespace Kinovea.ScreenManager
                     return;
 
                 SwimSensorAttempts.SetHornLate(total);
-                JObject o = Companion(companion);
-                JArray horns = o["hornsUtc"] as JArray;
-                if (horns == null || horns.Count == 0)
-                    return;
 
-                JArray heard = new JArray();
-                foreach (JToken h in horns)
+                // (2.56.0) Through the store of the companions: one writer at a time across the programs, its other parts kept.
+                bool kept = false;
+                SwimSensorCompanion.Change(logPath, o =>
                 {
-                    DateTime utc;
-                    if (DateTime.TryParse((string)h, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out utc))
-                        heard.Add(utc.AddTicks((long)Math.Round(total * TimeSpan.TicksPerSecond)).ToString("o", CultureInfo.InvariantCulture));
-                }
+                    JArray horns = o["hornsUtc"] as JArray;
+                    if (horns == null || horns.Count == 0)
+                        return false;
 
-                if (heard.Count != horns.Count)
+                    JArray heard = new JArray();
+                    foreach (JToken h in horns)
+                    {
+                        DateTime utc;
+                        if (DateTime.TryParse((string)h, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out utc))
+                            heard.Add(utc.AddTicks((long)Math.Round(total * TimeSpan.TicksPerSecond)).ToString("o", CultureInfo.InvariantCulture));
+                    }
+
+                    if (heard.Count != horns.Count)
+                        return false;
+
+                    o["hornLate"] = Math.Round(total, 4);
+                    o["hornsHeardUtc"] = heard;
+                    kept = true;
+                    return true;
+                });
+
+                if (!kept)
                     return;
-
-                o["hornLate"] = Math.Round(total, 4);
-                o["hornsHeardUtc"] = heard;
-                File.WriteAllText(companion, o.ToString(Formatting.Indented), new UTF8Encoding(false));
-                lock (locker)
-                    read.Remove(logPath);
 
                 log.WarnFormat(CultureInfo.InvariantCulture, "Motion sensor: its horns as the videos heard them kept with its log ({0:0.000} s after the clock of the computer).", total);
             }
@@ -463,5 +506,403 @@ namespace Kinovea.ScreenManager
         {
             get { return (!double.IsNaN(Analysis.Touch) ? Analysis.Touch : Analysis.T[Analysis.T.Length - 1]) - Offset; }
         }
+    }
+
+    /// <summary>
+    /// (2.56.0) The companion of a log of the sensor (its .json beside it) as the store of what its recording keeps for more than one
+    /// Kinovea: the window of the cameras makes «όλα μαζί», the window of the videos «Προβολή Swim» shows it and takes the clicks of the
+    /// distances. In it: where each video of the recording is on the clock of the sensor («videos»: the second of the sensor at second 0
+    /// of the video) and its horn («horn»), kept by «όλα μαζί»; the clicks («clicks»). One writer at a time across the programs (a named
+    /// mutex), each change made on the companion read again just then and written whole (a file beside it, then put in its place): the
+    /// file of the recordings is written by the window of the cameras only.
+    /// </summary>
+    public static class SwimSensorCompanion
+    {
+        private const string MutexName = "Local\\KinoveaSwimSensorCompanion";
+        private static readonly log4net.ILog log = log4net.LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
+
+        public static string PathOf(string logPath)
+        {
+            return System.IO.Path.ChangeExtension(logPath, ".json");
+        }
+
+        /// <summary>The companion of a log as it is now (null: none, or not readable). Its times stay text (as written).</summary>
+        public static JObject Read(string logPath)
+        {
+            if (string.IsNullOrEmpty(logPath))
+                return null;
+
+            string path = PathOf(logPath);
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                try
+                {
+                    if (!File.Exists(path))
+                        return null;
+
+                    using (StringReader text = new StringReader(File.ReadAllText(path, Encoding.UTF8)))
+                    using (JsonTextReader reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None })
+                        return JObject.Load(reader);
+                }
+                catch (IOException)
+                {
+                    // Being put in its place by the other program: a moment later.
+                    Thread.Sleep(30);
+                }
+                catch (Exception e)
+                {
+                    log.Error("The companion of a log of the sensor could not be read.", e);
+                    return null;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// A change of the companion of a log: `change` gets it as it is now and says whether to write it. False: no companion, nothing to
+        /// change, or not written.
+        /// </summary>
+        public static bool Change(string logPath, Func<JObject, bool> change)
+        {
+            if (string.IsNullOrEmpty(logPath) || change == null)
+                return false;
+
+            // A log without its companion (not written when it came down): one made for it.
+            string path = PathOf(logPath);
+            if (!File.Exists(path) && !File.Exists(logPath))
+                return false;
+
+            using (Mutex mutex = new Mutex(false, MutexName))
+            {
+                bool owned = false;
+                try
+                {
+                    try
+                    {
+                        owned = mutex.WaitOne(TimeSpan.FromSeconds(3));
+                    }
+                    catch (AbandonedMutexException)
+                    {
+                        owned = true;
+                    }
+
+                    bool exists = File.Exists(path);
+                    JObject o = exists ? Read(logPath) : new JObject();
+                    if (o == null || !change(o))
+                        return false;
+
+                    string temp = path + ".tmp";
+                    File.WriteAllText(temp, o.ToString(Formatting.Indented), new UTF8Encoding(false));
+                    for (int attempt = 0; ; attempt++)
+                    {
+                        try
+                        {
+                            if (exists)
+                                File.Replace(temp, path, null);
+                            else
+                                File.Move(temp, path);
+                            break;
+                        }
+                        catch (IOException)
+                        {
+                            if (attempt >= 4)
+                                throw;
+                            Thread.Sleep(40);
+                        }
+                    }
+
+                    SwimSensorTrack.Forget(logPath);
+                    return true;
+                }
+                catch (Exception e)
+                {
+                    log.Error("The companion of a log of the sensor could not be written.", e);
+                    return false;
+                }
+                finally
+                {
+                    if (owned)
+                        mutex.ReleaseMutex();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Kept by «όλα μαζί»: where its videos are on the clock of the sensor (the second of the sensor at second 0 of each), its horn on
+        /// the clock of the sensor (NaN: none) and whether the videos heard it; the clicks it was made with («madeFor»: the change of the
+        /// clicks then, "" for none).
+        /// </summary>
+        public static bool KeepVideos(string logPath, IDictionary<string, double> videos, double horn, bool heard, string madeFor)
+        {
+            return Change(logPath, o =>
+            {
+                JObject v = o["videos"] as JObject ?? new JObject();
+
+                // The videos of before stay (a «όλα μαζί» replaced may still be open): the ones gone from the disk not.
+                foreach (JProperty p in v.Properties().ToList())
+                {
+                    if (!videos.Keys.Any(k => string.Equals(k, p.Name, StringComparison.OrdinalIgnoreCase)) && !File.Exists(p.Name))
+                        p.Remove();
+                }
+
+                foreach (KeyValuePair<string, double> kv in videos)
+                {
+                    if (!string.IsNullOrEmpty(kv.Key) && !double.IsNaN(kv.Value))
+                        v[kv.Key] = Math.Round(kv.Value, 4);
+                }
+
+                o["videos"] = v;
+                if (!double.IsNaN(horn))
+                {
+                    o["horn"] = Math.Round(horn, 4);
+                    o["hornHeard"] = heard;
+                }
+
+                JObject c = o["clicks"] as JObject;
+                if (c != null && madeFor != null)
+                    c["madeFor"] = madeFor;
+
+                return true;
+            });
+        }
+
+        /// <summary>The second of the sensor at second 0 of a video of the recording (NaN: not known: «όλα μαζί» not made yet).</summary>
+        public static double VideoAt0(JObject o, string videoPath)
+        {
+            JObject v = o == null ? null : o["videos"] as JObject;
+            if (v == null || string.IsNullOrEmpty(videoPath))
+                return double.NaN;
+
+            foreach (JProperty p in v.Properties())
+            {
+                if (string.Equals(p.Name, videoPath, StringComparison.OrdinalIgnoreCase) && (p.Value.Type == JTokenType.Float || p.Value.Type == JTokenType.Integer))
+                    return (double)p.Value;
+            }
+
+            return double.NaN;
+        }
+
+        /// <summary>The horn on the clock of the sensor as «όλα μαζί» took it (NaN: none); heard: the videos heard it.</summary>
+        public static double Horn(JObject o, out bool heard)
+        {
+            heard = false;
+            JToken h = o == null ? null : o["horn"];
+            if (h == null || (h.Type != JTokenType.Float && h.Type != JTokenType.Integer))
+                return double.NaN;
+
+            JToken k = o["hornHeard"];
+            heard = k != null && k.Type == JTokenType.Boolean && (bool)k;
+            return (double)h;
+        }
+
+        /// <summary>The clicks of the distances of a recording (null: none yet).</summary>
+        public static SwimSensorClicks ClicksOf(JObject o)
+        {
+            JObject c = o == null ? null : o["clicks"] as JObject;
+            if (c == null)
+                return null;
+
+            try
+            {
+                return c.ToObject<SwimSensorClicks>();
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        public static SwimSensorClicks ClicksOf(string logPath)
+        {
+            return ClicksOf(Read(logPath));
+        }
+
+        /// <summary>The clicks written whole («changed» now unless asked to keep it: «full» only), their marks for the speed with them.</summary>
+        public static bool KeepClicks(string logPath, SwimSensorClicks clicks)
+        {
+            if (clicks == null)
+                return false;
+
+            return Change(logPath, o =>
+            {
+                // What «όλα μαζί» was made with is said by «όλα μαζί» only (KeepVideos): kept as the companion has it.
+                JObject before = o["clicks"] as JObject;
+                JToken made = before != null ? before["madeFor"] : null;
+                JObject now = JObject.FromObject(clicks);
+                if (made != null)
+                    now["madeFor"] = made;
+                o["clicks"] = now;
+                return true;
+            });
+        }
+
+        /// <summary>
+        /// «Όλα μαζί» wanted again for the clicks: changed after it was made last with them, and asked («Πλήρης ανάλυση ▶»: then at once)
+        /// or not changed for `quiet` (the analysis of the technique: once it rests). Asked: shown when made.
+        /// </summary>
+        public static bool RemakeWanted(SwimSensorClicks c, DateTime nowUtc, TimeSpan quiet, out bool asked)
+        {
+            asked = false;
+            if (c == null || c.Kind == SwimSensorClicks.KindTurn)
+                return false;
+
+            DateTime changed = SwimSensorClicks.Utc(c.Changed), made = SwimSensorClicks.Utc(c.MadeFor), full = SwimSensorClicks.Utc(c.Full);
+            if (changed == DateTime.MinValue || (made != DateTime.MinValue && made >= changed))
+                return false;
+
+            // No click, and «όλα μαζί» never made with clicks: as it is.
+            if (c.At.Count == 0 && made == DateTime.MinValue)
+                return false;
+
+            asked = full != DateTime.MinValue && full >= changed;
+            return asked || nowUtc - changed >= quiet;
+        }
+    }
+
+    /// <summary>
+    /// (2.56.0) The clicks of the distances of a recording (the bar above its videos, or the analysis of the technique), kept in the
+    /// companion of its log: each click the distance (a start 5 · 10 · 15; a swim 5 · 10 · 15 · 20 · 25 the touch; a turn −5 · +5 · +10 · +15)
+    /// and its time on the clock of the sensor. Head: the head at those distances for the speed (the touch: the head 0.7 m short of
+    /// the hands at the wall, as the analysis of the swim takes it).
+    /// </summary>
+    public sealed class SwimSensorClicks
+    {
+        public const string KindStart = "start";
+        public const string KindSwim = "swim";
+        public const string KindTurn = "turn";
+
+        /// <summary>The head 0.7 m short of the hands at the touch of 25 m.</summary>
+        public const double TouchHead = 24.3;
+
+        [JsonProperty("kind")]
+        public string Kind = KindStart;
+
+        [JsonProperty("at")]
+        public List<SwimSensorClick> At = new List<SwimSensorClick>();
+
+        /// <summary>When they changed last, when «Πλήρης ανάλυση ▶» was asked, the change «όλα μαζί» was made with (UTC, ISO; "": none).</summary>
+        [JsonProperty("changed")]
+        public string Changed = "";
+
+        [JsonProperty("full")]
+        public string Full = "";
+
+        [JsonProperty("madeFor")]
+        public string MadeFor = "";
+
+        /// <summary>"bar" (the bar above the videos) or "analysis" (the analysis of the technique).</summary>
+        [JsonProperty("source")]
+        public string Source = "";
+
+        /// <summary>The distances of a kind, in their order.</summary>
+        public static int[] DistancesOf(string kind)
+        {
+            switch (kind)
+            {
+                case KindSwim: return new[] { 5, 10, 15, 20, 25 };
+                case KindTurn: return new[] { -5, 5, 10, 15 };
+                default: return new[] { 5, 10, 15 };
+            }
+        }
+
+        /// <summary>The click of a distance (null: not clicked).</summary>
+        public SwimSensorClick Of(int metres)
+        {
+            return At.FirstOrDefault(c => c.Metres == metres);
+        }
+
+        /// <summary>A click (again: at its new time).</summary>
+        public void Set(int metres, double sensor)
+        {
+            Set(metres, sensor, null);
+        }
+
+        /// <summary>A click of the analysis of the technique: the head where it put it (exact) when not at a whole metre.</summary>
+        public void Set(int metres, double sensor, double? exact)
+        {
+            At.RemoveAll(c => c.Metres == metres);
+            double? d = exact.HasValue && !double.IsNaN(exact.Value) && Math.Abs(exact.Value - metres) > 1e-6 ? Math.Round(exact.Value, 4) : (double?)null;
+            At.Add(new SwimSensorClick { Metres = metres, Sensor = Math.Round(sensor, 4), Exact = d });
+            At.Sort((a, b) => a.Metres.CompareTo(b.Metres));
+        }
+
+        /// <summary>
+        /// The head at its distances on the clock of the sensor, for the speed (none for a turn: its speed comes later). In the order of
+        /// the time; the touch as the head 0.7 m short of 25 m.
+        /// </summary>
+        public List<KeyValuePair<double, double>> Head()
+        {
+            List<KeyValuePair<double, double>> head = new List<KeyValuePair<double, double>>();
+            if (Kind == KindTurn)
+                return head;
+
+            foreach (SwimSensorClick c in At)
+            {
+                if (c.Metres > 0 && !double.IsNaN(c.Sensor))
+                    head.Add(new KeyValuePair<double, double>(c.Sensor, c.Exact.HasValue ? c.Exact.Value : (c.Metres >= 25 ? TouchHead : c.Metres)));
+            }
+
+            head.Sort((a, b) => a.Key.CompareTo(b.Key));
+            return head;
+        }
+
+        /// <summary>The time of the touch on the clock of the sensor (NaN: none).</summary>
+        public double Touch
+        {
+            get
+            {
+                SwimSensorClick t = Kind == KindTurn ? null : Of(25);
+                return t != null ? t.Sensor : double.NaN;
+            }
+        }
+
+        public static string Now()
+        {
+            return DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>The same kind and the same clicks (each within a thousandth of a second).</summary>
+        public static bool Same(SwimSensorClicks a, SwimSensorClicks b)
+        {
+            if (a == null || b == null)
+                return a == null && b == null;
+            if (a.Kind != b.Kind || a.At.Count != b.At.Count)
+                return false;
+
+            for (int i = 0; i < a.At.Count; i++)
+            {
+                SwimSensorClick o = b.Of(a.At[i].Metres);
+                if (o == null || Math.Abs(o.Sensor - a.At[i].Sensor) > 1e-3)
+                    return false;
+            }
+
+            return true;
+        }
+
+        public static DateTime Utc(string text)
+        {
+            DateTime utc;
+            return !string.IsNullOrEmpty(text) && DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out utc)
+                ? utc : DateTime.MinValue;
+        }
+    }
+
+    public sealed class SwimSensorClick
+    {
+        /// <summary>The distance: 5, 10, 15, 20, 25 (the touch); a turn −5, 5, 10, 15.</summary>
+        [JsonProperty("m")]
+        public int Metres;
+
+        /// <summary>Its time on the clock of the sensor (s).</summary>
+        [JsonProperty("s")]
+        public double Sensor = double.NaN;
+
+        /// <summary>
+        /// The head where the analysis of the technique put it when not at a whole metre (a pool in yards: 15 yd = 13.716 m), else none:
+        /// the speed tied to it there.
+        /// </summary>
+        [JsonProperty("d", NullValueHandling = NullValueHandling.Ignore)]
+        public double? Exact;
     }
 }

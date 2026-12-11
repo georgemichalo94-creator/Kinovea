@@ -2756,15 +2756,15 @@ namespace Kinovea.ScreenManager
                 rotatedCanvas = m_FrameServer.Metadata.ActiveVideoFilter.RotatedCanvas;
 
             // Swim race analysis: its bars on the left and right of the viewport, the image between them.
-            int swimBar;
-            Size imageArea = ImageArea(out swimBar);
+            int swimBar, swimTop;
+            Size imageArea = ImageArea(out swimBar, out swimTop);
 
             // Full screen: the image fills its tile (the user's stretch comes back after, see the test on m_fill above).
             bool fill = m_fill || imageOnly;
             m_viewportManipulator.Manipulate(finished, imageArea, targetStretch, fill, m_FrameServer.ImageTransform.Zoom, canCustomDecodingSize, rotatedCanvas);
 
             Point location = m_viewportManipulator.RenderingLocation;
-            pbSurfaceScreen.Location = new Point(location.X + swimBar, location.Y);
+            pbSurfaceScreen.Location = new Point(location.X + swimBar, location.Y + swimTop);
             pbSurfaceScreen.Size = m_viewportManipulator.RenderingSize;
             m_FrameServer.ImageTransform.Stretch = m_viewportManipulator.Stretch;
             ReplaceResizers();
@@ -2775,8 +2775,19 @@ namespace Kinovea.ScreenManager
         /// </summary>
         private Size ImageArea(out int swimBar)
         {
+            int swimTop;
+            return ImageArea(out swimBar, out swimTop);
+        }
+
+        /// <summary>
+        /// (Swim 2.56.0) The same, and the height of the bar of the clicks of the distances above the image (a video of a recording with
+        /// the motion sensor), between the bars on its sides: the image under it.
+        /// </summary>
+        private Size ImageArea(out int swimBar, out int swimTop)
+        {
             swimBar = SwimAnalysisManager.Current != null ? SwimAnalysisManager.Current.LayoutVideoBars(this, panelCenter.Size) : 0;
-            return new Size(Math.Max(1, panelCenter.Width - 2 * swimBar), panelCenter.Height);
+            swimTop = SwimClicksBar.Layout(this, panelCenter.Size, swimBar);
+            return new Size(Math.Max(1, panelCenter.Width - 2 * swimBar), Math.Max(1, panelCenter.Height - swimTop));
         }
 
         /// <summary>

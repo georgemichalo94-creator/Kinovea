@@ -75,8 +75,11 @@ namespace Kinovea.ScreenManager
 
         /// <summary>
         /// (2.55.7) The distances of the analysis on the clock of the motion sensor of the recording of this video (the head at 5/10/15 of
-        /// its start, the distances of its swim of 25 m: Anchors of the analysis of the sensor tied to them), kept with the recording
-        /// (SwimTake.SensorMarks): when they changed, «όλα μαζί» and its PDF are made again with them, in the background.
+        /// its start, the distances of its swim of 25 m: Anchors of the analysis of the sensor tied to them), kept with the recording:
+        /// when they changed, «όλα μαζί» and its PDF are made again with them, in the background. (2.56.0) Kept in the companion of its log
+        /// as the clicks of the recording (as the bar above the videos keeps them), not in the file of the recordings: the window of the
+        /// videos is another Kinovea, and the file of the recordings is written by the window of the cameras only, which makes «όλα μαζί»
+        /// again once the clicks rest (SwimTogetherAuto.CheckClicks).
         /// </summary>
         private void KeepSensorMarks()
         {
@@ -90,22 +93,55 @@ namespace Kinovea.ScreenManager
                     return;
 
                 List<KeyValuePair<double, double>> marks = null;
+                bool swim = false;
                 foreach (SwimTechPhase p in TechPhases)
                 {
                     SwimSensorSwim s = SwimSensorTrack.SwimOf(videoPath, p, Race.Style);
                     if (s != null && s.Analysis != null && s.Analysis.SpeedKnown && s.Analysis.Anchors.Count > 0)
                     {
                         marks = s.Analysis.Anchors;
+                        swim = p.SwimTest;
                         break;
                     }
                 }
 
-                if (SwimGoProTakes.SetSensorMarks(take.Id, marks))
+                SwimSensorClicks before = SwimSensorCompanion.ClicksOf(take.Sensor.Path);
+                if (marks == null)
                 {
-                    log.InfoFormat("Motion sensor: {0} distances of the analysis kept with its recording; «all together» made again.", marks != null ? marks.Count : 0);
-                    // Quietly: not opened by itself when made (the analysis goes on); over the video open now, once it is closed.
-                    SwimTogetherAuto.Again(take.Id, true);
+                    // The distances of the analysis taken away: the clicks it kept go too (not the ones of the bar above the videos).
+                    if (before != null && before.Source == "analysis" && before.At.Count > 0)
+                    {
+                        before.At.Clear();
+                        before.Changed = SwimSensorClicks.Now();
+                        if (SwimSensorCompanion.KeepClicks(take.Sensor.Path, before))
+                            log.Info("Motion sensor: the distances of the analysis taken away from its recording; «all together» made again once they rest.");
+                    }
+
+                    return;
                 }
+
+                SwimSensorClicks clicks = new SwimSensorClicks
+                {
+                    Kind = swim ? SwimSensorClicks.KindSwim : SwimSensorClicks.KindStart,
+                    Source = "analysis",
+                    Full = before != null ? before.Full : "",
+                    MadeFor = before != null ? before.MadeFor : ""
+                };
+
+                // The touch (the head 0.7 m short of the wall) as the 25; a head not at a whole metre (a pool in yards) kept as it is.
+                foreach (KeyValuePair<double, double> m in marks)
+                {
+                    int bucket = m.Value > 22 ? 25 : (int)Math.Round(m.Value);
+                    double headAt = bucket == 25 && Math.Abs(m.Value - SwimSensorClicks.TouchHead) < 1e-6 ? 25 : m.Value;
+                    clicks.Set(bucket, m.Key, headAt);
+                }
+
+                if (SwimSensorClicks.Same(before, clicks))
+                    return;
+
+                clicks.Changed = SwimSensorClicks.Now();
+                if (SwimSensorCompanion.KeepClicks(take.Sensor.Path, clicks))
+                    log.InfoFormat("Motion sensor: {0} distances of the analysis kept with its recording; «all together» made again once they rest.", marks.Count);
             }
             catch (Exception e)
             {

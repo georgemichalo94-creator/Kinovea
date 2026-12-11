@@ -285,7 +285,9 @@ $fast = [Activator]::CreateInstance($viewT); $fast.Fps = 100
 $slow = [Activator]::CreateInstance($viewT); $slow.Fps = 59.94
 $list = [Activator]::CreateInstance([System.Collections.Generic.List``1].MakeGenericType($viewT))
 $list.Add($fast); $list.Add($slow)
-Check ([Math]::Abs($compT::OutputFps($list) - 50) -lt 1e-6) 'a camera at 100 images per second: the video at 50'
+Check ([Math]::Abs($compT::OutputFps($list) - 100) -lt 1e-6) 'a camera at 100 images per second: the video at 100 (2.56.0, as filmed)'
+$fast.Fps = 240
+Check ([Math]::Abs($compT::OutputFps($list) - 120) -lt 1e-6) 'a camera at 240 images per second: the video at 120'
 
 Write-Output 'step: the video of all the cameras'
 $output = $compT::OutputPath($take)

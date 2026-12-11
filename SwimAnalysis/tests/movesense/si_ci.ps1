@@ -923,6 +923,34 @@ public static class SynthSwim
         return ok ? text : string.Join("; ", bad);
     }
 
+    /// <summary>(2.56.0) The pixels of a picture within `tol` of a colour (each of its red, green and blue).</summary>
+    public static int CountNear(System.Drawing.Bitmap bmp, int r, int g, int b, int tol)
+    {
+        System.Drawing.Rectangle all = new System.Drawing.Rectangle(0, 0, bmp.Width, bmp.Height);
+        System.Drawing.Imaging.BitmapData data = bmp.LockBits(all, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        try
+        {
+            byte[] px = new byte[data.Stride * bmp.Height];
+            System.Runtime.InteropServices.Marshal.Copy(data.Scan0, px, 0, px.Length);
+            int n = 0;
+            for (int y = 0; y < bmp.Height; y++)
+            {
+                for (int x = 0; x < bmp.Width; x++)
+                {
+                    int i = y * data.Stride + 4 * x;
+                    if (Math.Abs(px[i + 2] - r) <= tol && Math.Abs(px[i + 1] - g) <= tol && Math.Abs(px[i] - b) <= tol)
+                        n++;
+                }
+            }
+
+            return n;
+        }
+        finally
+        {
+            bmp.UnlockBits(data);
+        }
+    }
+
     /// <summary>(2.55.6) SensorAtFirst of a recording with its measured starts: the time, the way, the horns heard, the camera.</summary>
     public static string ByStarts(string ffmpeg, SwimTake take, List<SwimCompositeView> views, SwimImuRecording rec, double logged, out double start, out string way, out double heard)
     {
@@ -1333,6 +1361,147 @@ try {
   $missingE = @($keysE | Where-Object { -not $mapE.ContainsKey($_) })
   Check ($missingE.Count -eq 0) ('the English of the new texts of the sensor (' + $missingE.Count + ' missing: ' + ($missingE -join ' | ') + ')')
 } catch { Check $false ('the English of the new texts of the sensor: ' + (Cause $_.Exception)) }
+
+# ---- (2.56.0) The clicks of the distances above the videos of a recording (in any Kinovea): kept with the log of the sensor (its
+# companion, one writer at a time across the programs), where each video of the recording is on the clock of the sensor (kept by
+# «όλα μαζί»), «όλα μαζί» made again for them (at once when asked, else once they rest); the bar drawn in its states (to -out).
+try {
+  $storeT = $a.GetType('Kinovea.ScreenManager.SwimSensorCompanion', $true)
+  $clicksT = $a.GetType('Kinovea.ScreenManager.SwimSensorClicks', $true)
+  $dirK = [System.IO.Path]::Combine($work, 'clicks')
+  New-Item -ItemType Directory -Force -Path $dirK | Out-Null
+  $utf8 = New-Object System.Text.UTF8Encoding($false)
+  $logK = [System.IO.Path]::Combine($dirK, 'clicks_Αισθητήρας.sbem')
+  [System.IO.File]::WriteAllBytes($logK, [byte[]]@(1, 2, 3))
+  $jsonK = [System.IO.Path]::ChangeExtension($logK, '.json')
+  [System.IO.File]::WriteAllText($jsonK, "{`n  ""format"": ""Kinovea Swim motion sensor 1"",`n  ""hornsUtc"": [`n    ""2026-12-11T09:00:02.0000000Z""`n  ]`n}", $utf8)
+  $oldVideo = [System.IO.Path]::Combine($dirK, 'old_Όλα μαζί.mp4')
+  [System.IO.File]::WriteAllBytes($oldVideo, [byte[]]@(0))
+  $vids = New-Object 'System.Collections.Generic.Dictionary[string,double]'
+  $vids[$oldVideo] = 101.25; $vids[[System.IO.Path]::Combine($dirK, 'gone.mp4')] = 99.0; $vids[[System.IO.Path]::Combine($dirK, 'cam1.mp4')] = 100.0
+  $k1 = $storeT::KeepVideos($logK, $vids, 103.4, $true, $null)
+  $vids2 = New-Object 'System.Collections.Generic.Dictionary[string,double]'
+  $newVideo = [System.IO.Path]::Combine($dirK, 'new_Όλα μαζί.mp4')
+  $vids2[$newVideo] = 101.3
+  $k2 = $storeT::KeepVideos($logK, $vids2, 103.4, $true, $null)
+  $oK = $storeT::Read($logK)
+  $heardK = $false
+  $hornK = $storeT::Horn($oK, [ref]$heardK)
+  $atOld = $storeT::VideoAt0($oK, $oldVideo.ToUpperInvariant())
+  $atNew = $storeT::VideoAt0($oK, $newVideo)
+  $atGone = $storeT::VideoAt0($oK, [System.IO.Path]::Combine($dirK, 'gone.mp4'))
+  $textK = [System.IO.File]::ReadAllText($jsonK)
+  Check ($k1 -and $k2 -and [Math]::Abs($atOld - 101.25) -lt 1e-9 -and [Math]::Abs($atNew - 101.3) -lt 1e-9 -and [double]::IsNaN($atGone) -and [Math]::Abs($hornK - 103.4) -lt 1e-9 -and $heardK -and
+    $textK.Contains('2026-12-11T09:00:02.0000000Z') -and $textK.Contains('Kinovea Swim motion sensor 1')) ('where the videos of a recording are on the clock of the sensor, kept with its log: «όλα μαζί» at ' + (R2 $atNew) + ' s (the one it replaced still there: ' + (R2 $atOld) + ' s, any case of its name; one gone from the disk dropped), the horn at ' + (R2 $hornK) + ' s heard, the rest of the companion as it was')
+
+  $c1 = [Activator]::CreateInstance($clicksT)
+  $c1.Kind = 'start'; $c1.Source = 'bar'
+  $c1.Set(10, 106.1); $c1.Set(5, 104.62); $c1.Set(15, 107.95); $c1.Set(10, 106.08)
+  $c1.Changed = '2026-12-11T09:05:00.0000000Z'
+  $kc = $storeT::KeepClicks($logK, $c1)
+  $b1 = $storeT::ClicksOf($logK)
+  $h1 = $b1.Head()
+  Check ($kc -and $b1.At.Count -eq 3 -and $h1.Count -eq 3 -and [Math]::Abs($h1[0].Key - 104.62) -lt 1e-9 -and $h1[0].Value -eq 5 -and [Math]::Abs($h1[1].Key - 106.08) -lt 1e-9 -and $h1[2].Value -eq 15 -and [double]::IsNaN($b1.Touch)) ('the clicks of a start kept with the log: ' + (($h1 | ForEach-Object { [string]$_.Value + ' m at ' + (R2 $_.Key) + ' s' }) -join ', ') + ' (one clicked again: at its new time)')
+
+  $null = $storeT::KeepVideos($logK, $vids2, 103.4, $true, '2026-12-11T09:05:00.0000000Z')
+  $c2 = [Activator]::CreateInstance($clicksT)
+  $c2.Kind = 'swim'
+  foreach ($m in @(@(5, 104.6), @(10, 106.1), @(15, 107.9), @(20, 109.7), @(25, 111.6))) { $c2.Set($m[0], $m[1]) }
+  $c2.Changed = '2026-12-11T09:06:00.0000000Z'
+  $null = $storeT::KeepClicks($logK, $c2)
+  $b2 = $storeT::ClicksOf($logK)
+  $h2 = $b2.Head()
+  Check ($b2.MadeFor -eq '2026-12-11T09:05:00.0000000Z' -and $h2.Count -eq 5 -and [Math]::Abs($h2[4].Value - 24.3) -lt 1e-9 -and [Math]::Abs($b2.Touch - 111.6) -lt 1e-9) ('the clicks of a swim of 25 m: the touch as the head 0.7 m short of it (' + (R2 $h2[4].Value) + ' m) and the touch; what «όλα μαζί» was made with kept by it only (' + $b2.MadeFor + ')')
+
+  $q = [TimeSpan]::FromSeconds(8)
+  $askedK = $false
+  $at = { param($s) [DateTime]::new(2026, 12, 11, 9, 6, $s, [DateTimeKind]::Utc) }
+  $r1 = $storeT::RemakeWanted($b2, (& $at 3), $q, [ref]$askedK); $a1 = $askedK
+  $r2 = $storeT::RemakeWanted($b2, (& $at 9), $q, [ref]$askedK); $a2 = $askedK
+  $b2.Full = $b2.Changed
+  $r3 = $storeT::RemakeWanted($b2, (& $at 1), $q, [ref]$askedK); $a3 = $askedK
+  $b2.MadeFor = $b2.Changed
+  $r4 = $storeT::RemakeWanted($b2, (& $at 30), $q, [ref]$askedK)
+  $c3 = [Activator]::CreateInstance($clicksT); $c3.Kind = 'turn'; $c3.Set(-5, 100.0); $c3.Changed = '2026-12-11T09:06:00.0000000Z'
+  $r5 = $storeT::RemakeWanted($c3, (& $at 30), $q, [ref]$askedK)
+  $c4 = [Activator]::CreateInstance($clicksT); $c4.Changed = '2026-12-11T09:06:00.0000000Z'
+  $r6 = $storeT::RemakeWanted($c4, (& $at 30), $q, [ref]$askedK)
+  $c4.MadeFor = '2026-12-11T09:05:00.0000000Z'
+  $r7 = $storeT::RemakeWanted($c4, (& $at 30), $q, [ref]$askedK)
+  Check ((-not $r1) -and $r2 -and -not $a2 -and $r3 -and $a3 -and -not $r4 -and -not $r5 -and -not $r6 -and $r7) ('«όλα μαζί» made again for the clicks: not while they change (3 s), once they rest (8 s), at once when asked (shown when made), not again once made with them; not for a turn; not for no click unless it was made with some')
+
+  $logN = [System.IO.Path]::Combine($dirK, 'nocompanion_Αισθητήρας.sbem')
+  [System.IO.File]::WriteAllBytes($logN, [byte[]]@(1))
+  $kn = $storeT::KeepClicks($logN, $c1)
+  $kNone = $storeT::KeepClicks([System.IO.Path]::Combine($dirK, 'none.sbem'), $c1)
+  $bn = $storeT::ClicksOf($logN)
+  Check ($kn -and $null -ne $bn -and $bn.At.Count -eq 3 -and -not $kNone -and -not [System.IO.File]::Exists([System.IO.Path]::Combine($dirK, 'none.json'))) ('a log that came without its companion gets one for its clicks; no log, no companion')
+
+  # The distances of «όλα μαζί» and its PDF: the clicks kept with the log first (the bar, the analysis), the ones of 2.55.7 else.
+  $takeT2 = $a.GetType('Kinovea.ScreenManager.SwimTake', $true)
+  $sensT2 = $a.GetType('Kinovea.ScreenManager.SwimTakeSensor', $true)
+  $togT2 = $a.GetType('Kinovea.ScreenManager.SwimTakeTogether', $true)
+  $tkK = [Activator]::CreateInstance($takeT2)
+  $tkK.Sensor = [Activator]::CreateInstance($sensT2)
+  $tkK.Sensor.Path = $logN
+  $mk = $togT2::MarksOf($tkK)
+  $tkK.Sensor.Path = [System.IO.Path]::Combine($dirK, 'none.sbem')
+  $mk0 = $togT2::MarksOf($tkK)
+  Check ($null -ne $mk -and $mk.Count -eq 3 -and $mk[0].Value -eq 5 -and [Math]::Abs($mk[2].Key - 107.95) -lt 1e-9 -and $null -eq $mk0) ('«όλα μαζί» and its PDF with the clicks kept with the log: ' + $(if ($mk) { (($mk | ForEach-Object { [string]$_.Value + ' m' }) -join ' · ') } else { 'none' }))
+
+  # Each video of a recording on the clock of the sensor: «όλα μαζί» and the video of all the cameras from `from` of the first view,
+  # each camera by its offset from the first.
+  $viewT2 = $a.GetType('Kinovea.ScreenManager.SwimCompositeView', $true)
+  $views2 = [Activator]::CreateInstance([System.Collections.Generic.List``1].MakeGenericType($viewT2))
+  foreach ($vv in @(@('C:\v\a.mp4', 0.0), @('C:\v\b.mp4', 0.8))) { $cv = [Activator]::CreateInstance($viewT2); $cv.Path = $vv[0]; $cv.Offset = $vv[1]; $views2.Add($cv) }
+  $tkK.Composite = 'C:\v\all.mp4'
+  $map = $togT2::VideosAt0($tkK, $views2, 'C:\v\together.mp4', 50.0, 1.25)
+  Check ($map.Count -eq 4 -and [Math]::Abs($map['c:\v\TOGETHER.mp4'] - 51.25) -lt 1e-9 -and [Math]::Abs($map['C:\v\all.mp4'] - 51.25) -lt 1e-9 -and [Math]::Abs($map['C:\v\a.mp4'] - 50.0) -lt 1e-9 -and [Math]::Abs($map['C:\v\b.mp4'] - 49.2) -lt 1e-9) ('each video of a recording on the clock of the sensor: «όλα μαζί» and the video of all the cameras ' + (R2 $map['C:\v\together.mp4']) + ' s, the cameras ' + (R2 $map['C:\v\a.mp4']) + ' / ' + (R2 $map['C:\v\b.mp4']) + ' s at their second 0')
+
+  # The bar above the videos in its states (fictional clicks), as the mockup «Μακέτα κλικ 5-10-15 πάνω από το βίντεο».
+  $barT = $a.GetType('Kinovea.ScreenManager.SwimClicksBar', $true)
+  $draw = $barT.GetMethod('Drawing', [System.Reflection.BindingFlags]'Static,NonPublic')
+  function BarOf($clicks, [string]$kind, [double]$at0, [double]$horn, [bool]$heard, [string]$result, [string]$note, [bool]$waiting, [string]$name) {
+    $bmp = $draw.Invoke($null, [object[]]@($clicks.psobject.BaseObject, $kind, $at0, $horn, $heard, $result, $note, $waiting, 1600, 64))
+    if ($out) { $bmp.Save([System.IO.Path]::Combine($out, 'clicks-bar-' + $name + '.png'), [System.Drawing.Imaging.ImageFormat]::Png) }
+    return $bmp
+  }
+  $none0 = [Activator]::CreateInstance($clicksT); $none0.Kind = 'start'
+  $two = [Activator]::CreateInstance($clicksT); $two.Kind = 'start'; $two.Set(5, 104.62); $two.Set(10, 106.08)
+  $all3 = [Activator]::CreateInstance($clicksT); $all3.Kind = 'start'; $all3.Set(5, 104.62); $all3.Set(10, 106.08); $all3.Set(15, 107.95)
+  $swim3 = [Activator]::CreateInstance($clicksT); $swim3.Kind = 'swim'; $swim3.Set(5, 104.6); $swim3.Set(10, 106.1); $swim3.Set(15, 107.9)
+  $turn1 = [Activator]::CreateInstance($clicksT); $turn1.Kind = 'turn'; $turn1.Set(-5, 98.2)
+  $nan = [double]::NaN
+  $pBefore = BarOf $none0 'start' 101.3 103.4 $true '' '' $false 'start-before'
+  $pTwo = BarOf $two 'start' 101.3 103.4 $true '' '' $false 'start-two'
+  $pDone = BarOf $all3 'start' 101.3 103.4 $true '15 μ. σε 4.55 s · μέγιστη 6.12 m/s' 'ταχύτητα δεμένη στα κλικ ± 0.02 m/s' $false 'start-done'
+  $pWait = BarOf $all3 'start' 101.3 103.4 $true '' '' $true 'waiting'
+  $pSwim = BarOf $swim3 'swim' 101.3 103.4 $false '' '' $false 'swim'
+  $pTurn = BarOf $turn1 'turn' 101.3 $nan $false '' '' $false 'turn'
+  $pNo = BarOf $none0 'start' $nan $nan $false '' '' $false 'no-video'
+  # Narrow (two screens, the bars of the analysis on the sides): the hint, then the signal, then the right button made smaller.
+  $narrow = $draw.Invoke($null, [object[]]@($swim3.psobject.BaseObject, 'swim', 101.3, 103.4, $true, '', '', $false, 700, 64))
+  if ($out) { $narrow.Save([System.IO.Path]::Combine($out, 'clicks-bar-swim-narrow.png'), [System.Drawing.Imaging.ImageFormat]::Png) }
+  $narrow.Dispose()
+  $green = [SynthSwim]::CountNear($pDone, 92, 220, 140, 12)
+  $amberTwo = [SynthSwim]::CountNear($pTwo, 255, 190, 92, 12)
+  $greenTwo = [SynthSwim]::CountNear($pTwo, 92, 220, 140, 12)
+  $greenNo = [SynthSwim]::CountNear($pNo, 92, 220, 140, 12)
+  $amberWait = [SynthSwim]::CountNear($pWait, 255, 190, 92, 12)
+  Check ($green -gt 400 -and $greenTwo -gt 200 -and $greenTwo -lt $green -and $amberTwo -gt 150 -and $greenNo -eq 0 -and $amberWait -gt 100) ('the bar of the clicks: the clicked green (' + $green + ' px with all three, ' + $greenTwo + ' with two), the next amber (' + $amberTwo + ' px), none green before «όλα μαζί» puts the video on the clock, «ετοιμάζεται…» while asked (' + $amberWait + ' px amber)')
+  foreach ($p in @($pBefore, $pTwo, $pDone, $pWait, $pSwim, $pTurn, $pNo)) { $p.Dispose() }
+
+  # Its English.
+  $mapK = $a.GetType('Kinovea.ScreenManager.SwimLangEnglish', $true).GetField('Map', [System.Reflection.BindingFlags]'Static,NonPublic,Public').GetValue($null)
+  $keysK = @('ΚΛΙΚ ΑΠΟΣΤΑΣΕΩΝ', 'ΚΟΛΥΜΒΗΣΗ 25 Μ.', 'Πλήρης ανάλυση ▶', 'ετοιμάζεται…', '0 μ. · σήμα', '0 μ. · τοίχος', '0 μ. · κίνηση', 'από την κόρνα', 'από το ρολόι',
+    'χωρίς κόρνα', '25 μ. · άγγιγμα', '25 μ. (άγγιγμα)', '{0} σε {1} s · μέγιστη {2} m/s', 'ταχύτητα δεμένη στα κλικ ± {0} m/s', 'ταχύτητα δεμένη στα κλικ',
+    'περιμένει το «Όλα μαζί»', 'το νέο «Όλα μαζί» και το PDF γίνονται', 'ανοίγει εδώ μόνο του σε ~30 s', 'το «Όλα μαζί» δεν ήρθε ακόμα',
+    'είναι ανοιχτό το Kinovea των καμερών;', 'η ταχύτητα της στροφής: σε επόμενη έκδοση', 'στο καρέ που το κεφάλι περνά το σημάδι',
+    '← → ένα καρέ · ξανά σε άλλο καρέ: διορθώνεται · δεξί κλικ: σβήνει', 'χωρίς κόρνα: οι χρόνοι από την πρώτη κίνηση', '0 μ. ο τοίχος · τα κλικ κρατιούνται', '0 μ.',
+    'εκεί μπαίνει το βίντεο στο ρολόι του αισθητήρα', 'η επαφή')
+  $missingK = @($keysK | Where-Object { -not $mapK.ContainsKey($_) })
+  Check ($missingK.Count -eq 0) ('the English of the bar of the clicks (' + $missingK.Count + ' missing: ' + ($missingK -join ' | ') + ')')
+} catch { Check $false ('the clicks of the distances: ' + (Cause $_.Exception)) }
 
 if ($fails -gt 0) { Write-Output ('si_ci: ' + $fails + ' checks failed'); exit 1 }
 Write-Output 'si_ci ok: a sensor on the hips gives the speed, the events, the strokes, the kicks and the roll of fictional attempts'

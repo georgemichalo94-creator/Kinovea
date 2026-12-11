@@ -111,14 +111,44 @@ namespace Kinovea.ScreenManager
             }
 
             string style = track != null && !string.IsNullOrEmpty(track.Style) ? track.Style : (take.Details != null && !string.IsNullOrEmpty(take.Details.Style) ? take.Details.Style : "fs");
-            double late;
-            string made = MakeFrom(ffmpeg, take, views, track != null ? track.Recording : null, track != null ? track.Horns : null, style, output, progress, token, out late);
+
+            // (2.56.0) The clicks of the distances as they are now: «όλα μαζί» made with them says so (madeFor) when it is made.
+            SwimSensorClicks clicks = track != null ? SwimSensorCompanion.ClicksOf(track.Path) : null;
+            double late, sensorAtFirst, from, horn;
+            bool heard;
+            string made = MakeFrom(ffmpeg, take, views, track != null ? track.Recording : null, track != null ? track.Horns : null, style, output, progress, token,
+                out late, out sensorAtFirst, out from, out horn, out heard);
 
             // (2.55.6) The horns as the videos heard them, kept with the log: its window, its PDF and the attempts of the day on them too.
             if (made == null && track != null && !double.IsNaN(late))
                 SwimSensorTrack.KeepLate(track.Path, track.HornShift + late);
 
+            // (2.56.0) Where each video of the recording is on the clock of the sensor, and its horn: the clicks above its videos on the
+            // clock of the sensor (in any Kinovea), the signal at 0 m by itself.
+            if (made == null && track != null && !double.IsNaN(sensorAtFirst))
+                SwimSensorCompanion.KeepVideos(track.Path, VideosAt0(take, views, output, sensorAtFirst, from), horn, heard, clicks != null ? clicks.Changed : null);
+
             return made;
+        }
+
+        /// <summary>
+        /// (2.56.0) The second of the sensor at second 0 of each video of a recording: «όλα μαζί» and the video of all the cameras (both from
+        /// second `from` of the first view), each camera (its second Offset at second 0 of the first view).
+        /// </summary>
+        public static Dictionary<string, double> VideosAt0(SwimTake take, List<SwimCompositeView> views, string output, double sensorAtFirst, double from)
+        {
+            Dictionary<string, double> at0 = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrEmpty(output))
+                at0[output] = sensorAtFirst + from;
+            if (take != null && !string.IsNullOrEmpty(take.Composite))
+                at0[take.Composite] = sensorAtFirst + from;
+            foreach (SwimCompositeView v in views)
+            {
+                if (!string.IsNullOrEmpty(v.Path))
+                    at0[v.Path] = sensorAtFirst - v.Offset;
+            }
+
+            return at0;
         }
 
         /// <summary>
@@ -149,7 +179,24 @@ namespace Kinovea.ScreenManager
         public static string MakeFrom(string ffmpeg, SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, IList<double> horns, string style,
             string output, Action<double> progress, CancellationToken token, out double late)
         {
+            double sensorAt, start, horn;
+            bool heardHorn;
+            return MakeFrom(ffmpeg, take, views, recording, horns, style, output, progress, token, out late, out sensorAt, out start, out horn, out heardHorn);
+        }
+
+        /// <summary>
+        /// (2.56.0) As above; also the second of the sensor at second 0 of the first view (NaN: no sensor on the cameras), the second of
+        /// the first view at second 0 of the video made, the horn on the clock of the sensor (NaN: none) and whether the videos heard it.
+        /// </summary>
+        public static string MakeFrom(string ffmpeg, SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, IList<double> horns, string style,
+            string output, Action<double> progress, CancellationToken token, out double late, out double sensorAtFirstOut, out double fromOut, out double hornOut,
+            out bool hornHeard)
+        {
             late = double.NaN;
+            sensorAtFirstOut = double.NaN;
+            fromOut = 0;
+            hornOut = double.NaN;
+            hornHeard = false;
             List<double> known = horns == null ? new List<double>() : horns.Where(h => !double.IsNaN(h)).OrderBy(h => h).ToList();
             double sensorHorn = known.Count > 0 ? known[known.Count - 1] : double.NaN;
             double from, to;
@@ -167,6 +214,7 @@ namespace Kinovea.ScreenManager
             if (length < 1)
                 return SwimLang.T("τα βίντεο των καμερών δεν έχουν κοινό κομμάτι (τουλάχιστον 1 s)");
 
+            fromOut = from;
             if (progress != null)
                 progress(0.03);
 
@@ -182,7 +230,11 @@ namespace Kinovea.ScreenManager
                 {
                     late = heard[heard.Count - 1] - sensorHorn;
                     sensorHorn = heard[heard.Count - 1];
+                    hornHeard = true;
                 }
+
+                sensorAtFirstOut = sensorAtFirst;
+                hornOut = sensorHorn;
 
                 log.WarnFormat(CultureInfo.InvariantCulture, "«All together»: the sensor on the cameras by {0} ({1:0.000} s at 0 of the first view{2}){3}.",
                     way.Length > 0 ? way : "nothing", sensorAtFirst, camera.Length > 0 ? ", by the start of a camera less " + CameraLatencyOf(ModelOf(take, camera)).ToString("0.000", CultureInfo.InvariantCulture) + " s" : "",
@@ -259,10 +311,28 @@ namespace Kinovea.ScreenManager
             }
         }
 
-        /// <summary>(2.55.7) The distances of the analysis kept with a recording ({seconds of the sensor, metres}; null: none).</summary>
+        /// <summary>
+        /// (2.55.7) The distances of the analysis kept with a recording ({seconds of the sensor, metres of the head}; null: none). (2.56.0) The
+        /// clicks kept in the companion of its log first (the bar above its videos, the analysis of the technique); the ones 2.55.7 kept in
+        /// the file of the recordings else.
+        /// </summary>
         public static List<KeyValuePair<double, double>> MarksOf(SwimTake take)
         {
-            if (take == null || take.SensorMarks == null || take.SensorMarks.Count == 0)
+            if (take == null)
+                return null;
+
+            if (take.Sensor != null && !string.IsNullOrEmpty(take.Sensor.Path))
+            {
+                SwimSensorClicks clicks = SwimSensorCompanion.ClicksOf(take.Sensor.Path);
+                if (clicks != null && clicks.Kind != SwimSensorClicks.KindTurn)
+                {
+                    List<KeyValuePair<double, double>> head = clicks.Head();
+                    if (head.Count > 0)
+                        return head;
+                }
+            }
+
+            if (take.SensorMarks == null || take.SensorMarks.Count == 0)
                 return null;
 
             return take.SensorMarks.Where(m => m != null && m.Length >= 2 && !double.IsNaN(m[0]) && !double.IsNaN(m[1]))
@@ -744,6 +814,23 @@ namespace Kinovea.ScreenManager
         private static readonly HashSet<string> waitingFree = new HashSet<string>();
         private static Timer freeTimer;
 
+        // (2.56.0) Asked («Πλήρης ανάλυση ▶» of the bar above the videos): made at once, beside the video when it is open (in the window
+        // of the videos), then shown there in its place; the one it replaces and its PDF go once nothing has them open.
+        private static readonly HashSet<string> asked = new HashSet<string>();
+        private static readonly List<KeyValuePair<string, DateTime>> superseded = new List<KeyValuePair<string, DateTime>>();
+
+        // (2.56.0) The clicks of the distances (in the companions of the logs) looked at every 2 s by the window of the cameras: the
+        // recordings of the last seven days with a log, each change once.
+        private static Timer clicksTimer;
+        private static int checkingClicks;
+        private static List<KeyValuePair<string, string>> recentLogs;
+        private static DateTime recentAt = DateTime.MinValue;
+        private static readonly Dictionary<string, string> triggered = new Dictionary<string, string>();
+        private static readonly Dictionary<string, KeyValuePair<DateTime, SwimSensorClicks>> clicksRead = new Dictionary<string, KeyValuePair<DateTime, SwimSensorClicks>>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>(2.56.0) The analysis of the technique rests this long before «όλα μαζί» is made again quietly for its clicks.</summary>
+        public static readonly TimeSpan ClicksQuiet = TimeSpan.FromSeconds(8);
+
         /// <summary>Where the making is changed (any thread).</summary>
         public static event Action Changed;
 
@@ -764,6 +851,125 @@ namespace Kinovea.ScreenManager
             // (2.55.4) After the log of the sensor of the recording when it has one (the videos come down first, then the log).
             SwimTakeAutoVideos.Ready += VideosReady;
             SwimGoProTakes.Changed += (s, e) => CheckSensors();
+
+            // (2.56.0) The clicks of the distances, from the bar above the videos in any Kinovea: the window of the cameras makes «όλα
+            // μαζί» again for them, not the window of the videos «Προβολή Swim» (another Kinovea with the same recordings).
+            if (Kinovea.Services.LaunchSettingsManager.SwimViewer)
+                return;
+
+            lock (locker)
+            {
+                if (clicksTimer == null)
+                    clicksTimer = new Timer(_ => CheckClicks(), null, 3000, 2000);
+            }
+        }
+
+        /// <summary>
+        /// (2.56.0) The clicks of the recordings of the last seven days: «όλα μαζί» made again for a change of them, at once when asked
+        /// («Πλήρης ανάλυση ▶»: shown when made), quietly once they rest (the analysis of the technique); the files it replaced let go.
+        /// </summary>
+        public static void CheckClicks()
+        {
+            if (Interlocked.Exchange(ref checkingClicks, 1) == 1)
+                return;
+
+            try
+            {
+                CleanSuperseded();
+                if (recentLogs == null || DateTime.UtcNow - recentAt > TimeSpan.FromSeconds(30))
+                {
+                    DateTime since = DateTime.Now.AddDays(-7);
+                    recentLogs = SwimGoProTakes.Takes
+                        .Where(t => t.Sensor != null && !string.IsNullOrEmpty(t.Sensor.Path) && t.Start >= since)
+                        .Select(t => new KeyValuePair<string, string>(t.Id, t.Sensor.Path)).ToList();
+                    recentAt = DateTime.UtcNow;
+                }
+
+                foreach (KeyValuePair<string, string> r in recentLogs)
+                {
+                    // Read again only when its companion changed (the time of its writing).
+                    string companion = SwimSensorCompanion.PathOf(r.Value);
+                    if (!File.Exists(companion))
+                        continue;
+
+                    DateTime stamp = File.GetLastWriteTimeUtc(companion);
+                    SwimSensorClicks c;
+                    KeyValuePair<DateTime, SwimSensorClicks> known;
+                    if (clicksRead.TryGetValue(r.Value, out known) && known.Key == stamp)
+                    {
+                        c = known.Value;
+                    }
+                    else
+                    {
+                        c = SwimSensorCompanion.ClicksOf(r.Value);
+                        clicksRead[r.Value] = new KeyValuePair<DateTime, SwimSensorClicks>(stamp, c);
+                    }
+
+                    bool wantedAsked;
+                    if (!SwimSensorCompanion.RemakeWanted(c, DateTime.UtcNow, ClicksQuiet, out wantedAsked))
+                        continue;
+
+                    // Each change of the clicks once (and again when asked after a quiet one).
+                    string key = c.Changed + (wantedAsked ? "|asked" : "");
+                    lock (locker)
+                    {
+                        string done;
+                        if (triggered.TryGetValue(r.Key, out done) && done == key)
+                            continue;
+                        triggered[r.Key] = key;
+                    }
+
+                    log.WarnFormat("«All together» of the recording {0} again for its clicks{1}.", r.Key, wantedAsked ? " (asked)" : "");
+                    Again(r.Key, !wantedAsked, wantedAsked);
+                }
+            }
+            catch (Exception e)
+            {
+                log.Error("The clicks of the recordings could not be looked at.", e);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref checkingClicks, 0);
+            }
+        }
+
+        /// <summary>(2.56.0) The videos replaced by the ones made for the clicks, and their PDF, deleted once nothing has them open (10 min at most).</summary>
+        private static void CleanSuperseded()
+        {
+            List<KeyValuePair<string, DateTime>> list;
+            lock (locker)
+                list = superseded.ToList();
+
+            foreach (KeyValuePair<string, DateTime> s in list)
+            {
+                string pdf = SwimSensorReport.OutputPath(s.Key);
+                bool gone = true;
+                foreach (string path in new[] { s.Key, pdf })
+                {
+                    if (string.IsNullOrEmpty(path) || !File.Exists(path))
+                        continue;
+                    if (Open(path))
+                    {
+                        gone = false;
+                        continue;
+                    }
+
+                    try
+                    {
+                        File.Delete(path);
+                    }
+                    catch (Exception)
+                    {
+                        gone = false;
+                    }
+                }
+
+                if (gone || DateTime.UtcNow - s.Value > TimeSpan.FromMinutes(10))
+                {
+                    lock (locker)
+                        superseded.Remove(s);
+                }
+            }
         }
 
         /// <summary>
@@ -877,6 +1083,15 @@ namespace Kinovea.ScreenManager
         /// </summary>
         public static void Again(string takeId, bool quietly)
         {
+            Again(takeId, quietly, false);
+        }
+
+        /// <summary>
+        /// (2.56.0) The same; asked («Πλήρης ανάλυση ▶»): at once, beside its video when it is open (it cannot be written over), shown
+        /// in the window of the videos when made.
+        /// </summary>
+        public static void Again(string takeId, bool quietly, bool wanted)
+        {
             if (string.IsNullOrEmpty(takeId))
                 return;
 
@@ -887,8 +1102,15 @@ namespace Kinovea.ScreenManager
                     quiet.Add(takeId);
                 else
                     quiet.Remove(takeId);
-                if (waitingFree.Contains(takeId))
+                if (wanted)
+                {
+                    asked.Add(takeId);
+                    waitingFree.Remove(takeId);
+                }
+                else if (waitingFree.Contains(takeId))
+                {
                     return;
+                }
             }
 
             Enqueue(takeId);
@@ -985,6 +1207,8 @@ namespace Kinovea.ScreenManager
 
                 string made = null;
                 bool silent = false;
+                bool wanted = false;
+                string replaced = null;
                 try
                 {
                     SwimTake take = SwimGoProTakes.Find(id);
@@ -993,9 +1217,38 @@ namespace Kinovea.ScreenManager
                     {
                         remake = again.Remove(id);
                         silent = quiet.Remove(id);
+                        wanted = asked.Remove(id);
                     }
 
-                    if (take != null && remake && !string.IsNullOrEmpty(take.Together) && File.Exists(take.Together) && Open(take.Together))
+                    bool open = take != null && remake && !string.IsNullOrEmpty(take.Together) && File.Exists(take.Together) && Open(take.Together);
+                    if (open && wanted)
+                    {
+                        // (2.56.0) Asked while it is open (the window of the videos shows it): beside it, then in its place there.
+                        replaced = take.Together;
+                        string output = SwimTakeTogether.OutputPath(take);
+                        string error = output == null ? SwimLang.T("δεν είναι στον υπολογιστή κανένα βίντεο της εγγραφής") :
+                            SwimTakeTogether.Make(SwimTakeComposite.Ffmpeg, take, output, p =>
+                            {
+                                lock (locker)
+                                    making[id] = p;
+                                Raise();
+                            }, CancellationToken.None);
+
+                        if (error == null)
+                        {
+                            SwimGoProTakes.SetTogether(id, output);
+                            made = output;
+                            lock (locker)
+                                superseded.Add(new KeyValuePair<string, DateTime>(replaced, DateTime.UtcNow));
+                        }
+                        else
+                        {
+                            lock (locker)
+                                problems[id] = error;
+                            log.ErrorFormat("«All together» of the recording {0} was not made: {1}", id, error);
+                        }
+                    }
+                    else if (open)
                     {
                         // (2.55.7) Open in Kinovea now (its analysis): made again once it is closed.
                         lock (locker)
@@ -1058,7 +1311,21 @@ namespace Kinovea.ScreenManager
                     Enqueue(id);
 
                 Raise();
-                if (made != null && !silent)
+
+                // (2.56.0) Asked: shown in the window of the videos (in the place of the one it replaces), whichever recording it is.
+                if (made != null && wanted)
+                {
+                    log.WarnFormat("«All together» of the recording {0} made for its clicks: shown.", id);
+                    try
+                    {
+                        SwimKinoveaViewer.Open(made);
+                    }
+                    catch (Exception e)
+                    {
+                        log.Error("«All together» made for the clicks could not be shown.", e);
+                    }
+                }
+                else if (made != null && !silent)
                 {
                     Action<string, string> handler = Made;
                     if (handler != null)
@@ -1209,7 +1476,9 @@ namespace Kinovea.ScreenManager
         /// </summary>
         public void SetSensor(SwimImuRecording recording, string style, double horn, double sensorAtFirstView, string way, IList<KeyValuePair<double, double>> marks)
         {
-            SwimImuAnalysis analysis = SwimImuAnalysis.Analyze(recording, style, horn, marks != null && marks.Count > 0 ? marks : null, double.NaN);
+            // (2.56.0) The touch of 25 m (the head 0.7 m short of it, the last mark) as the touch: its own uncertainty, as in Kinovea.
+            double touch = marks != null && marks.Count > 0 && marks[marks.Count - 1].Value > 22 ? marks[marks.Count - 1].Key : double.NaN;
+            SwimImuAnalysis analysis = SwimImuAnalysis.Analyze(recording, style, horn, marks != null && marks.Count > 0 ? marks : null, touch);
             if (analysis.T.Length == 0 || double.IsNaN(analysis.Motion) || analysis.Speed.Length != analysis.T.Length || analysis.Roll.Length != analysis.T.Length)
                 return;
 

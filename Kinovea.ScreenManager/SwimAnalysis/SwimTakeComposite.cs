@@ -68,8 +68,11 @@ namespace Kinovea.ScreenManager
         /// <summary>At most this many cameras (the grid of four).</summary>
         public const int MaxViews = 4;
 
-        /// <summary>At most this many images per second in the video of all the cameras (a camera at 100 or 120 gives 50 or 60).</summary>
-        public const double MaxFps = 60;
+        /// <summary>
+        /// At most this many images per second in the video of all the cameras and «όλα μαζί» (2.56.0: 120, the cameras at 100 give 100, as
+        /// they were filmed: not 50; a camera at 240 gives 120).
+        /// </summary>
+        public const double MaxFps = 120;
 
         /// <summary>
         /// (2.55.0) Off: the ffmpeg of the program also for «όλα μαζί» and the video of all the cameras (the checks make both ways and

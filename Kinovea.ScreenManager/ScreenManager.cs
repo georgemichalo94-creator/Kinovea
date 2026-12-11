@@ -1169,6 +1169,10 @@ namespace Kinovea.ScreenManager
             PlayerScreen loaded = sender as PlayerScreen;
             if (loaded != null && loaded.view != null && SwimAnalysisManager.Current != null)
                 SwimAnalysisManager.Current.VideoLoadedIn(loaded.view, loaded.FrameServer);
+
+            // (Swim 2.56.0) The bar of the clicks of the distances above a video of a recording with the motion sensor (any window).
+            if (loaded != null && loaded.view != null)
+                SwimClicksBar.VideoLoaded(loaded.view, loaded.FrameServer);
             return;
         }
         private void Player_SelectionChanged(object sender, EventArgs<bool> e)

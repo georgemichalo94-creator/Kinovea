@@ -127,6 +127,9 @@ public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorDevice
     public int StallTimes;
     public bool NoEnd;
     public int Fetches;
+    // (2.56.0) The first SlowFetches fetches slow (a packet every SlowPauseMs: 0.8 kB/s, as at the pool on 11.12.2026).
+    public int SlowFetches;
+    public int SlowPauseMs = 300;
     public bool HoldSeen;
     public bool FreeSeen;
     public Task<bool> WriteAsync(byte[] data)
@@ -199,8 +202,10 @@ public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorDevice
                 for (int o = 0; o < Log.Length; o += 240) offsets.Add(o);
                 // Out of order: the second packet after the third.
                 if (offsets.Count > 3) { int t = offsets[1]; offsets[1] = offsets[2]; offsets[2] = t; }
+                int mine = Fetches;
                 foreach (int o in offsets)
                 {
+                    if (mine <= SlowFetches) { Thread.Sleep(SlowPauseMs); if (!Connected || Fetches != mine) return; }
                     if (DropOne && o == 480) continue;
                     if (DropTimes > 0 && DropAtOffset >= 0 && o >= DropAtOffset) { DropTimes--; Connected = false; return; }
                     if (StallTimes > 0 && StallAtOffset >= 0 && o >= StallAtOffset) { StallTimes--; return; }
@@ -378,6 +383,20 @@ public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorDevice
   $d11.Log = $bytes; $d11.Reboots = $true; $d11.Connected = $false; $d11.DropAtOffset = 1200; $d11.DropTimes = 99
   $x11 = Attempt7 $d11 3 3
   Check (-not $x11.Result.Ok -and $d11.Fetches -eq 3 -and "$($x11.Session.Stage)" -eq 'Failed' -and -not $tSensors.GetProperty('Downloading').GetValue($null)) ('a link that drops at each fetch: given up after 3 fetches (' + $x11.Session.Stage + ' «' + $x11.Result.Problem + '»), the videos no longer wait')
+
+  # (2.56.0) A first fetch that comes slowly (at the pool on 11.12.2026 0.7 kB/s for a minute before its link dropped, the next on a
+  # link made again 21 kB/s in 5 s): ended after its first 3 s and fetched again on a link made again, which brings it whole.
+  $tGsp = $ms7.GetType()
+  $slowA = [bool]$tGsp.GetMethod('TooSlow').Invoke($null, [object[]]@([long]2400, [double]3.0, [double]5120))
+  $slowB = [bool]$tGsp.GetMethod('TooSlow').Invoke($null, [object[]]@([long]61440, [double]3.0, [double]5120))
+  Check ($slowA -and -not $slowB) ('a fetch at 0.8 kB/s is slow, at 20 kB/s not (under 5 kB/s)')
+  $d12 = New-Object FakeMovesense
+  $d12.Log = $bytes; $d12.Reboots = $true; $d12.Connected = $false; $d12.SlowFetches = 1; $d12.SlowPauseMs = 300
+  $t12 = [DateTime]::UtcNow
+  $x12 = Attempt7 $d12 5 4
+  $s12 = ([DateTime]::UtcNow - $t12).TotalSeconds
+  $n12 = $x12.Notes
+  Check ($x12.Saved -and $d12.Fetches -eq 2 -and @($n12 | Where-Object { "$_" -like 'fetch 1: slow*' }).Count -eq 1 -and @($n12 | Where-Object { "$_" -like 'fetch 2: whole*' }).Count -eq 1) ('a slow first fetch: ended after its first seconds, fetched again on a link made again, saved whole in ' + [Math]::Round($s12, 1) + ' s (' + (@($n12 | Where-Object { "$_" -like 'fetch*' }) -join '; ') + ')')
 
   # The hold of the videos: waited for while a log comes down, at most as long as asked.
   $hold = $tSensors.GetMethod('Download').Invoke($null, $null)

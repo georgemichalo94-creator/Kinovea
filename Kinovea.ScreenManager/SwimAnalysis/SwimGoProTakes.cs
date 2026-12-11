@@ -423,10 +423,41 @@ namespace Kinovea.ScreenManager
                 lock (locker)
                 {
                     if (data == null)
+                    {
                         data = Load();
+                        loadedStamp = FileStamp();
+                        stampCheckedAt = DateTime.UtcNow;
+                    }
+                    else if (Kinovea.Services.LaunchSettingsManager.SwimViewer && DateTime.UtcNow - stampCheckedAt > TimeSpan.FromSeconds(1))
+                    {
+                        // (2.56.0) The window of the videos «Προβολή Swim» is another Kinovea: the file of the recordings is written by the
+                        // window of the cameras, read again here when it changed (the recordings made after this window opened).
+                        stampCheckedAt = DateTime.UtcNow;
+                        DateTime now = FileStamp();
+                        if (now != DateTime.MinValue && now != loadedStamp)
+                        {
+                            data = Load();
+                            loadedStamp = now;
+                        }
+                    }
 
                     return data;
                 }
+            }
+        }
+
+        private static DateTime loadedStamp = DateTime.MinValue;
+        private static DateTime stampCheckedAt = DateTime.MinValue;
+
+        private static DateTime FileStamp()
+        {
+            try
+            {
+                return File.Exists(FilePath) ? File.GetLastWriteTimeUtc(FilePath) : DateTime.MinValue;
+            }
+            catch (Exception)
+            {
+                return DateTime.MinValue;
             }
         }
 
@@ -494,6 +525,10 @@ namespace Kinovea.ScreenManager
                     File.Replace(temp, FilePath, null);
                 else
                     File.Move(temp, FilePath);
+
+                // (2.56.0) Its own writing is not a change to read again.
+                lock (locker)
+                    loadedStamp = FileStamp();
             }
             catch (Exception e)
             {
