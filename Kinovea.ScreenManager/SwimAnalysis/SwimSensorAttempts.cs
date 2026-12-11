@@ -118,6 +118,25 @@ namespace Kinovea.ScreenManager
 
         /// <summary>(2.55.0) A log came down and is being saved with its recording (its path, its companion): not down yet for the row.</summary>
         private static volatile bool saving;
+
+        // (2.56.3) A log that did not come whole is tried again by itself while the sensor does not record: a short fetch every
+        // RetryEvery (a whole round every RetryRoundEvery-th time), for RetryFor after its last failed round. It is never given up for
+        // its tries: only a logbook emptied before a recording gives it up (TidyAsync). At the pool (11.12.2026) the log came at 1–2 kB/s
+        // with its link dropping while the athlete was in the water, at 21 kB/s in 5 s near the computer; the second round that failed
+        // («Σύνδεση τώρα» pressed right away) gave it up and the logbook was emptied: the log was lost.
+        private static System.Threading.Timer retryTimer;
+        private static int retryQueued;
+        private static DateTime retrySince = DateTime.MinValue;
+        private static int retryRounds;
+
+        /// <summary>(2.56.3) How often a log that did not come whole is tried again by itself (shorter in the checks).</summary>
+        public static TimeSpan RetryEvery = TimeSpan.FromSeconds(15);
+
+        /// <summary>(2.56.3) How long after its last failed round it is tried again by itself.</summary>
+        public static TimeSpan RetryFor = TimeSpan.FromMinutes(20);
+
+        /// <summary>(2.56.3) Every this many tries by itself, a whole round (a link slow but steady comes down whole at its pace).</summary>
+        public const int RetryRoundEvery = 4;
         private static readonly log4net.ILog log = log4net.LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
 
         /// <summary>Where the sensor is changed (on any thread).</summary>
@@ -564,7 +583,7 @@ namespace Kinovea.ScreenManager
             {
                 List<SwimSensorLogEntry> entries = await s.LogsAsync(CancellationToken.None).ConfigureAwait(false);
                 if (entries != null)
-                    await FetchPendingAsync(s, entries).ConfigureAwait(false);
+                    await FetchPendingAsync(s, entries, false, false).ConfigureAwait(false);
             }
 
             // (2.55.3) Connected (at «Σύνδεση τώρα»): its logbook emptied when none of its logs is waited for.
@@ -660,6 +679,7 @@ namespace Kinovea.ScreenManager
         {
             SwimSensorSession s;
             SwimSensorBluetooth d;
+            StopRetries();
             lock (locker)
             {
                 // Not while it records: its stop closes the log first (and lets it go when the sensor is off).
@@ -766,7 +786,7 @@ namespace Kinovea.ScreenManager
                 // (2.55.4) The videos of the recording first (Wi-Fi), then the log of its sensor (Bluetooth): one at a time on the radio
                 // of the computer (at the pool, the two together, the log came at 1 kB/s and its link dropped).
                 await WaitVideosAsync(takeId).ConfigureAwait(false);
-                await FetchPendingAsync(s, entries).ConfigureAwait(false);
+                await FetchPendingAsync(s, entries, false, false).ConfigureAwait(false);
 
                 // (2.55.3) All its logs on the computer: its logbook emptied, so that the next stop finds its log in one answer.
                 if (Volatile.Read(ref startsWaiting) == 0)
@@ -807,9 +827,10 @@ namespace Kinovea.ScreenManager
 
         /// <summary>
         /// The logs of this sensor on it and not downloaded yet, the latest recording first; a recording that starts stops the
-        /// download (they come down after it).
+        /// download (they come down after it). (2.56.3) `byItself`: tried again by itself (RetryJob), the time of the tries not counted
+        /// again from now; `probe`: one short fetch (a slow one ends at once), and none after the first that does not come.
         /// </summary>
-        private static async Task FetchPendingAsync(SwimSensorSession s, List<SwimSensorLogEntry> entries)
+        private static async Task FetchPendingAsync(SwimSensorSession s, List<SwimSensorLogEntry> entries, bool byItself, bool probe)
         {
             List<SwimTake> pending = SwimGoProTakes.Takes
                 .Where(t => t.Sensor != null && t.Sensor.Pending && t.Sensor.Name == s.Name)
@@ -843,7 +864,7 @@ namespace Kinovea.ScreenManager
 
                         try
                         {
-                            result = await s.SaveAsync(entry, path, cts.Token).ConfigureAwait(false);
+                            result = await s.SaveAsync(entry, path, cts.Token, probe).ConfigureAwait(false);
                         }
                         finally
                         {
@@ -860,21 +881,26 @@ namespace Kinovea.ScreenManager
 
                     if (!result.Ok)
                     {
-                        // (2.55.4) A log that did not come whole stays on the sensor, waited for: fetched again once, after the next stop or
-                        // at «Σύνδεση τώρα» (its logbook is not emptied meanwhile); the second time it is given up.
-                        int tries = take.Sensor.Tries + 1;
-                        bool again = tries < 2;
-                        string problem = result.Problem ?? "";
+                        // (2.55.4) A log that did not come whole stays on the sensor, waited for (its logbook is not emptied meanwhile).
+                        // (2.56.3) Tried again by itself (RetryJob), after the next stop and at «Σύνδεση τώρα»; never given up for its tries.
+                        int tries = take.Sensor.Tries + (probe ? 0 : 1);
                         SwimGoProTakes.SetSensor(take.Id, x =>
                         {
-                            x.Tries = tries;
-                            x.Problem = again ? "" : problem;
+                            x.Tries = Math.Max(1, tries);
+                            x.Problem = "";
                         });
 
-                        log.WarnFormat("Motion sensor: log {0} did not come whole ({1} {2}){3}.", entry.Id, tries, tries == 1 ? "time" : "times",
-                            again ? ": it stays on the sensor and comes down after the next stop" : ": given up");
-                        if (again)
-                            SetLocal(SwimSensorStage.Failed, SwimLang.T("η καταγραφή δεν κατέβηκε ολόκληρη · έμεινε στον αισθητήρα: ξανά μετά το επόμενο «Στοπ»"));
+                        if (probe)
+                            log.DebugFormat("Motion sensor: log {0} did not come whole in a short fetch: tried again by itself.", entry.Id);
+                        else
+                            log.WarnFormat(CultureInfo.InvariantCulture, "Motion sensor: log {0} did not come whole ({1} {2}): it stays on the sensor, tried again by itself every {3:0} s and after the next stop.",
+                                entry.Id, Math.Max(1, tries), tries <= 1 ? "time" : "times", RetryEvery.TotalSeconds);
+                        SetLocal(SwimSensorStage.Failed, SwimLang.T("η καταγραφή δεν κατέβηκε ακόμα · ξαναδοκιμάζει μόνη της: φέρε τον αισθητήρα έξω από το νερό, κοντά στον υπολογιστή"));
+                        StartRetries(!byItself);
+
+                        // A short fetch that did not come: the others not now (the sensor is out of reach for them too).
+                        if (probe)
+                            return;
                         continue;
                     }
 
@@ -883,7 +909,8 @@ namespace Kinovea.ScreenManager
                     lock (locker)
                         lastPath = path;
 
-                    log.WarnFormat("Motion sensor: log {0} saved ({1} bytes).", entry.Id, result.Bytes.Length);
+                    log.WarnFormat("Motion sensor: log {0} saved ({1} bytes){2}.", entry.Id, result.Bytes.Length,
+                        take.Sensor.Tries > 0 ? string.Format(CultureInfo.InvariantCulture, ", after {0} rounds that did not come whole{1}", take.Sensor.Tries, byItself ? ", tried again by itself" : "") : "");
                 }
                 finally
                 {
@@ -892,6 +919,134 @@ namespace Kinovea.ScreenManager
                 }
 
                 RaiseSaved(take.Id, path);
+            }
+        }
+
+        /// <summary>(2.56.3) The logs that did not come whole tried again by itself every RetryEvery; `fresh`: for RetryFor from now.</summary>
+        private static void StartRetries(bool fresh)
+        {
+            lock (locker)
+            {
+                if (fresh || retrySince == DateTime.MinValue)
+                    retrySince = DateTime.UtcNow;
+
+                if (retryTimer == null)
+                {
+                    retryRounds = 0;
+                    retryTimer = new System.Threading.Timer(_ => RetryTick(), null, RetryEvery, RetryEvery);
+                }
+            }
+        }
+
+        private static void StopRetries()
+        {
+            lock (locker)
+            {
+                if (retryTimer != null)
+                {
+                    retryTimer.Dispose();
+                    retryTimer = null;
+                }
+
+                retrySince = DateTime.MinValue;
+            }
+        }
+
+        /// <summary>(2.56.3) One try by itself in the line of the jobs, never two waiting there.</summary>
+        private static void RetryTick()
+        {
+            if (Interlocked.CompareExchange(ref retryQueued, 1, 0) != 0)
+                return;
+
+            Run("retry", async () =>
+            {
+                try
+                {
+                    await RetryJob().ConfigureAwait(false);
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref retryQueued, 0);
+                }
+            });
+        }
+
+        /// <summary>
+        /// (2.56.3) The logs of the sensor still waited for, tried again by itself: not while it records or a recording starts, nor
+        /// while the videos of a recording come down (Wi-Fi), nor during its calibration. A short fetch (a slow one ends at once: the
+        /// sensor still in the water or far away), a whole round every RetryRoundEvery-th time. Once none is waited for, the tries end
+        /// and its logbook is emptied; RetryFor after the last failed round they end too (the logs then come down after the next stop
+        /// or at «Σύνδεση τώρα»). A recording that starts stops a try at once.
+        /// </summary>
+        private static async Task RetryJob()
+        {
+            SwimSensorSession s;
+            string recording;
+            DateTime since;
+            lock (locker)
+            {
+                s = session;
+                recording = recordingTake;
+                since = retrySince;
+            }
+
+            if (s == null || !On || Waited(s.Name).Count == 0)
+            {
+                StopRetries();
+                return;
+            }
+
+            if (since != DateTime.MinValue && DateTime.UtcNow - since > RetryFor)
+            {
+                log.WarnFormat(CultureInfo.InvariantCulture, "Motion sensor: the logs still on the sensor no longer tried again by themselves after {0:0} min: they come down after the next stop or at «Σύνδεση τώρα».",
+                    RetryFor.TotalMinutes);
+                StopRetries();
+                return;
+            }
+
+            if (recording != null || Calibrating || s.Logging || Volatile.Read(ref startsWaiting) > 0 || SwimTakeAutoVideos.AnyBusy)
+                return;
+
+            List<SwimSensorLogEntry> entries = null;
+            using (CancellationTokenSource cts = new CancellationTokenSource())
+            {
+                lock (locker)
+                    fetching = cts;
+
+                try
+                {
+                    if (Volatile.Read(ref startsWaiting) > 0)
+                        cts.Cancel();
+
+                    if (!s.IsConnected && !await s.KeepAsync(cts.Token).ConfigureAwait(false))
+                        return;
+
+                    entries = await s.LogsAsync(cts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                finally
+                {
+                    lock (locker)
+                        fetching = null;
+                }
+            }
+
+            if (entries == null || Volatile.Read(ref startsWaiting) > 0)
+                return;
+
+            int round;
+            lock (locker)
+                round = ++retryRounds;
+
+            await FetchPendingAsync(s, entries, true, round % RetryRoundEvery != 0).ConfigureAwait(false);
+            if (Waited(s.Name).Count == 0)
+            {
+                StopRetries();
+                if (Volatile.Read(ref startsWaiting) == 0)
+                    await TidyAsync(s, true).ConfigureAwait(false);
             }
         }
 

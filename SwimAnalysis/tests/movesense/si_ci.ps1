@@ -1551,6 +1551,29 @@ try {
   Check ((-not $heldS) -and $null -eq $argsH[0] -and $msS -ge 400 -and $freeS -and $nS -eq $countS) ('the file of the recordings held by its writer: not read as empty (tried again for ' + $msS + ' ms, then «not read»: the recordings read before stay), read whole once free (' + $nS + ' of ' + $countS + ')')
 } catch { Check $false ('the analysed «όλα μαζί» and the file of the recordings: ' + (Cause $_.Exception)) }
 
+# ---- (2.56.3) A log of the sensor that came after «όλα μαζί» was made without it (its first download did not come whole: tried again
+# by itself): «όλα μαζί» made again with it; not for a log that came at once, nor before «όλα μαζί» is made; the text of the row.
+try {
+  $dirL = [System.IO.Path]::Combine($work, 'latelog')
+  New-Item -ItemType Directory -Force -Path $dirL | Out-Null
+  $logL = [System.IO.Path]::Combine($dirL, 'late_Αισθητήρας.sbem'); [System.IO.File]::WriteAllBytes($logL, [byte[]]@(1, 2, 3))
+  $togL = [System.IO.Path]::Combine($dirL, 'late_Όλα μαζί.mp4'); [System.IO.File]::WriteAllBytes($togL, [byte[]]@(0))
+  $takeTL = $a.GetType('Kinovea.ScreenManager.SwimTake', $true)
+  $sensTL = $a.GetType('Kinovea.ScreenManager.SwimTakeSensor', $true)
+  $autoTL = $a.GetType('Kinovea.ScreenManager.SwimTogetherAuto', $true)
+  $tkL = [Activator]::CreateInstance($takeTL)
+  $tkL.Sensor = [Activator]::CreateInstance($sensTL)
+  $tkL.Sensor.Path = $logL; $tkL.Together = $togL; $tkL.Sensor.Tries = 1
+  $late1 = $autoTL::RemakeForLateLog($tkL)
+  $tkL.Sensor.Tries = 0
+  $late0 = $autoTL::RemakeForLateLog($tkL)
+  $tkL.Sensor.Tries = 2; $tkL.Together = [System.IO.Path]::Combine($dirL, 'not made.mp4')
+  $lateN = $autoTL::RemakeForLateLog($tkL)
+  $mapL = $a.GetType('Kinovea.ScreenManager.SwimLangEnglish', $true).GetField('Map', [System.Reflection.BindingFlags]'Static,NonPublic,Public').GetValue($null)
+  $keyL = 'η καταγραφή δεν κατέβηκε ακόμα · ξαναδοκιμάζει μόνη της: φέρε τον αισθητήρα έξω από το νερό, κοντά στον υπολογιστή'
+  Check ($late1 -and (-not $late0) -and (-not $lateN) -and $mapL.ContainsKey($keyL)) ('«όλα μαζί» made again for a log of the sensor that came later: ' + $late1 + ' (one that came at once: ' + $late0 + ', «όλα μαζί» not made yet: ' + $lateN + '); the text of the row in English: ' + $mapL.ContainsKey($keyL))
+} catch { Check $false ('«όλα μαζί» for a log of the sensor that came later: ' + (Cause $_.Exception)) }
+
 if ($fails -gt 0) { Write-Output ('si_ci: ' + $fails + ' checks failed'); exit 1 }
 Write-Output 'si_ci ok: a sensor on the hips gives the speed, the events, the strokes, the kicks and the roll of fictional attempts'
 exit 0

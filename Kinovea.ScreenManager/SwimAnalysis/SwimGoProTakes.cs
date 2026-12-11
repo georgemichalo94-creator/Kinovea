@@ -369,7 +369,10 @@ namespace Kinovea.ScreenManager
         /// <summary>Why there is no log, "" when all went well or it is still to come.</summary>
         public string Problem = "";
 
-        /// <summary>(2.55.4) Its downloads that did not come whole (the first one leaves it waited for: it is fetched again once).</summary>
+        /// <summary>
+        /// (2.55.4) Its downloads that did not come whole (the first one leaves it waited for). (2.56.3) Never given up for them: tried again
+        /// by itself while the sensor does not record, after the next stop and at «Σύνδεση τώρα».
+        /// </summary>
         public int Tries;
 
         /// <summary>The log is on the sensor and not downloaded yet.</summary>

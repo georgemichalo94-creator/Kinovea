@@ -452,8 +452,20 @@ namespace Kinovea.ScreenManager
         /// within FetchBudget, what came kept (each fetch fills the holes of the one before). Each fetch in the log: how it ended, how
         /// much came and how fast, the link. A cancelled fetch (the next attempt starts) leaves the log on the sensor: Cancelled.
         /// </summary>
-        public async Task<SwimSensorResult> SaveAsync(SwimSensorLogEntry entry, string path, CancellationToken token)
+        public Task<SwimSensorResult> SaveAsync(SwimSensorLogEntry entry, string path, CancellationToken token)
         {
+            return SaveAsync(entry, path, token, false);
+        }
+
+        /// <summary>
+        /// (2.56.3) As above; `probe`: one fetch only, ended when it comes slower than FirstFetchSlowRate FirstFetchSlowAfter after its
+        /// data began (a sensor still in the water or far away: tried again by itself a little later), not a round of FetchTries. At the
+        /// pool (11.12.2026) the log came at 1–2 kB/s with its link dropping while the athlete was in the water, at 21 kB/s in 5 s near
+        /// the computer.
+        /// </summary>
+        public async Task<SwimSensorResult> SaveAsync(SwimSensorLogEntry entry, string path, CancellationToken token, bool probe)
+        {
+            int tries = probe ? 1 : FetchTries;
             SwimSensorResult result = new SwimSensorResult { Path = path, Entry = entry };
             lock (sync)
             {
@@ -470,7 +482,7 @@ namespace Kinovea.ScreenManager
             {
                 try
                 {
-                    for (int attempt = 1; attempt <= FetchTries && why != null; attempt++)
+                    for (int attempt = 1; attempt <= tries && why != null; attempt++)
                     {
                         token.ThrowIfCancellationRequested();
                         if (attempt > 1 && DateTime.UtcNow - begun >= FetchBudget)
@@ -482,7 +494,7 @@ namespace Kinovea.ScreenManager
                         if (attempt > 1)
                         {
                             // A link made again: the sensor stops sending the fetch of before when its link goes.
-                            Set(SwimSensorStage.Downloading, SwimLang.F($"κατεβαίνει · ξανά ({attempt}/{FetchTries})…"));
+                            Set(SwimSensorStage.Downloading, SwimLang.F($"κατεβαίνει · ξανά ({attempt}/{tries})…"));
                             device.Disconnect();
                             await Task.Delay(RefetchPause, token).ConfigureAwait(false);
                         }
@@ -506,7 +518,7 @@ namespace Kinovea.ScreenManager
                         try
                         {
                             why = await talk.FetchIntoAsync(entry.Id, log, new Counter(this), FetchStall,
-                                attempt == 1 && FetchTries > 1 ? FirstFetchSlowAfter : TimeSpan.Zero, FirstFetchSlowRate, token).ConfigureAwait(false);
+                                attempt == 1 && (probe || tries > 1) ? FirstFetchSlowAfter : TimeSpan.Zero, FirstFetchSlowRate, token).ConfigureAwait(false);
                         }
                         finally
                         {

@@ -112,6 +112,34 @@ namespace Kinovea.ScreenManager
             }
         }
 
+        /// <summary>
+        /// (2.56.3) Videos of any recording come down now or are next in line (as Busy): the logs of the sensor tried again by themselves
+        /// wait meanwhile (one at a time on the radio of the computer). A camera that waits to be tried again does not count.
+        /// </summary>
+        public static bool AnyBusy
+        {
+            get
+            {
+                if (!On)
+                    return false;
+
+                lock (locker)
+                {
+                    if (paused)
+                        return false;
+
+                    foreach (string id in queue)
+                    {
+                        List<SwimAutoVideoCamera> list;
+                        if (cameras.TryGetValue(id, out list) && list.Any(c => c.State == SwimAutoVideoState.Queued || c.State == SwimAutoVideoState.Downloading))
+                            return true;
+                    }
+
+                    return false;
+                }
+            }
+        }
+
         /// <summary>The cameras of a recording in the downloads (copies; empty when it is not one of them).</summary>
         public static List<SwimAutoVideoCamera> CamerasOf(string takeId)
         {

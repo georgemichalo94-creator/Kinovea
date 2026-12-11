@@ -944,6 +944,9 @@ namespace Kinovea.ScreenManager
             SwimTakeAutoVideos.Ready += VideosReady;
             SwimGoProTakes.Changed += (s, e) => CheckSensors();
 
+            // (2.56.3) A log of the sensor that came after «όλα μαζί» was made without it: made again with it.
+            SwimSensorAttempts.Saved += SensorSaved;
+
             // (2.56.0) The clicks of the distances, from the bar above the videos in any Kinovea: the window of the cameras makes «όλα
             // μαζί» again for them, not the window of the videos «Προβολή Swim» (another Kinovea with the same recordings).
             if (Kinovea.Services.LaunchSettingsManager.SwimViewer)
@@ -1097,6 +1100,39 @@ namespace Kinovea.ScreenManager
 
             log.WarnFormat("«All together» of the recording {0} waits for the log of its motion sensor.", takeId);
             Raise();
+        }
+
+        /// <summary>
+        /// (2.56.3) «Όλα μαζί» of a recording made again for the log of its sensor that came later (its first download did not come whole:
+        /// tried again by itself, after the next stop or at «Σύνδεση τώρα»): made already without it, the log there now.
+        /// </summary>
+        public static bool RemakeForLateLog(SwimTake take)
+        {
+            return take != null && take.Sensor != null && take.Sensor.Tries > 0 && !string.IsNullOrEmpty(take.Sensor.Path) && File.Exists(take.Sensor.Path) &&
+                !string.IsNullOrEmpty(take.Together) && File.Exists(take.Together);
+        }
+
+        /// <summary>(2.56.3) A log of the sensor saved (on the thread of the sensor): «όλα μαζί» made again quietly when it was made without it.</summary>
+        private static void SensorSaved(string takeId, string path)
+        {
+            try
+            {
+                SwimTake take = SwimGoProTakes.Find(takeId);
+                bool makingNow;
+                lock (locker)
+                    makingNow = making.ContainsKey(takeId);
+
+                // Being made now without it (begun before the log came): made again after it.
+                if (!RemakeForLateLog(take) && !(makingNow && take != null && take.Sensor != null && take.Sensor.Tries > 0))
+                    return;
+
+                log.WarnFormat("«All together» of the recording {0} made again with the log of its sensor, which came later.", takeId);
+                Again(takeId, true);
+            }
+            catch (Exception e)
+            {
+                log.Error("«All together» could not be made again for the log of its sensor.", e);
+            }
         }
 
         /// <summary>(2.55.4) The recordings waiting for their sensor: in line once its log is down, failed, or waited for long enough.</summary>

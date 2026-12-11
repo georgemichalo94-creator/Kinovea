@@ -323,6 +323,32 @@ public static class Steps
   $sameD = $bothE -and [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($d.Sensor.Path)) -eq [Convert]::ToBase64String($bytes)
   Check ($bothE -and $sameD -and [System.IO.File]::Exists($e.Sensor.Path) -and $d.Sensor.Problem -eq '' -and $emptiedE -and $fake.HoldSeen -and -not $fake.FreeSeen) ('after the next stop it came down whole with the log of that recording (' + $d.Sensor.LogId + ' and ' + $e.Sensor.LogId + '), then the logbook emptied; the videos waited during every fetch')
 
+  # ---- 4b2) (2.56.3) A log that did not come whole is tried again by itself while the sensor does not record (at the pool the
+  # athlete was still in the water: a short fetch every RetryEvery, a whole round every 4th), never given up for its tries (two
+  # rounds that failed: still waited for, its logbook not emptied), and comes down without another recording; then the logbook is
+  # emptied. Here: 4 fetches dropped after the stop, 3 short ones, a round of 4, one short more; the next short one whole.
+  try {
+    $tAtt.GetField('RetryEvery').SetValue($null, [TimeSpan]::FromSeconds(1))
+    $clearedG = $fake.Cleared
+    $fetchesG = $fake.Fetches
+    $fake.DropFetches = 12
+    $tTakes.GetMethod('Started').Invoke($null, @('Πάνω', 'C0000000000001', 'HERO12 Black', [DateTime]::Now))
+    $null = WaitFor { (Stage) -eq 'Recording' } 20
+    $takeG = @($tTakes.GetProperty('Takes').GetValue($null))[-1]
+    $tTakes.GetMethod('Stopped').Invoke($null, @('Πάνω', [DateTime]::Now))
+    $twoRounds = WaitFor { $x = $tTakes.GetMethod('Find').Invoke($null, @($takeG.Id)); $null -ne $x.Sensor -and $x.Sensor.Tries -ge 2 } 90
+    $g2 = $tTakes.GetMethod('Find').Invoke($null, @($takeG.Id))
+    $stillWaited = $twoRounds -and $g2.Sensor.Pending -and $g2.Sensor.Problem -eq '' -and $fake.Logs.Contains([uint32]$g2.Sensor.LogId) -and $fake.Cleared -eq $clearedG
+    $statusG = "" + $tAtt.GetProperty('Status').GetValue($null)
+    $cameG = WaitFor { $x = $tTakes.GetMethod('Find').Invoke($null, @($takeG.Id)); $x.Sensor.Path -ne '' } 60
+    $g3 = $tTakes.GetMethod('Find').Invoke($null, @($takeG.Id))
+    $emptiedG = WaitFor { $fake.Cleared -gt $clearedG } 15
+    $sameG = $cameG -and [System.IO.File]::Exists($g3.Sensor.Path) -and [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($g3.Sensor.Path)) -eq [Convert]::ToBase64String($bytes)
+    $fetchedG = $fake.Fetches - $fetchesG
+    Check ($stillWaited -and $cameG -and $sameG -and $emptiedG -and $fetchedG -ge 13 -and $fake.DropFetches -eq 0 -and $g3.Sensor.Problem -eq '') ('a log that did not come whole, tried again by itself: still waited for after ' + $g2.Sensor.Tries + ' rounds that failed (not given up, the logbook not emptied: ' + $stillWaited + '), then down whole without another recording after ' + $fetchedG + ' fetches (' + $sameG + '), the logbook emptied after it (' + $emptiedG + ') · «' + $statusG + '»')
+  } catch { Check $false ('a log tried again by itself: ' + (Cause $_.Exception)) }
+  finally { $tAtt.GetField('RetryEvery').SetValue($null, [TimeSpan]::FromSeconds(15)); $fake.DropFetches = 0 }
+
   # ---- 4c) (2.55.4) The videos of a recording first, then the log of its sensor: while a camera of the recording downloads by
   # itself the log waits (the sensor closed already), then comes down; «all together» waits for the log of the sensor.
   $tAuto = T 'SwimTakeAutoVideos'
