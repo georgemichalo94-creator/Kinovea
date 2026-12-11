@@ -1576,6 +1576,28 @@ try {
   Check ($late1 -and (-not $late0) -and (-not $lateN) -and $mapL.ContainsKey($keyL)) ('«όλα μαζί» made again for a log of the sensor that came after it: ' + $late1 + ' (made after the log: ' + $late0 + ', «όλα μαζί» not made yet: ' + $lateN + '); the text of the row in English: ' + $mapL.ContainsKey($keyL))
 } catch { Check $false ('«όλα μαζί» for a log of the sensor that came later: ' + (Cause $_.Exception)) }
 
+# ---- (2.56.7) A remake of «όλα μαζί» goes beside the one there (a new name), never over it: the window of the videos may have opened
+# that one meanwhile (at the pool the remake for the log of the sensor could not take its place and was not shown).
+try {
+  $dirR = [System.IO.Path]::Combine($work, 'remake')
+  New-Item -ItemType Directory -Force -Path $dirR | Out-Null
+  $camR = [System.IO.Path]::Combine($dirR, 'GX010001.MP4'); [System.IO.File]::WriteAllBytes($camR, [byte[]]@(0))
+  $takeTR = $a.GetType('Kinovea.ScreenManager.SwimTake', $true)
+  $camTR = $a.GetType('Kinovea.ScreenManager.SwimTakeCamera', $true)
+  $autoTR = $a.GetType('Kinovea.ScreenManager.SwimTogetherAuto', $true)
+  $tkR = [Activator]::CreateInstance($takeTR)
+  $tkR.Start = [DateTime]::Now
+  $cR = [Activator]::CreateInstance($camTR); $cR.Alias = 'Πάνω'; $cR.Targets.Add($camR)
+  $tkR.Cameras.Add($cR)
+  $b0 = $null; $first = $autoTR::RemakeOutput($tkR, $false, [ref]$b0)
+  [System.IO.File]::WriteAllBytes($first, [byte[]]@(0))
+  $tkR.Together = $first
+  $b1 = $null; $again = $autoTR::RemakeOutput($tkR, $true, [ref]$b1)
+  $b2 = $null; $same = $autoTR::RemakeOutput($tkR, $false, [ref]$b2)
+  $okR = ($null -eq $b0) -and ($null -ne $first) -and ($b1 -eq $first) -and ($again -ne $first) -and ([System.IO.Path]::GetDirectoryName($again) -eq $dirR) -and (-not [System.IO.File]::Exists($again)) -and ($null -eq $b2)
+  Check $okR ('a remake of «όλα μαζί» beside the one there: ' + [System.IO.Path]::GetFileName($again) + ' (the one it replaces: ' + [System.IO.Path]::GetFileName([string]$b1) + ')')
+} catch { Check $false ('a remake of «όλα μαζί» beside the one there: ' + (Cause $_.Exception)) }
+
 if ($fails -gt 0) { Write-Output ('si_ci: ' + $fails + ' checks failed'); exit 1 }
 Write-Output 'si_ci ok: a sensor on the hips gives the speed, the events, the strokes, the kicks and the roll of fictional attempts'
 exit 0

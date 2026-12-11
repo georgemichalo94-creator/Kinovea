@@ -1110,6 +1110,19 @@ namespace Kinovea.ScreenManager
             }
         }
 
+        /// <summary>
+        /// (2.56.7) Where «όλα μαζί» of a recording is made: a free name by its videos; a remake beside the one there, never over it
+        /// (`before`: the one it replaces, null when there is none).
+        /// </summary>
+        public static string RemakeOutput(SwimTake take, bool remake, out string before)
+        {
+            before = remake && take != null && !string.IsNullOrEmpty(take.Together) && File.Exists(take.Together) ? take.Together : null;
+            string output = take != null ? SwimTakeTogether.OutputPath(take) : null;
+            if (output != null && before != null && string.Equals(Path.GetFullPath(output), Path.GetFullPath(before), StringComparison.OrdinalIgnoreCase))
+                output = SwimGoProTakes.FreePath(before, null);
+            return output;
+        }
+
         /// <summary>(2.56.4) The most recent recording (the last one started): its «όλα μαζί» made again for its sensor is shown.</summary>
         private static bool Latest(SwimTake take)
         {
@@ -1433,7 +1446,12 @@ namespace Kinovea.ScreenManager
                     }
                     else if (take != null)
                     {
-                        string output = remake && !string.IsNullOrEmpty(take.Together) ? take.Together : SwimTakeTogether.OutputPath(take);
+                        // (2.56.7) A remake beside the one there (a new name), never over it: the window of the videos may open that one
+                        // meanwhile (shown when it was made). At 22:50 on 11.12.2026 «όλα μαζί» made again for the log of the sensor could not
+                        // take its place («Cannot create a file when that file already exists») and was not shown. The one before goes once
+                        // nothing has it open (CleanSuperseded; kept with an analysis of its own).
+                        string before;
+                        string output = RemakeOutput(take, remake, out before);
                         string error = output == null ? SwimLang.T("δεν είναι στον υπολογιστή κανένα βίντεο της εγγραφής") :
                             SwimTakeTogether.Make(SwimTakeComposite.Ffmpeg, take, output, p =>
                             {
@@ -1446,6 +1464,12 @@ namespace Kinovea.ScreenManager
                         {
                             SwimGoProTakes.SetTogether(id, output);
                             made = output;
+                            if (before != null)
+                            {
+                                replaced = before;
+                                lock (locker)
+                                    superseded.Add(new KeyValuePair<string, DateTime>(before, DateTime.UtcNow));
+                            }
                         }
                         else
                         {
@@ -1482,7 +1506,7 @@ namespace Kinovea.ScreenManager
                 // (2.56.0) Asked: shown in the window of the videos (in the place of the one it replaces), whichever recording it is.
                 if (made != null && wanted)
                 {
-                    log.WarnFormat("«All together» of the recording {0} made for its clicks: shown.", id);
+                    log.WarnFormat("«All together» of the recording {0} made again: shown.", id);
                     try
                     {
                         SwimKinoveaViewer.Open(made);
