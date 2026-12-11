@@ -41,8 +41,19 @@ namespace Kinovea.ScreenManager
         public const int Width = 1920;
         public const int Height = 1080;
 
-        /// <summary>The images of the drawing a second (the videos keep theirs).</summary>
+        /// <summary>
+        /// The images of the drawing a second at most when the video has none known. (2.56.1) The drawing is made at the images a second
+        /// of the video itself (DrawRate): each image its own moment, the graphics of the sensor moving with every image. At 25 a second
+        /// they stood still for 3 images of 4 in a video at 100 and looked like images jumped when it was gone through image by image
+        /// (11.12.2026).
+        /// </summary>
         public const double DrawFps = 25;
+
+        /// <summary>(2.56.1) The images of the drawing a second: those of the video made (DrawFps without them).</summary>
+        public static double DrawRate(double fps)
+        {
+            return fps > 0 && !double.IsNaN(fps) && !double.IsInfinity(fps) ? fps : DrawFps;
+        }
 
         /// <summary>The camera label of the video «all together» in the names of the files.</summary>
         public const string FileLabel = "Όλα μαζί";
@@ -129,6 +140,87 @@ namespace Kinovea.ScreenManager
                 SwimSensorCompanion.KeepVideos(track.Path, VideosAt0(take, views, output, sensorAtFirst, from), horn, heard, clicks != null ? clicks.Changed : null);
 
             return made;
+        }
+
+        /// <summary>
+        /// (2.56.1) Where each video of a recording is on the clock of the sensor and its horn, found as «όλα μαζί» finds them, without
+        /// making it, and kept with the log: the bar of the clicks above a video of a recording made before 2.56.0, or of a camera before
+        /// «όλα μαζί» is made. False when they could not be found.
+        /// </summary>
+        public static bool KeepPositions(string ffmpeg, SwimTake take, CancellationToken token)
+        {
+            try
+            {
+                if (take == null || take.Sensor == null || string.IsNullOrEmpty(take.Sensor.Path) || !File.Exists(take.Sensor.Path) ||
+                    string.IsNullOrEmpty(ffmpeg) || !File.Exists(ffmpeg))
+                    return false;
+
+                List<SwimCompositeView> views = SwimTakeComposite.Views(take);
+                if (views.Count == 0)
+                    return false;
+
+                foreach (SwimCompositeView v in views)
+                {
+                    string error;
+                    if (!SwimTakeComposite.Probe(ffmpeg, v, out error))
+                        return false;
+                }
+
+                // The window of the videos «Προβολή Swim» does not write the file of the recordings (what the sound said of the starts
+                // of the cameras is kept by the window of the cameras): the same offsets either way, for a recording that is not a part.
+                if (views.Count > 1)
+                {
+                    if (Kinovea.Services.LaunchSettingsManager.SwimViewer)
+                        SwimTakeComposite.LineUp(ffmpeg, views, token);
+                    else
+                        SwimTakeComposite.LineUp(ffmpeg, views, token, take);
+                }
+
+                SwimSensorTrack track = SwimSensorTrack.Load(take.Sensor.Path);
+                if (track == null || track.Recording == null)
+                    return false;
+
+                double from, to;
+                if (views.Count == 1)
+                {
+                    from = 0;
+                    to = views[0].Duration;
+                }
+                else if (!SwimTakeComposite.Common(views, out from, out to))
+                {
+                    return false;
+                }
+
+                List<double> known = track.Horns == null ? new List<double>() : track.Horns.Where(h => !double.IsNaN(h)).OrderBy(h => h).ToList();
+                double sensorHorn = known.Count > 0 ? known[known.Count - 1] : double.NaN;
+                string way, camera;
+                List<double> heard;
+                double sensorAtFirst = SensorAtFirst(ffmpeg, take, views, track.Recording, known, token, out way, out heard, out camera);
+                if (double.IsNaN(sensorAtFirst))
+                    return false;
+
+                bool hornHeard = false;
+                if (heard != null && heard.Count == known.Count && known.Count > 0)
+                {
+                    sensorHorn = heard[heard.Count - 1];
+                    hornHeard = true;
+                }
+
+                string together = !string.IsNullOrEmpty(take.Together) && File.Exists(take.Together) ? take.Together : null;
+                bool kept = SwimSensorCompanion.KeepVideos(track.Path, VideosAt0(take, views, together, sensorAtFirst, from), sensorHorn, hornHeard, null);
+                log.WarnFormat(CultureInfo.InvariantCulture, "«All together»: the videos of the recording {0} put on the clock of the sensor by {1} ({2:0.000} s at 0 of the first view), kept {3}.",
+                    take.Id, way.Length > 0 ? way : "nothing", sensorAtFirst, kept);
+                return kept;
+            }
+            catch (OperationCanceledException)
+            {
+                return false;
+            }
+            catch (Exception e)
+            {
+                log.Error("The videos of a recording could not be put on the clock of the sensor.", e);
+                return false;
+            }
         }
 
         /// <summary>
@@ -260,7 +352,7 @@ namespace Kinovea.ScreenManager
                 string used = SwimTakeComposite.CurrentFfmpeg(ffmpeg);
                 string timing;
                 Stopwatch watch = Stopwatch.StartNew();
-                string error = Run(used, arguments, pipe, page, length, partial, progress, token, out timing);
+                string error = Run(used, arguments, pipe, page, length, DrawRate(fps), partial, progress, token, out timing);
                 SwimTakeComposite.LastCurrentError = "";
                 if (error != null && used != ffmpeg)
                 {
@@ -270,7 +362,7 @@ namespace Kinovea.ScreenManager
                     used = ffmpeg;
                     pipe = "kinovea_swim_together_" + Guid.NewGuid().ToString("N");
                     arguments = Arguments(views, page.Layout, from, length, fps, @"\\.\pipe\" + pipe, partial);
-                    error = Run(used, arguments, pipe, page, length, partial, progress, token, out timing);
+                    error = Run(used, arguments, pipe, page, length, DrawRate(fps), partial, progress, token, out timing);
                 }
 
                 if (error != null)
@@ -287,7 +379,7 @@ namespace Kinovea.ScreenManager
 
                 TryDelete(output);
                 File.Move(partial, output);
-                log.DebugFormat(CultureInfo.InvariantCulture, "«All together» made in {0:0.0} s ({1:0.00} × its {2:0.0} s) by {3}; {4}.", watch.Elapsed.TotalSeconds,
+                log.WarnFormat(CultureInfo.InvariantCulture, "«All together» made in {0:0.0} s ({1:0.00} × its {2:0.0} s) by {3}; {4}.", watch.Elapsed.TotalSeconds,
                     watch.Elapsed.TotalSeconds / Math.Max(0.001, length), length, SwimTakeComposite.VersionOf(used), timing);
 
                 // (2.55.0) The PDF of the attempt beside it (its sensor on the time of the videos); «all together» stands either way.
@@ -555,7 +647,7 @@ namespace Kinovea.ScreenManager
 
         /// <summary>
         /// The arguments of ffmpeg: each video from its image nearest to the start of the common part (as the video of all the cameras),
-        /// in its place, the drawing of each moment over all (from `drawing`, a named pipe: RGBA, DrawFps a second).
+        /// in its place, the drawing of each moment over all (from `drawing`, a named pipe: RGBA, as many images a second as the video).
         /// </summary>
         public static string Arguments(List<SwimCompositeView> views, TogetherLayout layout, double from, double length, double fps, string drawing, string output)
         {
@@ -571,7 +663,7 @@ namespace Kinovea.ScreenManager
             // (2.55.0) BGRA with straight alpha, as a bitmap of .NET keeps its pixels (sent as they are, no swap of their bytes). Without
             // -thread_queue_size: the current ffmpeg refuses it on this input («Error parsing options for input file … Invalid argument»,
             // then «όλα μαζί» was made again by the ffmpeg of the program), and 8 images ahead were already the default of the old one.
-            a.AppendFormat(ci, "-f rawvideo -pix_fmt bgra -s {0}x{1} -framerate {2:0.###} -i \"{3}\" ", Width, Height, DrawFps, drawing);
+            a.AppendFormat(ci, "-f rawvideo -pix_fmt bgra -s {0}x{1} -framerate {2:0.###} -i \"{3}\" ", Width, Height, DrawRate(fps), drawing);
 
             StringBuilder f = new StringBuilder();
             f.AppendFormat(ci, "color=c=0x030E17:s={0}x{1}:r={2:0.###}:d={3:0.000}[bg];", Width, Height, fps, length);
@@ -610,8 +702,8 @@ namespace Kinovea.ScreenManager
         /// .NET may start with bytes of its text encoding, which shift every pixel of the drawing and turn its colors); null when it went,
         /// else its last error lines.
         /// </summary>
-        private static string Run(string ffmpeg, string arguments, string pipe, TogetherPage page, double length, string partial, Action<double> progress, CancellationToken token,
-            out string timing)
+        private static string Run(string ffmpeg, string arguments, string pipe, TogetherPage page, double length, double drawFps, string partial, Action<double> progress,
+            CancellationToken token, out string timing)
         {
             timing = "";
             ProcessStartInfo info = new ProcessStartInfo(ffmpeg, arguments)
@@ -623,7 +715,7 @@ namespace Kinovea.ScreenManager
             };
 
             StringBuilder errors = new StringBuilder();
-            int frames = Math.Max(1, (int)Math.Ceiling(length * DrawFps));
+            int frames = Math.Max(1, (int)Math.Ceiling(length * drawFps));
             using (NamedPipeServerStream server = new NamedPipeServerStream(pipe, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 1 << 20))
             using (Process p = new Process { StartInfo = info })
             {
@@ -672,7 +764,7 @@ namespace Kinovea.ScreenManager
                                 break;
 
                             drawing.Start();
-                            page.DrawOn(over, buffer, k / DrawFps);
+                            page.DrawOn(over, buffer, k / drawFps);
                             drawing.Stop();
 
                             try

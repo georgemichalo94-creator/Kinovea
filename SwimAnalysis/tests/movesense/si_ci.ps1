@@ -1458,6 +1458,14 @@ try {
   $map = $togT2::VideosAt0($tkK, $views2, 'C:\v\together.mp4', 50.0, 1.25)
   Check ($map.Count -eq 4 -and [Math]::Abs($map['c:\v\TOGETHER.mp4'] - 51.25) -lt 1e-9 -and [Math]::Abs($map['C:\v\all.mp4'] - 51.25) -lt 1e-9 -and [Math]::Abs($map['C:\v\a.mp4'] - 50.0) -lt 1e-9 -and [Math]::Abs($map['C:\v\b.mp4'] - 49.2) -lt 1e-9) ('each video of a recording on the clock of the sensor: «όλα μαζί» and the video of all the cameras ' + (R2 $map['C:\v\together.mp4']) + ' s, the cameras ' + (R2 $map['C:\v\a.mp4']) + ' / ' + (R2 $map['C:\v\b.mp4']) + ' s at their second 0')
 
+  # (2.56.1) The drawing of «όλα μαζί» at the images a second of the video (at 25 the graphics stood still for 3 images of 4 at 100).
+  foreach ($cv in $views2) { $cv.Fps = 100 }
+  $layoutT = $a.GetType('Kinovea.ScreenManager.TogetherLayout', $true)
+  $layout2 = $layoutT.GetMethod('For', [Type[]]@($views2.GetType())).Invoke($null, [object[]]@($views2.psobject.BaseObject))
+  $argsAt100 = $togT2::Arguments($views2, $layout2, 0.5, 10.0, 100.0, 'pipe-x', 'out-x.mp4')
+  $rate100 = $togT2::DrawRate(100.0); $rate0 = $togT2::DrawRate(0.0)
+  Check ($argsAt100 -match '-framerate 100 -i "pipe-x"' -and $rate100 -eq 100 -and $rate0 -eq 25) ('the drawing of «όλα μαζί» at the images a second of the video: ' + $rate100 + ' at 100 (25 when none known), its input «' + ([regex]::Match($argsAt100, '-framerate [0-9.]+ -i "pipe-x"').Value) + '»')
+
   # The bar above the videos in its states (fictional clicks), as the mockup «Μακέτα κλικ 5-10-15 πάνω από το βίντεο».
   $barT = $a.GetType('Kinovea.ScreenManager.SwimClicksBar', $true)
   $draw = $barT.GetMethod('Drawing', [System.Reflection.BindingFlags]'Static,NonPublic')
@@ -1498,7 +1506,7 @@ try {
     'περιμένει το «Όλα μαζί»', 'το νέο «Όλα μαζί» και το PDF γίνονται', 'ανοίγει εδώ μόνο του σε ~30 s', 'το «Όλα μαζί» δεν ήρθε ακόμα',
     'είναι ανοιχτό το Kinovea των καμερών;', 'η ταχύτητα της στροφής: σε επόμενη έκδοση', 'στο καρέ που το κεφάλι περνά το σημάδι',
     '← → ένα καρέ · ξανά σε άλλο καρέ: διορθώνεται · δεξί κλικ: σβήνει', 'χωρίς κόρνα: οι χρόνοι από την πρώτη κίνηση', '0 μ. ο τοίχος · τα κλικ κρατιούνται', '0 μ.',
-    'εκεί μπαίνει το βίντεο στο ρολόι του αισθητήρα', 'η επαφή')
+    'εκεί μπαίνει το βίντεο στο ρολόι του αισθητήρα', 'η επαφή', 'βρίσκει πού πέφτει το βίντεο στο ρολόι του αισθητήρα…', 'λίγα δευτερόλεπτα')
   $missingK = @($keysK | Where-Object { -not $mapK.ContainsKey($_) })
   Check ($missingK.Count -eq 0) ('the English of the bar of the clicks (' + $missingK.Count + ' missing: ' + ($missingK -join ' | ') + ')')
 } catch { Check $false ('the clicks of the distances: ' + (Cause $_.Exception)) }

@@ -2221,6 +2221,11 @@ namespace Kinovea.ScreenManager
         private int lastHeight;
         private int polls;
 
+        // (2.56.1) Where the videos of a recording are on the clock of the sensor, found here for a recording made before 2.56.0 (or for
+        // the video of a camera before «όλα μαζί»): once a video, in the background.
+        private static readonly HashSet<string> located = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private bool locating;
+
         private SwimClicksBar(PlayerScreenUserInterface screen)
         {
             this.screen = screen;
@@ -2428,12 +2433,66 @@ namespace Kinovea.ScreenManager
             if (string.IsNullOrEmpty(clicks.Kind))
                 clicks.Kind = recordedKind;
             zero = horn;
+            if (double.IsNaN(videoAt0))
+                Locate();
 
             // «Πλήρης ανάλυση ▶» done: «όλα μαζί» made with the clicks asked for (it opens in the window by itself).
             DateTime full = SwimSensorClicks.Utc(clicks.Full);
             if (fullAsked != DateTime.MinValue && full != DateTime.MinValue && SwimSensorClicks.Utc(clicks.MadeFor) >= full)
                 fullAsked = DateTime.MinValue;
             Compute();
+            Invalidate();
+        }
+
+        /// <summary>
+        /// (2.56.1) This video not yet on the clock of the sensor (a recording made before 2.56.0, or a camera before «όλα μαζί»): found
+        /// as «όλα μαζί» finds it, in the background, once.
+        /// </summary>
+        private void Locate()
+        {
+            if (locating || string.IsNullOrEmpty(logPath) || string.IsNullOrEmpty(videoPath) || screen == null)
+                return;
+
+            lock (located)
+            {
+                if (!located.Add(videoPath))
+                    return;
+            }
+
+            locating = true;
+            string video = videoPath;
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                bool ok = false;
+                try
+                {
+                    SwimTake take = SwimGoProTakes.TakeOfVideo(video);
+                    ok = SwimTakeTogether.KeepPositions(SwimTakeComposite.Ffmpeg, take, System.Threading.CancellationToken.None);
+                }
+                catch (Exception e)
+                {
+                    log.Error("The video could not be put on the clock of the sensor.", e);
+                }
+
+                try
+                {
+                    if (!IsDisposed && IsHandleCreated)
+                    {
+                        BeginInvoke(new Action(() =>
+                        {
+                            locating = false;
+                            if (string.Equals(videoPath, video, StringComparison.OrdinalIgnoreCase))
+                                Reload(true);
+                            Invalidate();
+                        }));
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                }
+
+                log.WarnFormat("Clicks of the distances: the video put on the clock of the sensor here: {0}.", ok);
+            });
             Invalidate();
         }
 
@@ -2851,7 +2910,13 @@ namespace Kinovea.ScreenManager
 
             string lineTop, lineBottom;
             Color topInk = SwimTheme.Text;
-            if (!known)
+            if (!known && locating)
+            {
+                lineTop = SwimLang.T("βρίσκει πού πέφτει το βίντεο στο ρολόι του αισθητήρα…");
+                lineBottom = SwimLang.T("λίγα δευτερόλεπτα");
+                topInk = SwimTheme.Amber;
+            }
+            else if (!known)
             {
                 lineTop = SwimLang.T("περιμένει το «Όλα μαζί»");
                 lineBottom = SwimLang.T("εκεί μπαίνει το βίντεο στο ρολόι του αισθητήρα");

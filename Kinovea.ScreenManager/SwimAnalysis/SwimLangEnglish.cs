@@ -3898,6 +3898,8 @@ namespace Kinovea.ScreenManager
             { "«όλα μαζί» {0} %", "«all together» {0} %" },
             // (2.56.0) The bar of the clicks of the distances above a video of a recording with the motion sensor.
             { "0 μ.", "0 m" },
+            { "βρίσκει πού πέφτει το βίντεο στο ρολόι του αισθητήρα…", "finding where the video falls on the clock of the sensor…" },
+            { "λίγα δευτερόλεπτα", "a few seconds" },
             { "0 μ. · κίνηση", "0 m · motion" },
             { "0 μ. · σήμα", "0 m · signal" },
             { "0 μ. · τοίχος", "0 m · wall" },
