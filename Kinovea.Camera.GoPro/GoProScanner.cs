@@ -84,12 +84,77 @@ namespace Kinovea.Camera.GoPro
             }
         }
 
+        // (Swim 2.56.6) The listening paused while a motion sensor gives its log: its radio for the log (an active listening takes turns
+        // with the connections). At most PauseAtMost (a pause never ended goes on by itself).
+        private static bool paused;
+        private static DateTime pausedUntil = DateTime.MinValue;
+        private static readonly TimeSpan PauseAtMost = TimeSpan.FromMinutes(3);
+
+        /// <summary>
+        /// (Swim 2.56.6) Pauses (`on`) or resumes the listening for the cameras while a motion sensor gives its log (MotionSensors.
+        /// DownloadingChanged). At the pool (11.12.2026) the log of a sensor beside the computer came at 1–5 kB/s with its link lost 61 times
+        /// while the cameras were looked for and connected, at 21 kB/s at other times. The cameras connected stay connected; a camera
+        /// looked for is looked for again once the log is down (3 minutes at most).
+        /// </summary>
+        internal static void Pause(bool on)
+        {
+            bool resume = false;
+            lock (locker)
+            {
+                if (on)
+                {
+                    if (paused)
+                        return;
+
+                    paused = true;
+                    pausedUntil = DateTime.UtcNow + PauseAtMost;
+                    bool listening = watcher != null && watcher.Status == BluetoothLEAdvertisementWatcherStatus.Started;
+                    if (listening)
+                    {
+                        try
+                        {
+                            watcher.Stop();
+                        }
+                        catch (Exception e)
+                        {
+                            log.Error("Could not pause the listening to the Bluetooth advertisements.", e);
+                        }
+                    }
+
+                    log.WarnFormat("The listening for the cameras paused while the motion sensor gives its log (it was {0}).", listening ? "on" : "off");
+                }
+                else
+                {
+                    if (!paused)
+                        return;
+
+                    paused = false;
+                    resume = DateTime.UtcNow - lastWanted < idleAfter;
+                    log.WarnFormat("The listening for the cameras goes on ({0}).", resume ? "asked meanwhile" : "not asked meanwhile");
+                }
+            }
+
+            if (resume)
+                Want();
+        }
+
         /// <summary>Listen (or keep listening) for the cameras.</summary>
         public static void Want()
         {
             lock (locker)
             {
                 lastWanted = DateTime.UtcNow;
+
+                // (2.56.6) While a motion sensor gives its log: asked, listened to once it is down.
+                if (paused)
+                {
+                    if (DateTime.UtcNow < pausedUntil)
+                        return;
+
+                    paused = false;
+                    log.Warn("The listening for the cameras goes on: its pause for the motion sensor lasted too long.");
+                }
+
                 try
                 {
                     if (watcher != null && watcher.Status == BluetoothLEAdvertisementWatcherStatus.Aborted)

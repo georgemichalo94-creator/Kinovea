@@ -539,23 +539,31 @@ namespace Kinovea.ScreenManager
                         }
 
                         long arrived = log.Arrived;
-                        DateTime started = DateTime.UtcNow;
+                        DateTime started;
                         string said;
-                        IDisposable faster = Faster(out said);
+                        string fast;
                         string link;
+                        int renewed;
+
+                        // (2.56.6) The parameters for throughput asked, waited for before the fetch and asked again when they go.
+                        FastHold hold = new FastHold(this);
+                        CancellationTokenSource keep = CancellationTokenSource.CreateLinkedTokenSource(token);
                         try
                         {
+                            said = hold.Said;
+                            fast = await WaitFastAsync(hold, token).ConfigureAwait(false);
+                            started = DateTime.UtcNow;
+                            Task keeping = KeepFastAsync(hold, keep.Token);
                             why = await talk.FetchIntoAsync(entry.Id, log, new Counter(this), FetchStall,
                                 (attempt == 1 && tries > 1) || slowEndsEach ? FirstFetchSlowAfter : TimeSpan.Zero, FirstFetchSlowRate, token).ConfigureAwait(false);
                         }
                         finally
                         {
+                            keep.Cancel();
                             link = Describe();
-                            if (faster != null)
-                            {
-                                try { faster.Dispose(); }
-                                catch (Exception) { }
-                            }
+                            renewed = hold.Renewed;
+                            hold.Dispose();
+                            keep.Dispose();
                         }
 
                         // Its end not heard (its last packets lost) but all its bytes here: whole.
@@ -563,9 +571,10 @@ namespace Kinovea.ScreenManager
                             why = null;
 
                         double seconds = Math.Max(0.001, (DateTime.UtcNow - started).TotalSeconds);
-                        Note(string.Format(CultureInfo.InvariantCulture, "fetch {0}: {1} after {2:0.0} s, {3} of {4} bytes ({5:0.0} kB/s){6}{7}",
+                        Note(string.Format(CultureInfo.InvariantCulture, "fetch {0}: {1} after {2:0.0} s, {3} of {4} bytes ({5:0.0} kB/s){6}{7}{8}{9}",
                             attempt, why ?? "whole", seconds, log.Received, entry.Size, (log.Arrived - arrived) / 1024.0 / seconds,
-                            said.Length > 0 ? " · " + said : "", link.Length > 0 ? " · " + link : ""));
+                            said.Length > 0 ? " · " + said : "", fast, renewed > 0 ? " · asked again " + renewed + " time" + (renewed == 1 ? "" : "s") : "",
+                            link.Length > 0 ? " · " + link : ""));
                         if (why == "cancelled")
                             token.ThrowIfCancellationRequested();
                     }
@@ -649,6 +658,144 @@ namespace Kinovea.ScreenManager
             string why = await ReachAsync(wait, token).ConfigureAwait(false);
             Note(why == null ? "connected again, to keep it awake" : "not connected again: " + why);
             return why == null;
+        }
+
+        /// <summary>(2.56.6) How long a fetch waits for the parameters for throughput (asked again halfway); Windows saying nothing: not waited.</summary>
+        public TimeSpan FastWait = TimeSpan.FromSeconds(3);
+
+        /// <summary>
+        /// (2.56.6) A link on the parameters of Windows for throughput (ThroughputOptimized: latency 0, a link timeout of 2 s at most). At the
+        /// pool (11.12.2026, the sensor beside the computer) the 20 fetches on them came at 20–23 kB/s; on the sensor's own (latency 0, 4 s)
+        /// at 4.5–4.7 kB/s at best, at rest (latency 2) at 1–3 kB/s. Nothing said: not known (false).
+        /// </summary>
+        public static bool FastLink(string describe)
+        {
+            if (string.IsNullOrEmpty(describe))
+                return false;
+
+            System.Text.RegularExpressions.Match l = System.Text.RegularExpressions.Regex.Match(describe, @"latency (\d+)");
+            System.Text.RegularExpressions.Match t = System.Text.RegularExpressions.Regex.Match(describe, @"timeout (\d+) ms");
+            int latency, timeout;
+            return l.Success && t.Success && int.TryParse(l.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out latency) &&
+                int.TryParse(t.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out timeout) && latency == 0 && timeout <= 2000;
+        }
+
+        /// <summary>(2.56.6) The request for throughput held for one fetch, asked again (Renew) when Windows is not, or no longer, on it.</summary>
+        private sealed class FastHold : IDisposable
+        {
+            private readonly SwimSensorSession session;
+            private readonly object gate = new object();
+            private IDisposable held;
+            private bool disposed;
+            private int renewed;
+
+            public FastHold(SwimSensorSession session)
+            {
+                this.session = session;
+                string said;
+                held = session.Faster(out said);
+                Said = said ?? "";
+            }
+
+            /// <summary>What Windows said of the first request ("" when it cannot be asked).</summary>
+            public string Said { get; private set; }
+
+            /// <summary>How many times it was asked again.</summary>
+            public int Renewed
+            {
+                get { lock (gate) return renewed; }
+            }
+
+            public void Renew()
+            {
+                lock (gate)
+                {
+                    if (disposed)
+                        return;
+
+                    if (held != null)
+                    {
+                        try { held.Dispose(); }
+                        catch (Exception) { }
+                    }
+
+                    string said;
+                    held = session.Faster(out said);
+                    renewed++;
+                }
+            }
+
+            public void Dispose()
+            {
+                lock (gate)
+                {
+                    disposed = true;
+                    if (held != null)
+                    {
+                        try { held.Dispose(); }
+                        catch (Exception) { }
+                        held = null;
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// (2.56.6) Waits (FastWait at most, asked again halfway) for the link to be on the parameters for throughput before a fetch: one
+        /// begun on others stayed slow, one begun while they changed was «no answer» (8 times, 11.12.2026). What it found, for the note
+        /// ("" when Windows says nothing of the link: not waited).
+        /// </summary>
+        private async Task<string> WaitFastAsync(FastHold hold, CancellationToken token)
+        {
+            string d = Describe();
+            if (d.Length == 0)
+                return "";
+
+            if (FastLink(d))
+                return " · fast at once";
+
+            DateTime began = DateTime.UtcNow;
+            bool again = false;
+            while (DateTime.UtcNow - began < FastWait)
+            {
+                await Task.Delay(100, token).ConfigureAwait(false);
+                d = Describe();
+                if (d.Length == 0)
+                    return "";
+
+                if (FastLink(d))
+                    return string.Format(CultureInfo.InvariantCulture, " · fast after {0:0.0} s{1}", (DateTime.UtcNow - began).TotalSeconds, again ? " (asked again)" : "");
+
+                if (!again && DateTime.UtcNow - began >= TimeSpan.FromTicks(FastWait.Ticks / 2))
+                {
+                    hold.Renew();
+                    again = true;
+                }
+            }
+
+            return string.Format(CultureInfo.InvariantCulture, " · not fast after {0:0.0} s", (DateTime.UtcNow - began).TotalSeconds);
+        }
+
+        /// <summary>(2.56.6) During a fetch: the link looked at every second, the parameters for throughput asked again when they went (4 times at most).</summary>
+        private async Task KeepFastAsync(FastHold hold, CancellationToken token)
+        {
+            try
+            {
+                while (!token.IsCancellationRequested && hold.Renewed < 4)
+                {
+                    await Task.Delay(1000, token).ConfigureAwait(false);
+                    string d = Describe();
+                    if (d.Length > 0 && !FastLink(d))
+                        hold.Renew();
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception e)
+            {
+                Note("throughput kept: " + e.Message);
+            }
         }
 
         /// <summary>

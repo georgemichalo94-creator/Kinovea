@@ -2017,6 +2017,16 @@ namespace Kinovea.Camera.GoPro
         /// </summary>
         internal static void SensorDownloading(bool on)
         {
+            // (2.56.6) The listening for the cameras paused meanwhile too.
+            try
+            {
+                GoProScanner.Pause(on);
+            }
+            catch (Exception e)
+            {
+                log.Error("Could not pause the listening for the cameras.", e);
+            }
+
             try
             {
                 if (on)

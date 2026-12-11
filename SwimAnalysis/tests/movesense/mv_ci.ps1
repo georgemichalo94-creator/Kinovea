@@ -464,6 +464,17 @@ public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorDevice
     Check ($saved15 -and $d15.Fetches -eq 1 -and $sec15 -gt 3 -and @($n15 | Where-Object { "$_" -like 'fetch 1: whole*' }).Count -eq 1 -and $rest2 -and (-not $rest0) -and (-not $restN) -and $s15.FirstFetchSlowRate -eq 3072) ('a steady link of ~4.5 kB/s went on to its end in one fetch in ' + [Math]::Round($sec15, 1) + ' s (' + ($n15 -join '; ') + '); a link at rest known by its latency: ' + $rest2 + ' (latency 0: ' + $rest0 + ', nothing said: ' + $restN + ')')
   } catch { Check $false ('a steady link of ~4.5 kB/s: ' + (Cause $_.Exception)) }
 
+  # (2.56.6) The parameters of Windows for throughput known by what it says of the link (latency 0, a timeout of 2 s at most); a fetch
+  # waits for them only when Windows says something of the link (a fictional sensor: not waited, as before).
+  try {
+    $f1 = $tSession::FastLink('interval 15 ms, latency 0, timeout 2000 ms, PHY 1M')
+    $f2 = $tSession::FastLink('interval 15 ms, latency 0, timeout 4000 ms, PHY 1M')
+    $f3 = $tSession::FastLink('interval 15 ms, latency 2, timeout 4000 ms, PHY 1M')
+    $f4 = $tSession::FastLink('')
+    $waitNotes = @($s15.Notes | Where-Object { "$_" -like '*fast*' })
+    Check ($f1 -and (-not $f2) -and (-not $f3) -and (-not $f4) -and $waitNotes.Count -eq 0) ('the link on the parameters for throughput: ' + $f1 + ' (the sensor''s own: ' + $f2 + ', at rest: ' + $f3 + ', nothing said: ' + $f4 + '); a fictional sensor not waited for (' + $waitNotes.Count + ' notes)')
+  } catch { Check $false ('the parameters for throughput: ' + (Cause $_.Exception)) }
+
   # The hold of the videos: waited for while a log comes down, at most as long as asked.
   $hold = $tSensors.GetMethod('Download').Invoke($null, $null)
   $busy = $tSensors.GetProperty('Downloading').GetValue($null)
