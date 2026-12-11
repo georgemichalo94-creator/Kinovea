@@ -1461,7 +1461,8 @@ try {
   # (2.56.1) The drawing of «όλα μαζί» at the images a second of the video (at 25 the graphics stood still for 3 images of 4 at 100).
   foreach ($cv in $views2) { $cv.Fps = 100 }
   $layoutT = $a.GetType('Kinovea.ScreenManager.TogetherLayout', $true)
-  $layout2 = $layoutT.GetMethod('For', [Type[]]@($views2.GetType())).Invoke($null, [object[]]@($views2.psobject.BaseObject))
+  # (A list given to Invoke in @() is unrolled into its items: the static call instead.)
+  $layout2 = $layoutT::For($views2)
   $argsAt100 = $togT2::Arguments($views2, $layout2, 0.5, 10.0, 100.0, 'pipe-x', 'out-x.mp4')
   $rate100 = $togT2::DrawRate(100.0); $rate0 = $togT2::DrawRate(0.0)
   Check ($argsAt100 -match '-framerate 100 -i "pipe-x"' -and $rate100 -eq 100 -and $rate0 -eq 25) ('the drawing of «όλα μαζί» at the images a second of the video: ' + $rate100 + ' at 100 (25 when none known), its input «' + ([regex]::Match($argsAt100, '-framerate [0-9.]+ -i "pipe-x"').Value) + '»')
