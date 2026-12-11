@@ -102,7 +102,13 @@ namespace Kinovea.ScreenManager
         /// at any rate (a sensor far away is slow on every link).
         /// </summary>
         public TimeSpan FirstFetchSlowAfter = TimeSpan.FromSeconds(3);
-        public double FirstFetchSlowRate = 5 * 1024;
+
+        /// <summary>
+        /// (2.56.5) 3 kB/s (5 before). At the pool (11.12.2026, evening) the links of the sensor's own parameters gave a steady 4.6–4.7 kB/s
+        /// (a log of 110 kB in ~24 s); ended as slow, the fetch after each was «no answer» (the sensor still sending the one ended) and the
+        /// log did not come in several rounds. Slower than 3 kB/s: a link at rest (latency 2: 0.9–1.8 kB/s) or in the water.
+        /// </summary>
+        public double FirstFetchSlowRate = 3 * 1024;
 
         /// <summary>(2.55.3) The logbook of the sensor is known empty: emptied (or found empty) by this session, nothing recorded since.</summary>
         public bool LogbookEmpty { get; private set; }
@@ -508,6 +514,18 @@ namespace Kinovea.ScreenManager
                             device.Disconnect();
                             await Task.Delay(RefetchPause, token).ConfigureAwait(false);
                         }
+                        else if (device.IsConnected)
+                        {
+                            // (2.56.5) A link at rest (the sensor asked for latency after its recording: 1–3 kB/s) made again before the
+                            // first fetch, which starts on the parameters of a new link (latency 0), not ended as slow after 3 s.
+                            string rest = Describe();
+                            if (LinkAtRest(rest))
+                            {
+                                Note("fetch: the link at rest (" + rest + "): made again first");
+                                device.Disconnect();
+                                await Task.Delay(RefetchPause, token).ConfigureAwait(false);
+                            }
+                        }
 
                         if (!device.IsConnected)
                         {
@@ -631,6 +649,20 @@ namespace Kinovea.ScreenManager
             string why = await ReachAsync(wait, token).ConfigureAwait(false);
             Note(why == null ? "connected again, to keep it awake" : "not connected again: " + why);
             return why == null;
+        }
+
+        /// <summary>
+        /// (2.56.5) A link at rest by what Windows says of it ("interval 15 ms, latency 2, timeout 4000 ms, …"): a latency above 0 (the sensor
+        /// may skip events: its log comes at 1–3 kB/s). Nothing said: not at rest.
+        /// </summary>
+        public static bool LinkAtRest(string describe)
+        {
+            if (string.IsNullOrEmpty(describe))
+                return false;
+
+            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(describe, @"latency (\d+)");
+            int latency;
+            return m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out latency) && latency > 0;
         }
 
         /// <summary>(2.55.4) The link as Windows says it ("" when it says nothing: Windows 10, a fictional sensor).</summary>

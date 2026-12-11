@@ -440,6 +440,30 @@ public class FakeMovesense : Kinovea.ScreenManager.ISwimSensorDevice
     Check ($saved14 -and $d14.Fetches -eq 3 -and @($n14 | Where-Object { "$_" -like 'fetch [12]: slow*' }).Count -eq 2 -and @($n14 | Where-Object { "$_" -like 'fetch 3: whole*' }).Count -eq 1 -and $sec14 -lt 20) ('a quick round: each slow fetch ended (' + ($n14 -join '; ') + '), saved whole in ' + [Math]::Round($sec14, 1) + ' s')
   } catch { Check $false ('a quick round: ' + (Cause $_.Exception)) }
 
+  # (2.56.5) A steady link of ~4.5 kB/s (at the pool the sensor's own parameters gave 4.6–4.7 kB/s) goes on to its end, not ended as
+  # slow (3 kB/s now: the fetch after one ended was «no answer»); a link at rest (latency above 0) is made again before a first fetch.
+  try {
+    $big15 = [byte[]]($bytes + $bytes + $bytes)
+    $d15 = New-Object FakeMovesense
+    $d15.Log = $big15; $d15.Reboots = $true; $d15.Connected = $false; $d15.SlowFetches = 4; $d15.SlowPauseMs = 40
+    $s15 = [Activator]::CreateInstance($tSession, [object[]]@($d15.psobject.BaseObject))
+    $s15.RestartPause = [TimeSpan]::FromMilliseconds(300); $s15.ConnectWait = [TimeSpan]::FromSeconds(5); $s15.RefetchPause = [TimeSpan]::FromMilliseconds(100)
+    $s15.FetchStall = [TimeSpan]::FromSeconds(5); $s15.FetchTries = 4
+    $null = $s15.StartAsync($none).Result
+    $entries15 = @($s15.CloseAsync($none).Result)
+    $e15 = $entries15[$entries15.Count - 1]
+    $o15 = [System.IO.Path]::Combine($dir, 'steady15-' + [Guid]::NewGuid().ToString('N') + '.sbem')
+    $t15 = [DateTime]::UtcNow
+    $r15 = $s15.SaveAsync($e15, $o15, $none, 4, $true).Result
+    $sec15 = ([DateTime]::UtcNow - $t15).TotalSeconds
+    $saved15 = $r15.Ok -and [System.IO.File]::Exists($o15) -and [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($o15)) -eq [Convert]::ToBase64String($big15)
+    $n15 = @($s15.Notes | Where-Object { "$_" -like 'fetch*' })
+    $rest2 = $tSession::LinkAtRest('interval 15 ms, latency 2, timeout 4000 ms, PHY 1M')
+    $rest0 = $tSession::LinkAtRest('interval 15 ms, latency 0, timeout 2000 ms, PHY 1M')
+    $restN = $tSession::LinkAtRest('')
+    Check ($saved15 -and $d15.Fetches -eq 1 -and $sec15 -gt 3 -and @($n15 | Where-Object { "$_" -like 'fetch 1: whole*' }).Count -eq 1 -and $rest2 -and (-not $rest0) -and (-not $restN) -and $s15.FirstFetchSlowRate -eq 3072) ('a steady link of ~4.5 kB/s went on to its end in one fetch in ' + [Math]::Round($sec15, 1) + ' s (' + ($n15 -join '; ') + '); a link at rest known by its latency: ' + $rest2 + ' (latency 0: ' + $rest0 + ', nothing said: ' + $restN + ')')
+  } catch { Check $false ('a steady link of ~4.5 kB/s: ' + (Cause $_.Exception)) }
+
   # The hold of the videos: waited for while a log comes down, at most as long as asked.
   $hold = $tSensors.GetMethod('Download').Invoke($null, $null)
   $busy = $tSensors.GetProperty('Downloading').GetValue($null)
