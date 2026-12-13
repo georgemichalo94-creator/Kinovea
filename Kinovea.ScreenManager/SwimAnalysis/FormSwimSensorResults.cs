@@ -437,7 +437,7 @@ namespace Kinovea.ScreenManager
             try
             {
                 // (2.56.8) The attempts of the athlete that day on the charts, those not hidden by their button.
-                List<Model> shown = Shown(m);
+                List<Model> shown = ShownOf(m);
                 Header(g, m);
                 Attempts(g, m);
                 Table(g, m, shown);
@@ -508,7 +508,7 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>The attempts shown on the charts (not hidden by their button), by time.</summary>
-        private static List<Model> Shown(Model m)
+        private static List<Model> ShownOf(Model m)
         {
             return DayOf(m).Where(x => !SwimSensorDay.IsHidden(x.Key)).ToList();
         }
@@ -706,7 +706,8 @@ namespace Kinovea.ScreenManager
 
         /// <summary>
         /// The values of each attempt shown, a line each (the open one marked, the best times green), in the place of the values of the
-        /// attempt alone: at most four lines, the open one and the latest others.
+        /// attempt alone: at most four lines, the open one and the latest others. (2.56.9) Each column as wide as its title or its widest
+        /// value needs, the titles on one line; the lines as tall as the box allows (larger values with fewer lines), the block in its middle.
         /// </summary>
         private void Table(Graphics g, Model m, List<Model> shown)
         {
@@ -733,71 +734,125 @@ namespace Kinovea.ScreenManager
                 rows = keep.OrderBy(x => x.Start).ToList();
             }
 
+            // The height of a line and the size of its values: 56 px for one line, 48 for two, 40 for three, 30 for four.
+            float rh = Math.Min(rows.Count == 1 ? 56f : 48f, (float)Math.Floor((box.Height - 50) / rows.Count));
+            float big = (float)Math.Round(Math.Min(36f, rh * 0.78f) * 2) / 2, small = (float)Math.Round(Math.Min(32f, rh * 0.7f) * 2) / 2;
+            float top = box.Y + Math.Max(8f, (box.Height - (30 + rows.Count * rh)) / 2);
+            Font uf = Px(14.5f);
+            List<string[][]> cellsOf = rows.Select(Cells).ToList();
+
             string[] labels = { "15 μ.", "Άγγιγμα", "Μέγιστη ταχύτητα", "Ταχ. κολύμβησης ≈", "Συχνότητα", "Χεριές", "Μήκος κύκλου ≈", "Διακύμανση ταχ.", "Υποβρύχια", "Ρολάρισμα Α / Δ" };
-            float c0 = box.X + 252, cw = (box.Width - 272) / labels.Length;
+            string[] heads = new string[labels.Length];
+            for (int k = 0; k < labels.Length; k++)
+                heads[k] = k == 0 ? SwimLang.T(labels[k]) : SwimLang.Upper(SwimLang.T(labels[k]));
+
+            // The width each column needs (its title in capitals, smaller only when all of them would not fit otherwise).
+            float c0 = box.X + 252, room = box.Right - 20 - c0;
+            float[] need = new float[labels.Length];
             Font lf = Px(15, FontStyle.Bold);
+            for (float size = 15; ; size -= 0.5f)
+            {
+                lf = Px(size, FontStyle.Bold);
+                for (int k = 0; k < labels.Length; k++)
+                {
+                    float w = SwimTheme.TrackedWidth(g, heads[k], lf, 0.04f);
+                    foreach (string[][] cells in cellsOf)
+                    {
+                        float v = Width(g, cells[k][0], Light(big));
+                        if (cells[k][0] != "–" && cells[k][1].Length > 0)
+                            v += 5 + Width(g, cells[k][1], uf);
+                        w = Math.Max(w, v);
+                    }
+
+                    need[k] = w + 22;
+                }
+
+                if (need.Sum() <= room || size <= 12)
+                    break;
+            }
+
+            float total = need.Sum(), scale = total > room ? room / total : 1, extra = Math.Max(0, room - total) / labels.Length;
+            float[] colX = new float[labels.Length];
+            float at = c0;
+            for (int k = 0; k < labels.Length; k++)
+            {
+                colX[k] = at;
+                at += need[k] * scale + extra;
+            }
+
             using (SolidBrush dim = new SolidBrush(SwimTheme.Dim))
             {
                 for (int k = 0; k < labels.Length; k++)
-                    SwimTheme.Tracked(g, SwimLang.Upper(SwimLang.T(labels[k])), lf, dim, c0 + k * cw, box.Y + 14, 0.04f);
+                    SwimTheme.Tracked(g, heads[k], lf, dim, colX[k], top + 4, 0.04f);
             }
 
+            // The notes in the corner above the names (the green of the best times, the attempts on the charts beyond the four lines).
             Model best15 = Best(rows, x => Split(x, 15)), bestTouch = Best(rows, x => x.Time);
+            List<string> notes = new List<string>();
+            if (more > 0)
+                notes.Add(string.Format(CultureInfo.InvariantCulture, SwimLang.T("+{0} ακόμη στα γραφήματα"), more));
+            if (best15 != null || bestTouch != null)
+                notes.Add(SwimLang.T("πράσινο: ο καλύτερος χρόνος"));
+            Font ff = Px(notes.Count > 1 ? 12.5f : 13.5f);
+            for (int i = 0; i < notes.Count; i++)
+                Say(g, notes[i], ff, SwimTheme.Faint, box.X + 22, notes.Count > 1 ? top - 4 + i * 16 : top + 5);
+
             for (int r = 0; r < rows.Count; r++)
             {
                 Model x = rows[r];
-                SwimImuAnalysis a = x.A;
-                float y = box.Y + 44 + r * 34;
+                string[][] cells = cellsOf[r];
+                float y = top + 30 + r * rh;
                 bool current = x == m;
                 if (current)
                 {
-                    using (GraphicsPath path = SwimTheme.Rounded(new RectangleF(box.X + 8, y, box.Width - 16, 33), 8))
+                    using (GraphicsPath path = SwimTheme.Rounded(new RectangleF(box.X + 8, y, box.Width - 16, rh - 1), 8))
                     using (SolidBrush b = new SolidBrush(Color.FromArgb(6, 42, 56)))
                         g.FillPath(b, path);
                 }
 
                 using (SolidBrush dot = new SolidBrush(ColorOf(m, x)))
-                    g.FillEllipse(dot, box.X + 22, y + 9, 16, 16);
+                    g.FillEllipse(dot, box.X + 22, y + rh / 2 - 8, 16, 16);
                 string name = SwimSensorDay.Name(x.Number) + (current && DayOf(m).Count > 1 ? "  · " + SwimLang.T("τώρα") : "");
-                Say(g, name, Px(17, current ? FontStyle.Bold : FontStyle.Regular), current ? SwimTheme.Text : SwimTheme.Dim, box.X + 46, y + 6);
+                Say(g, name, Px(17, current ? FontStyle.Bold : FontStyle.Regular), current ? SwimTheme.Text : SwimTheme.Dim, box.X + 46, y + rh / 2 - 12);
 
-                string touch = double.IsNaN(x.Time) ? "–" : (a.SpeedKnown ? "" : "≈ ") + x.Time.ToString(a.SpeedKnown ? "0.00" : "0.0", CultureInfo.InvariantCulture);
-                string roll = !double.IsNaN(a.RollLeft) && !double.IsNaN(a.RollRight) ?
-                    Math.Round(a.RollLeft).ToString(CultureInfo.InvariantCulture) + " / " + Math.Round(a.RollRight).ToString(CultureInfo.InvariantCulture) : "–";
-                string[][] cells =
-                {
-                    new[] { Num(Split(x, 15), "0.00"), "s" },
-                    new[] { touch, "s" },
-                    new[] { Num(a.MaxSpeed, "0.00"), "m/s" },
-                    new[] { Num(x.SwimSpeed, "0.00"), "m/s" },
-                    new[] { Num(a.StrokeRate, "0.0"), SwimLang.T("κ/λ") },
-                    new[] { x.Strokes > 0 ? x.Strokes.ToString(CultureInfo.InvariantCulture) : "–", "" },
-                    new[] { Num(a.CycleLength, "0.00"), "m" },
-                    new[] { Num(a.SpeedVariation, "0"), "%" },
-                    new[] { Num(x.Under, "0.00"), a.Kicks.Count > 0 ? a.Kicks.Count.ToString(CultureInfo.InvariantCulture) + " " + SwimLang.T("κτυπ.") : "s" },
-                    new[] { roll, "°" }
-                };
-
-                Font vf = Light(current ? 27 : 24), uf = Px(14.5f);
+                float fs = current ? big : small;
+                Font vf = Light(fs);
+                float vy = y + (rh - fs) / 2 - 0.04f * fs, uy = vy + fs * 0.89f - 13;
                 for (int k = 0; k < cells.Length; k++)
                 {
                     bool green = (k == 0 && x == best15) || (k == 1 && x == bestTouch);
                     Color color = green ? SwimTheme.Green : current ? SwimTheme.Text : Color.FromArgb(185, 220, 228);
-                    float vx = c0 + k * cw;
-                    Say(g, cells[k][0], vf, color, vx, y + (current ? 0 : 3));
+                    Say(g, cells[k][0], vf, color, colX[k], vy);
                     if (cells[k][0] != "–" && cells[k][1].Length > 0)
-                        Say(g, cells[k][1], uf, green ? SwimTheme.Green : SwimTheme.Dim, vx + Width(g, cells[k][0], vf) + 5, y + 12);
+                        Say(g, cells[k][1], uf, green ? SwimTheme.Green : SwimTheme.Dim, colX[k] + Width(g, cells[k][0], vf) + 5, uy);
                 }
             }
+        }
 
-            string foot = best15 != null || bestTouch != null ? SwimLang.T("πράσινο: ο καλύτερος χρόνος") : "";
-            if (more > 0)
-                foot = string.Format(CultureInfo.InvariantCulture, SwimLang.T("+{0} ακόμη στα γραφήματα"), more) + (foot.Length > 0 ? "  ·  " + foot : "");
-            if (foot.Length > 0)
+        /// <summary>
+        /// The cells of a line of the table: a value and its unit each (the roll with its degrees on its numbers, the underwater part in s
+        /// with its kicks).
+        /// </summary>
+        private static string[][] Cells(Model x)
+        {
+            SwimImuAnalysis a = x.A;
+            string touch = double.IsNaN(x.Time) ? "–" : (a.SpeedKnown ? "" : "≈ ") + x.Time.ToString(a.SpeedKnown ? "0.00" : "0.0", CultureInfo.InvariantCulture);
+            string roll = !double.IsNaN(a.RollLeft) && !double.IsNaN(a.RollRight) ?
+                Math.Round(a.RollLeft).ToString(CultureInfo.InvariantCulture) + "° / " + Math.Round(a.RollRight).ToString(CultureInfo.InvariantCulture) + "°" : "–";
+            string under = a.Kicks.Count > 0 ? "s · " + a.Kicks.Count.ToString(CultureInfo.InvariantCulture) + " " + SwimLang.T("κτυπ.") : "s";
+            return new[]
             {
-                Font ff = Px(13.5f);
-                Say(g, foot, ff, SwimTheme.Faint, box.Right - 20 - Width(g, foot, ff), box.Bottom - 24);
-            }
+                new[] { Num(Split(x, 15), "0.00"), "s" },
+                new[] { touch, "s" },
+                new[] { Num(a.MaxSpeed, "0.00"), "m/s" },
+                new[] { Num(x.SwimSpeed, "0.00"), "m/s" },
+                new[] { Num(a.StrokeRate, "0.0"), SwimLang.T("κ/λ") },
+                new[] { x.Strokes > 0 ? x.Strokes.ToString(CultureInfo.InvariantCulture) : "–", "" },
+                new[] { Num(a.CycleLength, "0.00"), "m" },
+                new[] { Num(a.SpeedVariation, "0"), "%" },
+                new[] { Num(x.Under, "0.00"), under },
+                new[] { roll, "" }
+            };
         }
 
         /// <summary>The line with the least of a time, when two lines or more have it (null: none).</summary>
@@ -1628,11 +1683,12 @@ namespace Kinovea.ScreenManager
             using (SolidBrush dim = new SolidBrush(SwimTheme.Dim))
                 SwimTheme.Tracked(g, SwimLang.Upper(label), Px(13.5f, FontStyle.Bold), dim, x, y, 0.08f);
             string v = double.IsNaN(metres) ? "–" : (metres * 100).ToString("0.0", CultureInfo.InvariantCulture);
+            // (2.56.9) The value a little lower, clear of its name; its unit as in the table.
             Font vf = Light(28);
-            Say(g, v, vf, SwimTheme.Text, x, y + 14);
+            Say(g, v, vf, SwimTheme.Text, x, y + 18);
             if (!double.IsNaN(metres))
                 Say(g, "cm", Px(14.5f), SwimTheme.Dim, x + Width(g, v, vf) + 4, y + 30);
-            Say(g, sub, Px(13.5f), SwimTheme.Faint, x, y + 47);
+            Say(g, sub, Px(13.5f), SwimTheme.Faint, x, y + 49);
         }
 
         /// <summary>

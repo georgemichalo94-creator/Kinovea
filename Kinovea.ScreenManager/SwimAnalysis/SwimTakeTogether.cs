@@ -1816,31 +1816,59 @@ namespace Kinovea.ScreenManager
                     new KeyValuePair<string, Color>(double.IsNaN(kt) ? "" : kt.ToString("0.00", CultureInfo.InvariantCulture) + " s", o.Color)));
             }
 
-            // Short names when they do not fit.
-            bool shortNames = cx + chips.Sum(c => 46 + Width(g, c.Key, lf) + Width(g, c.Value.Key, sf) + 10) > right;
-            foreach (KeyValuePair<string, KeyValuePair<string, Color>> c in chips)
+            // (2.56.9) The forms, the first that fits whole with the gaps between the chips: the names and the times; short names
+            // («Π3»); short names with the time of this one alone. Past that the chips that fit and «+N» for the rest.
+            Func<int, int, string> labelOf = (i, form) => form == 0 ? chips[i].Key : chips[i].Key.Replace(SwimLang.T("Προσπάθεια") + " ", SwimLang.T("Π"));
+            Func<int, int, string> timeOf = (i, form) => form == 2 && i > 0 ? "" : chips[i].Value.Key;
+            Func<int, int, float> widthOf = (i, form) =>
             {
-                string label = shortNames ? c.Key.Replace(SwimLang.T("Προσπάθεια") + " ", SwimLang.T("Π")) : c.Key;
-                float w = 46 + Width(g, label, lf) + (c.Value.Key.Length > 0 ? 10 + Width(g, c.Value.Key, sf) : 0);
-                if (cx + w > right)
+                string t = timeOf(i, form);
+                return 46 + Width(g, labelOf(i, form), lf) + (t.Length > 0 ? 10 + Width(g, t, sf) : 0);
+            };
+            Func<int, float> all = form =>
+            {
+                float w = 0;
+                for (int i = 0; i < chips.Count; i++)
+                    w += widthOf(i, form) + 10;
+                return w - 10;
+            };
+
+            int use = 0;
+            while (use < 2 && cx + all(use) > right)
+                use++;
+            bool whole = cx + all(use) <= right;
+            string plus = "";
+            int drawn = 0;
+            for (int i = 0; i < chips.Count; i++)
+            {
+                float w = widthOf(i, use);
+                plus = "+" + (chips.Count - i - 1).ToString(CultureInfo.InvariantCulture);
+                float reserve = whole || i == chips.Count - 1 ? 0 : 10 + Width(g, plus, lf);
+                if (cx + w > right - reserve)
                     break;
 
+                string label = labelOf(i, use), time = timeOf(i, use);
+                Color colour = chips[i].Value.Value;
                 RectangleF r = new RectangleF(cx, y, w, 34);
                 using (GraphicsPath path = SwimTheme.Rounded(r, 17))
-                using (SolidBrush fill = new SolidBrush(c.Value.Value == SwimTheme.Accent ? Color.FromArgb(6, 48, 63) : Color.FromArgb(10, 34, 49)))
-                using (Pen pen = new Pen(c.Value.Value, 1.4f))
+                using (SolidBrush fill = new SolidBrush(colour == SwimTheme.Accent ? Color.FromArgb(6, 48, 63) : Color.FromArgb(10, 34, 49)))
+                using (Pen pen = new Pen(colour, 1.4f))
                 {
                     g.FillPath(fill, path);
                     g.DrawPath(pen, path);
                 }
 
-                using (SolidBrush dot = new SolidBrush(c.Value.Value))
+                using (SolidBrush dot = new SolidBrush(colour))
                     g.FillEllipse(dot, r.X + 12, r.Y + 10, 14, 14);
                 Say(g, label, lf, SwimTheme.Text, r.X + 34, r.Y + 6);
-                if (c.Value.Key.Length > 0)
-                    Say(g, c.Value.Key, sf, SwimTheme.Dim, r.X + 34 + Width(g, label, lf) + 10, r.Y + 7);
+                if (time.Length > 0)
+                    Say(g, time, sf, SwimTheme.Dim, r.X + 34 + Width(g, label, lf) + 10, r.Y + 7);
                 cx += w + 10;
+                drawn++;
             }
+
+            if (drawn < chips.Count)
+                Say(g, "+" + (chips.Count - drawn).ToString(CultureInfo.InvariantCulture), lf, SwimTheme.Dim, cx, y + 6);
         }
 
         /// <summary>The time of the sensor at a second of the video.</summary>
@@ -2564,15 +2592,31 @@ namespace Kinovea.ScreenManager
             Font tf = Px(big ? 22 : 19, FontStyle.Bold);
             using (SolidBrush amber = new SolidBrush(SwimTheme.Amber))
                 SwimTheme.Tracked(g, caps, tf, amber, box.X + 16, box.Y + 10, 0.12f);
-            Font uf = Px(big ? 17 : 15.5f);
             float ux = box.X + 16 + SwimTheme.TrackedWidth(g, caps, tf, 0.12f) + 12;
-            Say(g, unit, uf, SwimTheme.Dim, ux, box.Y + (big ? 14 : 12));
+            // (2.56.9) The unit within the card: smaller where it would run out of it (12 px at least), cut with «…» only past that.
+            float usize = big ? 17 : 15.5f, uroom = box.Right - 16 - ux;
+            Font uf = Px(usize);
+            string unitShown = unit ?? "";
+            while (unitShown.Length > 0 && Width(g, unitShown, uf) > uroom && usize > 12)
+            {
+                usize -= 0.5f;
+                uf = Px(usize);
+            }
+
+            if (unitShown.Length > 0 && Width(g, unitShown, uf) > uroom)
+            {
+                while (unitShown.Length > 1 && Width(g, unitShown + "…", uf) > uroom)
+                    unitShown = unitShown.Substring(0, unitShown.Length - 1);
+                unitShown = unitShown.TrimEnd() + "…";
+            }
+
+            Say(g, unitShown, uf, SwimTheme.Dim, ux, box.Y + (big ? 14 : 12) + ((big ? 17 : 15.5f) - usize) * 0.8f);
             if (!string.IsNullOrEmpty(right))
             {
                 // (2.55.7) The value on the right only where it does not run into the unit (a narrow chart: what it is comes first).
                 Font rf = Px(big ? 17 : 15.5f, FontStyle.Bold);
                 float rx = box.Right - 16 - Width(g, right, rf);
-                if (string.IsNullOrEmpty(unit) || rx >= ux + Width(g, unit, uf) + 10)
+                if (unitShown.Length == 0 || rx >= ux + Width(g, unitShown, uf) + 10)
                     Say(g, right, rf, SwimTheme.Text, rx, box.Y + (big ? 14 : 12));
             }
 

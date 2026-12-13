@@ -735,6 +735,23 @@ public static class SynthSwim
         return string.Format("the 1st (violet) on the speed {0} px, hidden by its button {1} px; the 2nd (coral) {2} / {3} px", violetAll, violetOff, coralAll, coralOff);
     }
 
+    /// <summary>(2.56.9) The window of the data with fictional attempts of an athlete on a day (the last one open), those numbered in
+    /// `hidden` (from 1) hidden by their buttons.</summary>
+    public static void DayPicture(SynthAttempt[] day, string file, int[] hidden)
+    {
+        List<SwimImuRecording> recs = new List<SwimImuRecording>();
+        List<double> horns = new List<double>();
+        List<IList<KeyValuePair<double, double>>> marks = new List<IList<KeyValuePair<double, double>>>();
+        foreach (SynthAttempt s in day)
+        {
+            recs.Add(new SwimImuRecording { Time = s.T, Acc = s.Acc, Gyro = s.Gyro, Stream = "MeasIMU6", Calibrated = true });
+            horns.Add(s.Signal);
+            marks.Add(MarksOf(s));
+        }
+
+        FormSwimSensorResults.PictureDay(recs, horns, marks, "fs", "Αθλητής Δείγμα", hidden ?? new int[0], file);
+    }
+
     /// <summary>(2.56.8) The pixels of a picture in a rectangle within `tolerance` of a colour (each of red, green, blue).</summary>
     public static int ColourCount(string file, int r, int g, int b, int tolerance, System.Drawing.Rectangle area)
     {
@@ -1211,6 +1228,22 @@ public static class SynthSwim
       $okD = $false
       $dayText = [SynthSwim]::DayPictures([SynthAttempt[]]$daySw, [System.IO.Path]::Combine($out, 'sensor-day-3.png'), [System.IO.Path]::Combine($out, 'sensor-day-1off.png'), [ref]$okD)
       Check $okD ('the attempts of the athlete on the charts of the window: ' + $dayText)
+
+      # (2.56.9) Five dives: the table of four lines (the latest three and the open one) without the first, still on the charts.
+      $day5 = @()
+      foreach ($pc in @(@(2, 0.93), @(3, 0.95), @(4, 0.965), @(5, 0.975), @(6, 1.0))) {
+        [SynthSwim]::Pace = $pc[1]
+        $day5 += ,([SynthSwim]::Make($false, $pc[0], 0.7, [double[]]@(0.0, 0.0, 0.0), [double[]]@(0.03, -0.02, 0.04), 0.025, 0.02, 0.10, $true))
+      }
+      [SynthSwim]::Pace = 1.0
+      $f5 = [System.IO.Path]::Combine($out, 'sensor-day-5.png')
+      [SynthSwim]::DayPicture([SynthAttempt[]]$day5, $f5, [int[]]@())
+      $tableR = New-Object System.Drawing.Rectangle 24, 190, 1872, 172
+      $speedR = New-Object System.Drawing.Rectangle 24, 374, 1198, 326
+      $v5T = [SynthSwim]::ColourCount($f5, 183, 156, 255, 40, $tableR)
+      $c5T = [SynthSwim]::ColourCount($f5, 255, 159, 107, 40, $tableR)
+      $v5S = [SynthSwim]::ColourCount($f5, 183, 156, 255, 40, $speedR)
+      Check ($v5T -lt 20 -and $c5T -gt 60 -and $v5S -gt 100) ('five attempts: the table of four lines without the 1st (violet ' + $v5T + ' px) with the 2nd (coral ' + $c5T + ' px); the 1st still on the speed (' + $v5S + ' px)')
     } catch { [SynthSwim]::Pace = 1.0; Check $false ('the attempts of the athlete on the window: ' + (Cause $_.Exception)) }
   }
 
@@ -1476,6 +1509,20 @@ public static class SynthSwim
         $coralT = [SynthSwim]::ColourCount($ddrawing, 255, 159, 107, 40, (New-Object System.Drawing.Rectangle 996, 368, 888, 330))
         Check ($violetT -gt 150 -and $coralT -gt 150) ('«όλα μαζί» of a pole with the two attempts before under it: on its speed the 1st (violet) ' + $violetT + ' px, the 2nd (coral) ' + $coralT + ' px')
       } finally { $ddrawing.Dispose() }
+
+      # (2.56.9) With five attempts before it: the line of the attempts shorter («Π5»), the 5th (yellow) on its speed.
+      $bef5 = @()
+      foreach ($pc in @(@(7, 0.93), @(8, 0.945), @(9, 0.96), @(10, 0.975), @(11, 0.99))) {
+        [SynthSwim]::Pace = $pc[1]
+        $bef5 += ,([SynthSwim]::Make($false, $pc[0], 0.7, [double[]]@(0.0, 0.0, 0.0), [double[]]@(0.03, -0.02, 0.04), 0.025, 0.02, 0.10, $true))
+      }
+      [SynthSwim]::Pace = 1.0
+      $d6 = [SynthSwim]::TogetherDrawingDay($tp.psobject.BaseObject, $pviews, $rec, $sw.Signal, 'fs', $pstart, $pway, 4.0, $pm, [SynthAttempt[]]$bef5, [ref]$dfrom, [ref]$dcams)
+      try {
+        $d6.Save([System.IO.Path]::Combine($out, 'together-day-6s.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+        $yellowT = [SynthSwim]::ColourCount($d6, 255, 216, 77, 40, (New-Object System.Drawing.Rectangle 996, 368, 888, 330))
+        Check ($yellowT -gt 100) ('«όλα μαζί» of a pole with five attempts before it: on its speed the 5th (yellow) ' + $yellowT + ' px')
+      } finally { $d6.Dispose() }
     } catch { [SynthSwim]::Pace = 1.0; Check $false ('«όλα μαζί»: ' + (Cause $_.Exception)) }
   }
 
