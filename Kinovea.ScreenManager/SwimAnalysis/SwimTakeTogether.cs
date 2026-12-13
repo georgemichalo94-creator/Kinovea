@@ -2223,10 +2223,10 @@ namespace Kinovea.ScreenManager
                 DrawPath(g, new RectangleF(P.X + 22, P.Y + 696, half, 196));
                 DrawRoll(g, new RectangleF(P.X + 22 + half + 12, P.Y + 696, half, 196), true);
                 hips = null;
-                Say(g, known
+                SayWithin(g, known
                     ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("Ταχύτητα, απόσταση: αισθητήρας δεμένος στα κλικ {0} μ."), marksText) + "  ·  " + SwimLang.T("ρολάρισμα, τροχιά, χεριές: αισθητήρας") + rate
                     : SwimLang.T("Μεταβολή ταχύτητας, τροχιά, ρολάρισμα, χεριές: αισθητήρας") + rate + "  ·  " + SwimLang.T("m/s και μέτρα με τα κλικ"),
-                    Px(15), SwimTheme.Faint, P.X + 22, P.Y + 1004);
+                    15, 12, SwimTheme.Faint, P.X + 22, P.Y + 1004, P.Width - 44);
                 return;
             }
 
@@ -2311,8 +2311,33 @@ namespace Kinovea.ScreenManager
                 }
             }
 
-            Say(g, (known ? SwimLang.T("Ταχύτητα, απόσταση: αισθητήρας δεμένος στα κλικ") + "  ·  " : "") + SwimLang.T("Ταχύτητα, ρολάρισμα, ισχίο, χεριές: αισθητήρας") + rate,
-                Px(15), SwimTheme.Faint, P.X + 22, P.Y + 964);
+            SayWithin(g, (known ? SwimLang.T("Ταχύτητα, απόσταση: αισθητήρας δεμένος στα κλικ") + "  ·  " : "") + SwimLang.T("Ταχύτητα, ρολάρισμα, ισχίο, χεριές: αισθητήρας") + rate,
+                15, 12, SwimTheme.Faint, P.X + 22, P.Y + 964, P.Width - 44);
+        }
+
+        /// <summary>
+        /// (2.56.10) A line of text within a width: smaller, down to `least` px, where it would run past it (the note under the panel
+        /// of three cameras side by side was cut at its end), cut with «…» only past that.
+        /// </summary>
+        private static void SayWithin(Graphics g, string text, float size, float least, Color color, float x, float y, float width)
+        {
+            float s = size;
+            Font f = Px(s);
+            while (s > least && Width(g, text, f) > width)
+            {
+                s -= 0.5f;
+                f = Px(s);
+            }
+
+            string shown = text ?? "";
+            if (shown.Length > 0 && Width(g, shown, f) > width)
+            {
+                while (shown.Length > 1 && Width(g, shown + "…", f) > width)
+                    shown = shown.Substring(0, shown.Length - 1);
+                shown = shown.TrimEnd() + "…";
+            }
+
+            Say(g, shown, f, color, x, y + (size - s) * 0.8f);
         }
 
         /// <summary>(2.55.7) A tick (✓) drawn: two strokes from the top left of a box of size s.</summary>
