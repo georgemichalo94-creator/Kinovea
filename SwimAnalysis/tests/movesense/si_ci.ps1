@@ -1440,6 +1440,21 @@ public static class SynthSwim
       try { $text = [SynthSwim]::TogetherColours($drawing, $video, $camera, $main, [ref]$okC) } finally { $video.Dispose(); $camera.Dispose(); $drawing.Dispose() }
       Check $okC ('«όλα μαζί»: ' + $text)
 
+      # (2.56.9) Three cameras side by side with the two attempts of the athlete before it (a little slower) under it: the line of
+      # the attempts under the name of the panel, their colours on its charts.
+      [SynthSwim]::Pace = 0.95
+      $b31 = [SynthSwim]::Make($false, 2, 0.7, [double[]]@(0.0, 0.0, 0.0), [double[]]@(0.03, -0.02, 0.04), 0.025, 0.02, 0.10, $true)
+      [SynthSwim]::Pace = 0.975
+      $b32 = [SynthSwim]::Make($false, 3, 0.7, [double[]]@(0.0, 0.0, 0.0), [double[]]@(0.03, -0.02, 0.04), 0.025, 0.02, 0.10, $true)
+      [SynthSwim]::Pace = 1.0
+      $from3 = 0.0; $cams3 = $null
+      $d3 = [SynthSwim]::TogetherDrawingDay($tk.psobject.BaseObject, $views, $rec, $sw.Signal, 'fs', $start, $way, 4.0, [SynthSwim]::MarksOf($sw), [SynthAttempt[]]@($b31, $b32), [ref]$from3, [ref]$cams3)
+      try {
+        $d3.Save([System.IO.Path]::Combine($out, 'together-day-3cams-4s.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+        $coral3 = [SynthSwim]::ColourCount($d3, 255, 159, 107, 40, (New-Object System.Drawing.Rectangle 0, 0, $d3.Width, $d3.Height))
+        Check ($coral3 -gt 150) ('«όλα μαζί» of three cameras with the two attempts before under it: the 2nd (coral) ' + $coral3 + ' px')
+      } finally { $d3.Dispose() }
+
       # (2.55.0) Two cameras of a pole: the one named under the water first in the recording, drawn below the other; the moment and
       # the line of the time in the panel; the colours as before.
       $poleClips = @()

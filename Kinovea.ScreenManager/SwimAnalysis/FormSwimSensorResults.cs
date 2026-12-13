@@ -1036,7 +1036,10 @@ namespace Kinovea.ScreenManager
             double top = Max(a.Speed, m.Origin, m.End);
             foreach (Model x in others)
                 top = Math.Max(top, Max(x.A.Speed, x.Origin, x.End));
-            top = Math.Max(3, Math.Ceiling(top + 0.5));
+            // (2.56.9) Room above the highest speed for the names of the events (two rows, 44 px): the top of the curves and their
+            // «μέγιστη» no longer run into them when the highest speed is just under a whole m/s.
+            double room = Math.Min(0.4, 44.0 / Math.Max(1f, PlotArea(MainBox).Height));
+            top = Math.Max(3, Math.Ceiling(Math.Max(top + 0.5, top / (1 - room))));
             string unit = "m/s  ·  " + SwimLang.T("η σκιά: η ακρίβεια") + (!double.IsNaN(a.SpeedError) ? " (" + SwimLang.T("μόνο αισθητήρας") + " ± " + a.SpeedError.ToString("0.00", CultureInfo.InvariantCulture) + ")" : "");
             if (DayOf(m).Count > 1)
                 unit += "  ·  " + SwimSensorDay.Name(m.Number).ToLowerInvariant();

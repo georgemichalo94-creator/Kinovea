@@ -544,7 +544,7 @@ jobs:
         $dll = 'Kinovea\bin\x64\Release\Kinovea.ScreenManager.dll'
         if (Test-Path $dll) { Dump 'Kinovea.ScreenManager.dll' ([System.IO.File]::ReadAllBytes((Resolve-Path $dll).Path)) }
         $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
-        foreach ($f in @('sensor-day-3.png', 'sensor-day-1off.png', 'sensor-day-5.png', 'together-day-4s.png', 'together-day-6s.png', 'together-pole-4s.png', 'sensor-results.png')) {
+        foreach ($f in @('sensor-day-3.png', 'sensor-day-1off.png', 'sensor-day-5.png', 'together-day-4s.png', 'together-day-6s.png', 'together-day-3cams-4s.png', 'together-pole-4s.png', 'sensor-results.png')) {
           $p = Join-Path 'group-panel\sensor' $f
           if (-not (Test-Path $p)) { Write-Output ('no ' + $f); continue }
           $img = [System.Drawing.Image]::FromFile((Resolve-Path $p).Path)
