@@ -522,6 +522,47 @@ jobs:
         if ($code -ne 0 -or $bad.Count -gt 0) { Write-Output ('::error title=Swim motion sensor::exit ' + $code + ' | ' + (($bad | Select-Object -First 8) -join ' | ').Replace('%', '%25')); exit 1 }
         Write-Output ('::notice title=Swim motion sensor::' + ($out | Select-Object -Last 1))
 
+    - name: Swim files of the sensor in the log
+      if: always()
+      continue-on-error: true
+      shell: powershell
+      timeout-minutes: 4
+      run: |
+        # (2.56.8) The program of the swim module and the pictures of the sensor in the log, as base64 between marks (gzip; the pictures
+        # as JPEG on the dark of the program): read where the files of the run cannot be downloaded.
+        Add-Type -AssemblyName System.Drawing
+        function Dump($name, [byte[]]$bytes) {
+          $ms = New-Object System.IO.MemoryStream
+          $gz = New-Object System.IO.Compression.GZipStream($ms, [System.IO.Compression.CompressionLevel]::Optimal)
+          $gz.Write($bytes, 0, $bytes.Length); $gz.Close()
+          $b64 = [Convert]::ToBase64String($ms.ToArray())
+          $sha = [BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-', '').ToLowerInvariant()
+          Write-Output ('=====B64-BEGIN ' + $name + ' ' + $bytes.Length + ' ' + $sha + '=====')
+          for ($i = 0; $i -lt $b64.Length; $i += 2000) { Write-Output ('B64:' + $b64.Substring($i, [Math]::Min(2000, $b64.Length - $i))) }
+          Write-Output ('=====B64-END ' + $name + '=====')
+        }
+        $dll = 'Kinovea\bin\x64\Release\Kinovea.ScreenManager.dll'
+        if (Test-Path $dll) { Dump 'Kinovea.ScreenManager.dll' ([System.IO.File]::ReadAllBytes((Resolve-Path $dll).Path)) }
+        $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
+        foreach ($f in @('sensor-day-3.png', 'sensor-day-1off.png', 'together-day-4s.png', 'together-pole-4s.png', 'sensor-results.png')) {
+          $p = Join-Path 'group-panel\sensor' $f
+          if (-not (Test-Path $p)) { Write-Output ('no ' + $f); continue }
+          $img = [System.Drawing.Image]::FromFile((Resolve-Path $p).Path)
+          try {
+            $bmp = New-Object System.Drawing.Bitmap $img.Width, $img.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.Clear([System.Drawing.Color]::FromArgb(40, 60, 70))
+            $g.DrawImage($img, 0, 0, $img.Width, $img.Height)
+            $g.Dispose()
+            $ep = New-Object System.Drawing.Imaging.EncoderParameters(1)
+            $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]82)
+            $ms = New-Object System.IO.MemoryStream
+            $bmp.Save($ms, $codec, $ep)
+            $bmp.Dispose()
+            Dump ($f -replace '\.png$', '.jpg') $ms.ToArray()
+          } finally { $img.Dispose() }
+        }
+
     - name: Swim group of screens images
       if: always()
       continue-on-error: true

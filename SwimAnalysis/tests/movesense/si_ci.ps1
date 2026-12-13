@@ -63,6 +63,9 @@ public static class SynthSwim
     /// else the turn to the next sample (as the checks before the path of the hips were made with).
     /// </summary>
     public static bool RateOfTheMoment;
+
+    /// <summary>(2.56.8) The forward speed of the attempts made next, times this (another attempt of the same athlete, a little slower).</summary>
+    public static double Pace = 1.0;
     static double S(double x) { x = Math.Max(0, Math.Min(1, x)); return x * x * (3 - 2 * x); }
     static double[,] Rx(double a) { double c = Math.Cos(a), s = Math.Sin(a); return new double[,] { { 1, 0, 0 }, { 0, c, -s }, { 0, s, c } }; }
     static double[,] Ry(double a) { double c = Math.Cos(a), s = Math.Sin(a); return new double[,] { { c, 0, s }, { 0, 1, 0 }, { -s, 0, c } }; }
@@ -175,6 +178,13 @@ public static class SynthSwim
             roll[i] = Math.Min(1, ts / 0.5) * (s > 0 ? 38 * s : 33 * s);
             v[i] = steady + (vb - steady) * Math.Exp(-ts / 0.45) + Math.Min(1, ts / 0.7) * (0.17 * Math.Sin(2 * Math.PI * 2 * fc * ts - 0.6) + 0.05 * Math.Sin(2 * Math.PI * fc * ts + 1.0));
         }
+        // (2.56.8) Another attempt of the athlete: all its forward speed a little lower or higher.
+        if (Pace != 1.0)
+        {
+            for (int i = 0; i < n; i++)
+                v[i] *= Pace;
+        }
+
         // The touch: the hands at 25 m, the head 1.0 m and the hands 0.7 m more ahead of the hips.
         double[] X = new double[n];
         double acc = 0;
@@ -691,6 +701,99 @@ public static class SynthSwim
         }
     }
 
+    /// <summary>(2.56.8) The distances of a fictional attempt on the clock of its sensor: the head at 5/10/15/20 m, the touch as the head at 24.3 m.</summary>
+    public static IList<KeyValuePair<double, double>> MarksOf(SynthAttempt s)
+    {
+        List<KeyValuePair<double, double>> m = new List<KeyValuePair<double, double>>(s.Splits);
+        m.Add(new KeyValuePair<double, double>(s.Touch, 24.3));
+        return m;
+    }
+
+    /// <summary>
+    /// (2.56.8) The window of the data with fictional attempts of an athlete on a day (the last one open), all shown, then with the first
+    /// hidden by its button: the pixels of the colour of each other attempt on its speed (ok: the first there, then gone; the second
+    /// there both times).
+    /// </summary>
+    public static string DayPictures(SynthAttempt[] day, string fileAll, string fileOff, out bool ok)
+    {
+        List<SwimImuRecording> recs = new List<SwimImuRecording>();
+        List<double> horns = new List<double>();
+        List<IList<KeyValuePair<double, double>>> marks = new List<IList<KeyValuePair<double, double>>>();
+        foreach (SynthAttempt s in day)
+        {
+            recs.Add(new SwimImuRecording { Time = s.T, Acc = s.Acc, Gyro = s.Gyro, Stream = "MeasIMU6", Calibrated = true });
+            horns.Add(s.Signal);
+            marks.Add(MarksOf(s));
+        }
+
+        FormSwimSensorResults.PictureDay(recs, horns, marks, "fs", "Αθλητής Δείγμα", new int[0], fileAll);
+        FormSwimSensorResults.PictureDay(recs, horns, marks, "fs", "Αθλητής Δείγμα", new[] { 1 }, fileOff);
+        System.Drawing.Rectangle speed = new System.Drawing.Rectangle(24, 374, 1198, 326);
+        int violetAll = ColourCount(fileAll, 183, 156, 255, 40, speed), violetOff = ColourCount(fileOff, 183, 156, 255, 40, speed);
+        int coralAll = ColourCount(fileAll, 255, 159, 107, 40, speed), coralOff = ColourCount(fileOff, 255, 159, 107, 40, speed);
+        ok = violetAll > 300 && violetOff < 40 && coralAll > 300 && coralOff > 300;
+        return string.Format("the 1st (violet) on the speed {0} px, hidden by its button {1} px; the 2nd (coral) {2} / {3} px", violetAll, violetOff, coralAll, coralOff);
+    }
+
+    /// <summary>(2.56.8) The pixels of a picture in a rectangle within `tolerance` of a colour (each of red, green, blue).</summary>
+    public static int ColourCount(string file, int r, int g, int b, int tolerance, System.Drawing.Rectangle area)
+    {
+        using (System.Drawing.Bitmap bmp = new System.Drawing.Bitmap(file))
+            return ColourCount(bmp, r, g, b, tolerance, area);
+    }
+
+    public static int ColourCount(System.Drawing.Bitmap bmp, int r, int g, int b, int tolerance, System.Drawing.Rectangle area)
+    {
+        int count = 0;
+        for (int y = Math.Max(0, area.Top); y < Math.Min(bmp.Height, area.Bottom); y++)
+        {
+            for (int x = Math.Max(0, area.Left); x < Math.Min(bmp.Width, area.Right); x++)
+            {
+                System.Drawing.Color c = bmp.GetPixel(x, y);
+                if (c.A > 128 && Math.Abs(c.R - r) <= tolerance && Math.Abs(c.G - g) <= tolerance && Math.Abs(c.B - b) <= tolerance)
+                    count++;
+            }
+        }
+
+        return count;
+    }
+
+    /// <summary>(2.56.8) «Όλα μαζί»: the drawing of moment t with other attempts of the athlete before this one under it.</summary>
+    public static System.Drawing.Bitmap TogetherDrawingDay(SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, double horn, string style,
+        double start, string way, double t, IList<KeyValuePair<double, double>> marks, SynthAttempt[] before, out double from, out System.Drawing.Rectangle[] cameras)
+    {
+        double to;
+        if (!SwimTakeComposite.Common(views, out from, out to))
+            throw new InvalidOperationException("the views have no common part");
+        Type pt = typeof(SwimTakeTogether).Assembly.GetType("Kinovea.ScreenManager.TogetherPage", true);
+        object page = Activator.CreateInstance(pt, new object[] { take, views, from, to - from });
+        try
+        {
+            pt.GetMethod("SetSensor", new Type[] { typeof(SwimImuRecording), typeof(string), typeof(double), typeof(double), typeof(string), typeof(IList<KeyValuePair<double, double>>) })
+                .Invoke(page, new object[] { recording, style, horn, start, way, marks });
+            List<SwimImuRecording> recs = new List<SwimImuRecording>();
+            List<double> horns = new List<double>();
+            List<IList<KeyValuePair<double, double>>> mk = new List<IList<KeyValuePair<double, double>>>();
+            foreach (SynthAttempt s in before)
+            {
+                recs.Add(new SwimImuRecording { Time = s.T, Acc = s.Acc, Gyro = s.Gyro, Stream = "MeasIMU6", Calibrated = true });
+                horns.Add(s.Signal);
+                mk.Add(MarksOf(s));
+            }
+
+            pt.GetMethod("SetOthersFrom").Invoke(page, new object[] { recs, horns, mk, style });
+            TogetherLayout layout = (TogetherLayout)pt.GetProperty("Layout").GetValue(page, null);
+            cameras = layout.Cameras.ToArray();
+            System.Drawing.Bitmap b = new System.Drawing.Bitmap(SwimTakeTogether.Width, SwimTakeTogether.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            pt.GetMethod("Draw").Invoke(page, new object[] { b, t });
+            return b;
+        }
+        finally
+        {
+            ((IDisposable)page).Dispose();
+        }
+    }
+
     /// <summary>(2.55.0) Four frames of a known pattern (4 × 2 RGBA) through the ffmpeg of the program and back as they are: from the
     /// standard input of a process of .NET (how «όλα μαζί» sent its drawing at first; with or without -nostdin) or from a named pipe of
     /// its own (as now). Where the pattern starts in what comes back, and its first bytes.</summary>
@@ -1095,6 +1198,22 @@ public static class SynthSwim
     }
   }
 
+  # ---- (2.56.8) The attempts of the athlete that day together on the window of the data: three fictional dives (the third a little
+  # faster than the second, the second than the first; the last one open), all shown, then the first hidden by its button.
+  if ($out) {
+    try {
+      $daySw = @()
+      foreach ($pc in @(@(2, 0.95), @(3, 0.975), @(4, 1.0))) {
+        [SynthSwim]::Pace = $pc[1]
+        $daySw += ,([SynthSwim]::Make($false, $pc[0], 0.7, [double[]]@(0.0, 0.0, 0.0), [double[]]@(0.03, -0.02, 0.04), 0.025, 0.02, 0.10, $true))
+      }
+      [SynthSwim]::Pace = 1.0
+      $okD = $false
+      $dayText = [SynthSwim]::DayPictures([SynthAttempt[]]$daySw, [System.IO.Path]::Combine($out, 'sensor-day-3.png'), [System.IO.Path]::Combine($out, 'sensor-day-1off.png'), [ref]$okD)
+      Check $okD ('the attempts of the athlete on the charts of the window: ' + $dayText)
+    } catch { [SynthSwim]::Pace = 1.0; Check $false ('the attempts of the athlete on the window: ' + (Cause $_.Exception)) }
+  }
+
   # ---- (2.55.0) The PDF of an attempt: three fictional attempts of a day, the third the current one (a deep dive), its pages printed
   # by the printer of the reports (Edge): the attempt, the technique in pictures, the attempts compared.
   if ($out) {
@@ -1342,7 +1461,22 @@ public static class SynthSwim
       $okP2 = $false
       try { $ptext = [SynthSwim]::TogetherColours($pdrawing, $pvideo, $pcamera, $pmain, 4000, [ref]$okP2) } finally { $pvideo.Dispose(); $pcamera.Dispose(); $pdrawing.Dispose() }
       Check $okP2 ('«όλα μαζί» of a pole: ' + $ptext)
-    } catch { Check $false ('«όλα μαζί»: ' + (Cause $_.Exception)) }
+
+      # (2.56.8) The same with the two attempts of the athlete before it under it (a little slower), in their colours.
+      [SynthSwim]::Pace = 0.95
+      $bef1 = [SynthSwim]::Make($false, 2, 0.7, [double[]]@(0.0, 0.0, 0.0), [double[]]@(0.03, -0.02, 0.04), 0.025, 0.02, 0.10, $true)
+      [SynthSwim]::Pace = 0.975
+      $bef2 = [SynthSwim]::Make($false, 3, 0.7, [double[]]@(0.0, 0.0, 0.0), [double[]]@(0.03, -0.02, 0.04), 0.025, 0.02, 0.10, $true)
+      [SynthSwim]::Pace = 1.0
+      $dfrom = 0.0; $dcams = $null
+      $ddrawing = [SynthSwim]::TogetherDrawingDay($tp.psobject.BaseObject, $pviews, $rec, $sw.Signal, 'fs', $pstart, $pway, 4.0, $pm, [SynthAttempt[]]@($bef1, $bef2), [ref]$dfrom, [ref]$dcams)
+      try {
+        $ddrawing.Save([System.IO.Path]::Combine($out, 'together-day-4s.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+        $violetT = [SynthSwim]::ColourCount($ddrawing, 183, 156, 255, 40, (New-Object System.Drawing.Rectangle 996, 368, 888, 330))
+        $coralT = [SynthSwim]::ColourCount($ddrawing, 255, 159, 107, 40, (New-Object System.Drawing.Rectangle 996, 368, 888, 330))
+        Check ($violetT -gt 150 -and $coralT -gt 150) ('«όλα μαζί» of a pole with the two attempts before under it: on its speed the 1st (violet) ' + $violetT + ' px, the 2nd (coral) ' + $coralT + ' px')
+      } finally { $ddrawing.Dispose() }
+    } catch { [SynthSwim]::Pace = 1.0; Check $false ('«όλα μαζί»: ' + (Cause $_.Exception)) }
   }
 
   $c = [SynthSwim]::Make($false, 4, 0.7, [double[]]@(0.0, 0.0, 0.0))
@@ -1358,6 +1492,12 @@ try {
   $keysE = @('Από το σήμα ως τα {0} μ. (κεφάλι)', 'Σήμα → 15 μ.: με το κλικ των 15 μ.', 'Δεμένο στα κλικ {0} μ. και στο σήμα (0 μ.)', 'μετά τα {0} μ. δεν μετράει',
     'Χωρίς κλικ: πώς αλλάζει η ταχύτητα κάθε στιγμή, η τροχιά και το ρολάρισμα (ακριβή)', 'Μεταβολή ταχύτητας', 'πάνω από το 0 κερδίζει, κάτω χάνει', 'ΜΕΤΑΒΟΛΗ',
     'ΤΡΟΧΙΑ ΙΣΧΙΟΥ', 'χωρίς κλικ αποστάσεων: βγαίνει με τα κλικ της ανάλυσης', 'η ταχύτητα σε m/s και η απόσταση έρχονται με τα κλικ {0} μ. της ανάλυσης στο Kinovea')
+  # (2.56.8) The attempts of the athlete that day together.
+  $keysE += @('Προσπάθειες στα γραφήματα', 'Μόνο η τρέχουσα', 'Όλες', 'κλικ: την κρύβεις ή τη δείχνεις', 'ΤΩΡΑ', 'ίδιος αθλητής · σήμερα', 'η μόνη του αθλητή σήμερα',
+    'Όλες οι προσπάθειες είναι κρυμμένες: πάτα το κουμπί μιας από πάνω.', '15 μ.', 'Ταχ. κολύμβησης ≈', 'Μήκος κύκλου ≈', 'κτυπ.', 'πράσινο: ο καλύτερος χρόνος',
+    '+{0} ακόμη στα γραφήματα', 'χρόνος από το σήμα (s)', 'χρόνος από την πρώτη κίνηση (s)', 'απόσταση ≈ (m)', 'Βίντεο της εγγραφής', 'σε σειρά', 'από «Βίντεο GoPro»',
+    'κατεβαίνει', '«όλα μαζί» με τις προσπάθειες που φαίνονται', 'φτιάχνεται το «όλα μαζί»', 'όλα τα βίντεο εδώ · «όλα μαζί» σε λίγο',
+    'τα βίντεο δεν κατεβαίνουν μόνα τους: μενού του αισθητήρα', '«όλα μαζί» μόλις έρθουν τα βίντεο', 'Αυτή η καταγραφή', 'Στα γραφήματα', 'αυτή', 'Προσπάθεια {0}', 'Π')
   $missingE = @($keysE | Where-Object { -not $mapE.ContainsKey($_) })
   Check ($missingE.Count -eq 0) ('the English of the new texts of the sensor (' + $missingE.Count + ' missing: ' + ($missingE -join ' | ') + ')')
 } catch { Check $false ('the English of the new texts of the sensor: ' + (Cause $_.Exception)) }

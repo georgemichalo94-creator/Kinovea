@@ -1174,6 +1174,7 @@
     <Compile Include="SwimAnalysis\SwimTakeTogether.cs" />
     <Compile Include="SwimAnalysis\SwimSensorPaint.cs" />
     <Compile Include="SwimAnalysis\SwimGoProMotion.cs" />
+    <Compile Include="SwimAnalysis\SwimSensorDay.cs" />
     <Compile Include="SwimAnalysis\SwimSensorReport.cs" />
     <Compile Include="SwimAnalysis\FormSwimSensorResults.cs">
       <SubType>Form</SubType>
