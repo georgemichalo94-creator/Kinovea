@@ -1278,7 +1278,9 @@ namespace Kinovea.ScreenManager
             low = Math.Floor(low / 50) * 50;
             high = Math.Ceiling(high / 50) * 50;
             string deepest = me && !double.IsNaN(a.Deepest) ? SwimLang.T("βαθύτερα") + " " + (a.Deepest * 100).ToString("0", CultureInfo.InvariantCulture) + " cm" : null;
-            SwimPlot p = Chart(g, LowBox, SwimLang.T("Τροχιά ισχίου"), "cm  ·  " + SwimLang.T("πάνω - κάτω από το σήμα · στην απόσταση με τα κλικ"), deepest, m, EndOf(m, others), low, high, 50,
+            // (2.56.11) From the surface of the water when the path has it (the hips in the swim), else from the signal.
+            string fromWhat = !double.IsNaN(a.SignalHeight) ? SwimLang.T("πάνω - κάτω από την επιφάνεια · στην απόσταση με τα κλικ") : SwimLang.T("πάνω - κάτω από το σήμα · στην απόσταση με τα κλικ");
+            SwimPlot p = Chart(g, LowBox, SwimLang.T("Τροχιά ισχίου"), "cm  ·  " + fromWhat, deepest, m, EndOf(m, others), low, high, 50,
                 v => v > 0 ? "+" + v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0", CultureInfo.InvariantCulture), true);
             foreach (Model x in others)
             {
@@ -1359,8 +1361,10 @@ namespace Kinovea.ScreenManager
             bool me = shown.Contains(m);
             List<Model> others = shown.Where(x => x != m && x.A.SpeedKnown && x.A.Height.Length == x.A.T.Length && x.A.Distance.Length == x.A.T.Length).ToList();
             double surface = a.SwimLevel + SwimImuAnalysis.SwimUnderSurface;
-            bool dive = !double.IsNaN(a.Entry) && surface <= -0.25;
-            double blockTop = Math.Min(surface + 0.75, -0.25);
+            // (2.56.11) From the surface (0): a dive when the hips were over it at the signal; the block 0.75 m over the water and at
+            // least 0.25 m under the hips at the signal.
+            bool dive = !double.IsNaN(a.Entry) && a.SignalHeight >= 0.25;
+            double blockTop = Math.Min(surface + 0.75, a.SignalHeight - 0.25);
             double high = Math.Max(0, path.Max(i => a.Height[i])), low = Math.Min(surface, path.Min(i => a.Height[i]));
             double maxX = path.Max(i => a.Distance[i]);
             foreach (Model x in others)
@@ -1381,12 +1385,9 @@ namespace Kinovea.ScreenManager
                 high = Math.Max(high, blockTop);
 
             RectangleF box = LowBox;
-            string unit = SwimLang.T("από το πλάι") + "  ·  " + (m.FromHorn ? SwimLang.T("0: το ισχίο στο σήμα") : SwimLang.T("0: το ισχίο στην πρώτη κίνηση")) +
-                "  ·  " + SwimLang.T("ύψος m, απόσταση ≈ m");
-            // How far down: from the signal, and ≈ under the surface.
-            string right = string.Format(m.FromHorn ? SwimLang.T("{0} m κάτω από το σήμα") : SwimLang.T("{0} m κάτω από την αρχή"), (-a.Deepest).ToString("0.00", CultureInfo.InvariantCulture));
-            if (surface - a.Deepest > 0.02)
-                right += "  ·  " + string.Format(SwimLang.T("≈ {0} m κάτω από την επιφάνεια"), (surface - a.Deepest).ToString("0.00", CultureInfo.InvariantCulture));
+            string unit = SwimLang.T("από το πλάι") + "  ·  " + SwimLang.T("0: η επιφάνεια του νερού ≈") + "  ·  " + SwimLang.T("ύψος m, απόσταση ≈ m");
+            // How far down: ≈ under the surface.
+            string right = string.Format(SwimLang.T("≈ {0} m κάτω από την επιφάνεια"), (surface - a.Deepest).ToString("0.00", CultureInfo.InvariantCulture));
             ChartFrame(g, box, SwimLang.T("Τροχιά ισχίου"), unit, me ? right : null);
 
             // The scales: room over the highest and under the lowest for the names of the marks.
@@ -1856,9 +1857,11 @@ namespace Kinovea.ScreenManager
 
                 // (2.56.11) Made before the horn was looked for where the clock of the computer said it: made again (its signal could be
                 // 2 s late, 14.12.2026).
-                if (makingShare < 0 && take != null && SyncOld(m))
+                int sync = SyncOf(m);
+                if (makingShare < 0 && take != null && sync >= 0 && sync < SwimSensorCompanion.SyncVersion)
                 {
-                    string again = "↻ " + SwimLang.T("«όλα μαζί» με το σωστό σήμα");
+                    // (2.56.12) Made by 2.56.11: its signal right, the whole of the videos; before: its signal could be late.
+                    string again = "↻ " + (sync >= 2 ? SwimLang.T("«όλα μαζί» μόνο η προσπάθεια") : SwimLang.T("«όλα μαζί» με το σωστό σήμα"));
                     string id = take.Id;
                     if (x + Width(g, again, lf) < end)
                     {
@@ -1900,13 +1903,16 @@ namespace Kinovea.ScreenManager
 
         private string syncPath = "";
         private DateTime syncStamp = DateTime.MinValue;
-        private bool syncOld;
+        private int syncOf = -1;
 
-        /// <summary>(2.56.11) «όλα μαζί» of the attempt open made before its horn was looked for where the clock said it (read when its companion changes).</summary>
-        private bool SyncOld(Model m)
+        /// <summary>
+        /// (2.56.12) The way «όλα μαζί» of the attempt open was made (SwimSensorCompanion.SyncOf; -1: none), read when its companion
+        /// changes.
+        /// </summary>
+        private int SyncOf(Model m)
         {
             if (m == null || string.IsNullOrEmpty(m.Path))
-                return false;
+                return -1;
 
             try
             {
@@ -1916,14 +1922,14 @@ namespace Kinovea.ScreenManager
                 {
                     syncPath = companion;
                     syncStamp = stamp;
-                    syncOld = SwimSensorCompanion.SyncOld(SwimSensorCompanion.Read(m.Path));
+                    syncOf = SwimSensorCompanion.SyncOf(SwimSensorCompanion.Read(m.Path));
                 }
 
-                return syncOld;
+                return syncOf;
             }
             catch (Exception)
             {
-                return false;
+                return -1;
             }
         }
 

@@ -707,21 +707,32 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>
-        /// (2.56.11) The way «όλα μαζί» puts the horn, kept with the videos: 2 from 2.56.11 (the horn looked for where the clock of the
-        /// computer said it, with the start of the swimmer after it). Before (none): its signal could be 2 s late (14.12.2026).
+        /// (2.56.11) The way «όλα μαζί» was made, kept with the videos: 2 from 2.56.11 (the horn looked for where the clock of the
+        /// computer said it, with the start of the swimmer after it; before, none: its signal could be 2 s late, 14.12.2026); 3 from
+        /// 2.56.12 (the attempt only: from a little before the signal to a little after the last click).
         /// </summary>
-        public const int SyncVersion = 2;
+        public const int SyncVersion = 3;
 
-        /// <summary>(2.56.11) «όλα μαζί» of a log with horns made before SyncVersion (its signal could be 2 s late).</summary>
-        public static bool SyncOld(JObject o)
+        /// <summary>(2.56.12) The way «όλα μαζί» of a log with horns was made (0: before 2.56.11), -1 when it has none or no horn.</summary>
+        public static int SyncOf(JObject o)
         {
             if (o == null)
-                return false;
+                return -1;
 
             JArray horns = o["hornsUtc"] as JArray;
-            JToken sync = o["sync"];
             JObject videos = o["videos"] as JObject;
-            return horns != null && horns.Count > 0 && videos != null && videos.Count > 0 && (sync == null || sync.Type != JTokenType.Integer || (int)sync < SyncVersion);
+            if (horns == null || horns.Count == 0 || videos == null || videos.Count == 0)
+                return -1;
+
+            JToken sync = o["sync"];
+            return sync != null && sync.Type == JTokenType.Integer ? (int)sync : 0;
+        }
+
+        /// <summary>(2.56.11) «όλα μαζί» of a log with horns made before SyncVersion.</summary>
+        public static bool SyncOld(JObject o)
+        {
+            int sync = SyncOf(o);
+            return sync >= 0 && sync < SyncVersion;
         }
 
         /// <summary>The second of the sensor at second 0 of a video of the recording (NaN: not known: «όλα μαζί» not made yet).</summary>

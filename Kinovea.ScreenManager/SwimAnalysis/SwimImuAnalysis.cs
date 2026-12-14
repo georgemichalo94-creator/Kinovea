@@ -135,6 +135,13 @@ namespace Kinovea.ScreenManager
         public double DeepestTime = double.NaN;
         public double SwimLevel = double.NaN;
 
+        /// <summary>
+        /// (2.56.11) The hips at the signal over the surface of the water (m; NaN: no path). Height, Deepest and SwimLevel are from the
+        /// surface (≈: SwimUnderSurface over the level of the hips in the swim), as a coach reads them; before 2.56.11 from the hips at
+        /// the signal.
+        /// </summary>
+        public double SignalHeight = double.NaN;
+
         /// <summary>(2.55.0) How far under the surface the hips swim (taken: the surface is this much over their level in the swim).</summary>
         public const double SwimUnderSurface = 0.08;
 
@@ -1013,6 +1020,18 @@ namespace Kinovea.ScreenManager
                 Deepest = Height[deepest];
                 DeepestTime = T[deepest];
             }
+
+            // (2.56.11) From the surface of the water (0), the hips at the signal SignalHeight over it.
+            SignalHeight = -(SwimLevel + SwimUnderSurface);
+            for (int i = 0; i < n; i++)
+            {
+                if (!double.IsNaN(Height[i]))
+                    Height[i] += SignalHeight;
+            }
+
+            SwimLevel += SignalHeight;
+            if (!double.IsNaN(Deepest))
+                Deepest += SignalHeight;
         }
 
         /// <summary>

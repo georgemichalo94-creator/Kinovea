@@ -326,7 +326,7 @@ namespace Kinovea.ScreenManager
             m1.Values.Add(Pair(SwimLang.T("ταχύτητα"), Num(at.SpeedAt(entry), "0.00") + " m/s"));
             double h1 = a.HeightAt(entry);
             if (!double.IsNaN(h1))
-                m1.Values.Add(Pair(SwimLang.T("ισχίο"), Signed(h1, "0.00") + " m " + SwimLang.T("από το σήμα")));
+                m1.Values.Add(Pair(SwimLang.T("ισχίο"), Signed(h1, "0.00") + " m " + SwimLang.T("από την επιφάνεια")));
             list.Add(m1);
 
             if (!double.IsNaN(a.Breakout))
@@ -599,12 +599,11 @@ namespace Kinovea.ScreenManager
             string path = PathChart(at, 702, 150);
             if (path != null)
             {
+                // (2.56.11) From the surface of the water (0).
                 double surface = a.SwimLevel + SwimImuAnalysis.SwimUnderSurface;
-                string down = string.Format(at.FromHorn ? SwimLang.T("{0} m κάτω από το σήμα") : SwimLang.T("{0} m κάτω από την αρχή"), Num(-a.Deepest, "0.00"));
-                if (surface - a.Deepest > 0.02)
-                    down += "  ·  " + string.Format(SwimLang.T("≈ {0} m κάτω από την επιφάνεια"), Num(surface - a.Deepest, "0.00"));
+                string down = string.Format(SwimLang.T("≈ {0} m κάτω από την επιφάνεια"), Num(surface - a.Deepest, "0.00"));
                 b.Append("<div class=\"block\">").Append(Sec(SwimLang.T("Τροχιά ισχίου"), SwimLang.T("από το πλάι") + "  ·  " +
-                    (at.FromHorn ? SwimLang.T("0: το ισχίο στο σήμα") : SwimLang.T("0: το ισχίο στην πρώτη κίνηση")) + "  ·  " + SwimLang.T("ύψος m, απόσταση ≈ m") + "  ·  " + down))
+                    SwimLang.T("0: η επιφάνεια του νερού ≈") + "  ·  " + SwimLang.T("ύψος m, απόσταση ≈ m") + "  ·  " + down))
                     .Append(path).Append("</div>");
             }
 
@@ -881,8 +880,9 @@ namespace Kinovea.ScreenManager
                 return null;
 
             double surface = a.SwimLevel + SwimImuAnalysis.SwimUnderSurface;
-            bool dive = !double.IsNaN(a.Entry) && surface <= -0.25;
-            double blockTop = Math.Min(surface + 0.75, -0.25);
+            // (2.56.11) From the surface (0): a dive when the hips were over it at the signal.
+            bool dive = !double.IsNaN(a.Entry) && a.SignalHeight >= 0.25;
+            double blockTop = Math.Min(surface + 0.75, a.SignalHeight - 0.25);
             double high = Math.Max(0, path.Max(i => a.Height[i])), low = Math.Min(surface, path.Min(i => a.Height[i]));
             if (dive)
                 high = Math.Max(high, blockTop);

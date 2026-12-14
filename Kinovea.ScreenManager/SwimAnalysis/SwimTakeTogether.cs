@@ -78,6 +78,12 @@ namespace Kinovea.ScreenManager
         /// </summary>
         public const double HornEarly = 0.3, HornLate = 2.0;
 
+        /// <summary>
+        /// (2.56.11) «Όλα μαζί» of the attempt only: from this long before its signal to this long after its last click (s); the charts on
+        /// its time, not on the whole of the videos (50 s and more, the attempt in a fifth of them: 14.12.2026).
+        /// </summary>
+        public const double TrimBefore = 1.0, TrimAfter = 1.0;
+
         /// <summary>Where the video goes: beside the video of the first camera, named as its videos with the camera «Όλα μαζί».</summary>
         public static string OutputPath(SwimTake take)
         {
@@ -213,6 +219,10 @@ namespace Kinovea.ScreenManager
                 }
 
                 string together = !string.IsNullOrEmpty(take.Together) && File.Exists(take.Together) ? take.Together : null;
+                // (2.56.11) An «όλα μαζί» already placed keeps where it was made from (from 2.56.11 a little before its signal, not the
+                // start of the common part of the videos).
+                if (together != null && !double.IsNaN(SwimSensorCompanion.VideoAt0(SwimSensorCompanion.Read(track.Path), together)))
+                    together = null;
                 bool kept = SwimSensorCompanion.KeepVideos(track.Path, VideosAt0(take, views, together, sensorAtFirst, from), sensorHorn, hornHeard, null);
                 log.WarnFormat(CultureInfo.InvariantCulture, "«All together»: the videos of the recording {0} put on the clock of the sensor by {1} ({2:0.000} s at 0 of the first view), kept {3}.",
                     take.Id, way.Length > 0 ? way : "nothing", sensorAtFirst, kept);
@@ -238,8 +248,14 @@ namespace Kinovea.ScreenManager
             Dictionary<string, double> at0 = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             if (!string.IsNullOrEmpty(output))
                 at0[output] = sensorAtFirst + from;
+            // (2.56.11) The video of all the cameras from the start of their common part («όλα μαζί» from a little before the signal).
+            double common = from, commonFrom, commonTo;
+            if (views != null && views.Count == 1)
+                common = 0;
+            else if (views != null && views.Count > 1 && SwimTakeComposite.Common(views, out commonFrom, out commonTo))
+                common = commonFrom;
             if (take != null && !string.IsNullOrEmpty(take.Composite))
-                at0[take.Composite] = sensorAtFirst + from;
+                at0[take.Composite] = sensorAtFirst + common;
             foreach (SwimCompositeView v in views)
             {
                 if (!string.IsNullOrEmpty(v.Path))
@@ -332,11 +348,11 @@ namespace Kinovea.ScreenManager
                 progress(0.03);
 
             // The sensor on the time of the first view.
-            TogetherPage page = new TogetherPage(take, views, from, length);
             double sensorAtFirst = double.NaN;
+            string way = "";
             if (recording != null)
             {
-                string way, camera;
+                string camera;
                 List<double> heard;
                 sensorAtFirst = SensorAtFirst(ffmpeg, take, views, recording, clock, token, out way, out heard, out camera, out started);
                 if (heard != null && heard.Count == clock.Count && clock.Count > 0)
@@ -352,10 +368,36 @@ namespace Kinovea.ScreenManager
                 log.WarnFormat(CultureInfo.InvariantCulture, "«All together»: the sensor on the cameras by {0} ({1:0.000} s at 0 of the first view{2}){3}.",
                     way.Length > 0 ? way : "nothing", sensorAtFirst, camera.Length > 0 ? ", by the start of a camera less " + CameraLatencyOf(ModelOf(take, camera)).ToString("0.000", CultureInfo.InvariantCulture) + " s" : "",
                     double.IsNaN(late) ? "" : string.Format(CultureInfo.InvariantCulture, ", the horn heard {0:0.000} s after the clock of the computer said it", late));
+            }
+
+            // (2.56.11) The attempt only: from TrimBefore before its signal to TrimAfter after its last click (none yet: to the end of the
+            // videos, to click its distances on it). The video of all the cameras and each camera keep the whole.
+            List<KeyValuePair<double, double>> marks = MarksOf(take);
+            if (!double.IsNaN(sensorAtFirst) && !double.IsNaN(sensorHorn))
+            {
+                double start = sensorHorn - sensorAtFirst - TrimBefore;
+                if (start > from && start < to - 2)
+                    from = start;
+                if (marks != null && marks.Count > 0)
+                {
+                    double end = marks.Max(mk => mk.Key) - sensorAtFirst + TrimAfter;
+                    if (end > from + 2 && end < to)
+                        to = end;
+                }
+
+                length = to - from;
+                fromOut = from;
+                log.WarnFormat(CultureInfo.InvariantCulture, "«All together»: {0:0.00} – {1:0.00} s of the first view ({2:0.00} s), from {3:0.00} s before the signal to {4}.",
+                    from, to, length, TrimBefore, marks != null && marks.Count > 0 ? "its last click and " + TrimAfter.ToString("0.00", CultureInfo.InvariantCulture) + " s" : "the end (no click)");
+            }
+
+            TogetherPage page = new TogetherPage(take, views, from, length);
+            if (recording != null)
+            {
                 // (2.55.7) With the distances of the analysis on the clock of the sensor, when they are kept with the recording.
                 if (!double.IsNaN(sensorAtFirst))
                 {
-                    page.SetSensor(recording, style, sensorHorn, sensorAtFirst, way, MarksOf(take));
+                    page.SetSensor(recording, style, sensorHorn, sensorAtFirst, way, marks);
 
                     // (2.56.8) The other attempts of the athlete that day, of the kind and style, shown in the window of the data: on its
                     // charts under this one, each in its colour.
@@ -2211,7 +2253,9 @@ namespace Kinovea.ScreenManager
                 return;
 
             Font f = Px(Layout.Stacked ? 16 : 15, FontStyle.Bold);
-            float lastRight = float.MinValue;
+            // (2.56.11) Two rows of names, each name in the lower one where it fits, else the upper one, else after the last of it (the
+            // entry and the breakout were written over each other: 14.12.2026).
+            float lowRight = float.MinValue, highRight = float.MinValue;
             using (Pen amber = new Pen(SwimTheme.Amber, 2))
             using (Pen dim = new Pen(SwimTheme.Dim, 2))
             {
@@ -2233,12 +2277,15 @@ namespace Kinovea.ScreenManager
                     float x = TimeX(track, t);
                     float w = Width(g, e.Value, f);
                     float lx = Math.Max(track.Left - 4, Math.Min(track.Right - w + 4, x - w / 2));
-                    // (2.56.8) Over the one before when they would touch (the signal and the entry are close).
-                    bool up = lx < lastRight + 8;
+                    bool up = lx < lowRight + 8;
+                    if (up && lx < highRight + 8)
+                        lx = Math.Min(track.Right - w + 4, highRight + 8);
                     g.DrawLine(amber, x, track.Top - (up ? 30 : 10), x, track.Bottom + 4);
                     Say(g, e.Value, f, SwimTheme.Amber, lx, track.Top - (up ? 50 : 30));
-                    if (!up)
-                        lastRight = lx + w;
+                    if (up)
+                        highRight = lx + w;
+                    else
+                        lowRight = lx + w;
                 }
 
                 // (2.55.7) The distances clicked, under the line.
@@ -2665,7 +2712,11 @@ namespace Kinovea.ScreenManager
             low = Math.Floor(low / 50) * 50;
             high = Math.Ceiling(high / 50) * 50;
             string deepest = !double.IsNaN(a.Deepest) ? SwimLang.T("βαθύτερα") + " " + (a.Deepest * 100).ToString("0", CultureInfo.InvariantCulture) + " cm" : null;
-            path = ChartStill(g, box, SwimLang.T("ΤΡΟΧΙΑ ΙΣΧΙΟΥ"), known ? SwimLang.T("βάθος (cm) στην απόσταση (m)") : SwimLang.T("βάθος, cm"), deepest, low, high, 50,
+            // (2.56.11) 0: the surface of the water (the path from it), else the hips at the signal.
+            bool surfaceZero = !double.IsNaN(a.SignalHeight);
+            string unitText = surfaceZero ? (known ? SwimLang.T("από την επιφάνεια (cm) στην απόσταση (m)") : SwimLang.T("από την επιφάνεια, cm")) :
+                (known ? SwimLang.T("βάθος (cm) στην απόσταση (m)") : SwimLang.T("βάθος, cm"));
+            path = ChartStill(g, box, SwimLang.T("ΤΡΟΧΙΑ ΙΣΧΙΟΥ"), unitText, deepest, low, high, 50,
                 v => v > 0 ? "+" + v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0", CultureInfo.InvariantCulture), true, true, false);
             pathOnDistance = known;
             if (!known)
@@ -2864,9 +2915,9 @@ namespace Kinovea.ScreenManager
 
             // (2.55.0) The hips: up to the breakout of a dive their height from the signal on its path (m, as the window and the PDF),
             // then their up and down in the cycle (cm).
-            double height = !double.IsNaN(a.Breakout) && s < a.Breakout ? a.HeightAt(s) : double.NaN;
+            double height = !double.IsNaN(a.SwimStart) && s < a.SwimStart ? a.HeightAt(s) : double.NaN;
             string[] hipsItem = !double.IsNaN(height) ?
-                new[] { SwimLang.T("ΙΣΧΙΟ"), height.ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture), fromHorn ? SwimLang.T("m από το σήμα") : SwimLang.T("m από την αρχή") } :
+                new[] { SwimLang.T("ΙΣΧΙΟ"), height.ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture), !double.IsNaN(a.SignalHeight) ? SwimLang.T("m από την επιφάνεια") : (fromHorn ? SwimLang.T("m από το σήμα") : SwimLang.T("m από την αρχή")) } :
                 new[] { SwimLang.T("ΙΣΧΙΟ"), double.IsNaN(h) ? "–" : (h * 100).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture), double.IsNaN(h) ? "" : "cm" };
 
             // The values of the moment over the first camera.

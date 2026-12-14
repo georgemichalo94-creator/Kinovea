@@ -423,7 +423,8 @@ public static class SynthSwim
             if (double.IsNaN(z0)) z0 = s.TrueHeight[i];
             if (s.T[i] <= s.Breakout) deep = Math.Min(deep, s.TrueHeight[i] - z0);
             if (s.T[i] > s.Breakout + 0.5) continue;
-            double h = a.HeightAt(s.T[i]);
+            // (2.56.11) The path is from the surface (the hips at the signal SignalHeight over it): from the signal again here.
+            double h = a.HeightAt(s.T[i]) - a.SignalHeight;
             if (double.IsNaN(h)) { missing++; continue; }
             double d = h - (s.TrueHeight[i] - z0);
             sum += d * d;
@@ -431,7 +432,7 @@ public static class SynthSwim
         }
         rms = c > 0 && missing == 0 ? Math.Sqrt(sum / c) : double.NaN;
         trueDeep = deep;
-        deepError = a.Deepest - deep;
+        deepError = a.Deepest - a.SignalHeight - deep;
     }
 
     /// <summary>(2.55.0) The path of the hips against the truth at a few moments after the signal (cm, from the signal: found / true).</summary>
@@ -445,7 +446,7 @@ public static class SynthSwim
         {
             int i = Array.FindIndex(s.T, x => x >= s.Signal + d);
             if (i < 0) continue;
-            parts.Add(d.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " s " + (a.HeightAt(s.T[i]) * 100).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "/" +
+            parts.Add(d.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " s " + ((a.HeightAt(s.T[i]) - a.SignalHeight) * 100).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "/" +
                 ((s.TrueHeight[i] - z0) * 100).ToString("0", System.Globalization.CultureInfo.InvariantCulture));
         }
         return string.Join(", ", parts.ToArray());
@@ -1276,8 +1277,9 @@ public static class SynthSwim
     [SynthSwim]::PathError($sP, $anP, [ref]$rmsZ, [ref]$deepErr, [ref]$trueDeep)
     $truthB = if ($null -ne $pc[3]) { @(0, 1, 2 | ForEach-Object { $pc[2][$_] - $pc[3][$_] }) } else { $pc[2] }
     $biasText = if ($null -ne $anP.PathBias) { ' (zero taken out ' + (($anP.PathBias | ForEach-Object { R2 $_ }) -join ', ') + ' m/s², truth ' + (($truthB | ForEach-Object { R2 $_ }) -join ', ') + ')' } else { ' (no zero taken out)' }
-    $text = $pc[0] + ', the path of the hips from the signal: the deepest ' + (R2 (-$anP.Deepest)) + ' m under the signal (truth ' + (R2 (-$trueDeep)) +
-      ', ' + (R2 ($deepErr * 100)) + ' cm off), the path to the breakout within ' + (R2 ($rmsZ * 100)) + ' cm, the swim at ' + (R2 (-$anP.SwimLevel)) + ' m under the signal' + $biasText
+    $text = $pc[0] + ', the path of the hips from the signal: the deepest ' + (R2 ($anP.SignalHeight - $anP.Deepest)) + ' m under the signal (truth ' + (R2 (-$trueDeep)) +
+      ', ' + (R2 ($deepErr * 100)) + ' cm off), the path to the breakout within ' + (R2 ($rmsZ * 100)) + ' cm, the swim at ' + (R2 ($anP.SignalHeight - $anP.SwimLevel)) + ' m under the signal' +
+      ' (from the surface: the deepest ' + (R2 (-$anP.Deepest)) + ' m, the signal ' + (R2 $anP.SignalHeight) + ' m over it)' + $biasText
     if ($pc[4]) { Check ([Math]::Abs($deepErr) -lt 0.05 -and $rmsZ -lt 0.05) $text } else { Write-Output ('info ' + $text) }
     Write-Output ('info   the hips at moments after the signal, cm found/true: ' + [SynthSwim]::PathTrace($sP, $anP))
   }
