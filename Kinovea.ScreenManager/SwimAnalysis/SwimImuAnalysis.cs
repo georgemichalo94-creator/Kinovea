@@ -847,6 +847,11 @@ namespace Kinovea.ScreenManager
         /// <summary>The kicks under the water: the turns of the pitch rate (above 40 °/s) between the entry (or the push) and the breakout.</summary>
         private void FindKicks()
         {
+            // (2.56.14) None in a breaststroke: its underwater part has one dolphin kick, and the turns of its pull counted as kicks
+            // (7 and 8 in the attempts of 14.12.2026).
+            if (Style == "br")
+                return;
+
             double startAt = !double.IsNaN(Entry) ? Entry + 0.25 : Motion + 0.4;
             // (2.56.11) Until the breakout, else (a breaststroke, a butterfly) the first of the regular cycles.
             double until = !double.IsNaN(Breakout) ? Breakout : SwimStart;

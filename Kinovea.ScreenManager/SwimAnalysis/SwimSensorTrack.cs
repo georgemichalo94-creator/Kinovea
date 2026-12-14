@@ -869,7 +869,8 @@ namespace Kinovea.ScreenManager
             switch (kind)
             {
                 case KindSwim: return new[] { 5, 10, 15, 20, 25 };
-                case KindTurn: return new[] { -5, 5, 10, 15 };
+                // (2.56.14) The 0 of a turn: the wall (the moment of the contact), clicked as the others.
+                case KindTurn: return new[] { -5, 0, 5, 10, 15 };
                 default: return new[] { 5, 10, 15 };
             }
         }
@@ -913,6 +914,13 @@ namespace Kinovea.ScreenManager
 
             head.Sort((a, b) => a.Key.CompareTo(b.Key));
             return head;
+        }
+
+        /// <summary>(2.56.14) The time of a distance clicked on the clock of the sensor (NaN: not clicked).</summary>
+        public double TimeAt(int metres)
+        {
+            SwimSensorClick c = Of(metres);
+            return c != null ? c.Sensor : double.NaN;
         }
 
         /// <summary>The time of the touch on the clock of the sensor (NaN: none).</summary>

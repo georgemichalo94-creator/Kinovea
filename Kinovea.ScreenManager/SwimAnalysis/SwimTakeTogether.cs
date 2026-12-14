@@ -1830,6 +1830,9 @@ namespace Kinovea.ScreenManager
         private double headOffset = 1.0;
         private readonly List<KeyValuePair<int, double>> splits = new List<KeyValuePair<int, double>>();
         private SwimPlot speed, roll, hips, path;
+        // (2.56.14) The change of the speed under the speed (none when it is the main chart), the clicks of a turn (null: not a turn).
+        private SwimPlot change;
+        private SwimSensorClicks turnClicks;
 
         // (2.56.8) The other attempts of the athlete that day shown in the window of the data (their analyses, numbers and zeros), and
         // the number of this one.
@@ -1886,6 +1889,20 @@ namespace Kinovea.ScreenManager
             headOffset = !double.IsNaN(a.HeadOffset) ? a.HeadOffset : 1.0;
             Way = way ?? "";
             startKind = take != null && take.Details != null && take.Details.Kind == SwimTakeDetails.KindStart;
+            turnClicks = null;
+            try
+            {
+                if (take != null && take.Sensor != null && !string.IsNullOrEmpty(take.Sensor.Path))
+                {
+                    SwimSensorClicks c = SwimSensorCompanion.ClicksOf(take.Sensor.Path);
+                    if (c != null && c.Kind == SwimSensorClicks.KindTurn)
+                        turnClicks = c;
+                }
+            }
+            catch (Exception)
+            {
+                turnClicks = null;
+            }
 
             // (2.55.7) The distances: the ones clicked (the head; the touch at 25), none without a click.
             splits.Clear();
@@ -2316,8 +2333,20 @@ namespace Kinovea.ScreenManager
             Card(g, P, SwimTheme.Surface, SwimTheme.Border);
             SwimTakeDetails d = take != null ? take.Details : null;
             string who = d != null && !string.IsNullOrWhiteSpace(d.Athlete) ? d.Athlete.Trim() : SwimLang.T("Όλα μαζί");
-            // (2.56.8) Larger: the name, what it is and the big time; the line of the attempts of the athlete under them.
-            Say(g, who, Display(36), SwimTheme.Amber, P.X + 22, P.Y + 16);
+            // (2.56.8) Larger: the name, what it is and the big time; the line of the attempts of the athlete under them. (2.56.14) The
+            // name smaller where it would run into the times.
+            List<string[]> tiles = a != null ? TimeTiles() : new List<string[]>();
+            bool stackedLayout = Layout.Stacked;
+            float nameRoom = P.Width - 44 - (tiles.Count > 0 ? TilesWidth(g, tiles, stackedLayout) + 16 : 0);
+            float ns = 36;
+            Font nameFont = Display(ns);
+            while (ns > 22 && Width(g, who, nameFont) > nameRoom)
+            {
+                ns -= 1;
+                nameFont = Display(ns);
+            }
+
+            Say(g, who, nameFont, SwimTheme.Amber, P.X + 22, P.Y + 16 + (36 - ns) * 0.5f);
             List<string> parts = new List<string>();
             if (d != null)
                 parts.Add(d.Kind == SwimTakeDetails.KindStart ? SwimLang.T("με εκκίνηση") : d.Kind == SwimTakeDetails.KindTurn ? SwimLang.T("με στροφή") : "");
@@ -2334,48 +2363,11 @@ namespace Kinovea.ScreenManager
                 return;
             }
 
-            // (2.55.7) The big time: from the signal to the last distance clicked (the 15 of a start, the touch of a swim). Without a click a
-            // swim to the touch the sensor felt (≈); a start none: its 15 m come with the click.
+            // (2.56.14) The times of the attempt at the top right, large and bold in amber frames: a start its 15 m, a swim of 25 m its
+            // 15 and its 25 m, a turn −5 → +15 m and the wall → +15 m (its clicks). A time from the sensor alone keeps its «≈».
             bool large = Layout.Stacked;
             bool known = a.SpeedKnown;
-            double lastAt = splits.Count > 0 ? splits[splits.Count - 1].Value : double.NaN;
-            int lastD = splits.Count > 0 ? splits[splits.Count - 1].Key : 0;
-            string big = null, label;
-            bool approx = false;
-            if (!double.IsNaN(lastAt))
-            {
-                big = (lastAt - zero).ToString("0.00", CultureInfo.InvariantCulture) + " s";
-                label = lastD >= 25
-                    ? (fromHorn ? SwimLang.T("Από το σήμα ως το άγγιγμα") : SwimLang.T("Από την πρώτη κίνηση ως το άγγιγμα"))
-                    : string.Format(CultureInfo.InvariantCulture, fromHorn ? SwimLang.T("Από το σήμα ως τα {0} μ. (κεφάλι)") : SwimLang.T("Από την πρώτη κίνηση ως τα {0} μ. (κεφάλι)"), lastD);
-            }
-            else if (!startKind && !double.IsNaN(a.Touch))
-            {
-                big = (a.Touch - zero).ToString("0.0", CultureInfo.InvariantCulture) + " s";
-                label = fromHorn ? SwimLang.T("Από το σήμα ως το άγγιγμα") : SwimLang.T("Από την πρώτη κίνηση ως το άγγιγμα");
-                approx = true;
-            }
-            else
-            {
-                label = startKind ? SwimLang.T("Σήμα → 15 μ.: με το κλικ των 15 μ.") : SwimLang.T("Σήμα → άγγιγμα: με το κλικ στα 25 μ.");
-            }
-
-            {
-                Font bf = Light(large ? 66 : 56);
-                string shown = big ?? "—";
-                float bw = Width(g, shown, bf);
-                Say(g, shown, bf, big != null ? SwimTheme.Text : SwimTheme.Faint, P.Right - 22 - bw, P.Y + (large ? 0 : 4));
-                if (approx)
-                {
-                    Font af = Light(large ? 46 : 40);
-                    Say(g, "≈", af, SwimTheme.Warn, P.Right - 22 - bw - Width(g, "≈", af) - 6, P.Y + (large ? 14 : 16));
-                }
-
-                string caps = SwimLang.Upper(label);
-                Font lf = Px(13.5f, FontStyle.Bold);
-                using (SolidBrush brush = new SolidBrush(SwimTheme.Dim))
-                    SwimTheme.Tracked(g, caps, lf, brush, P.Right - 22 - SwimTheme.TrackedWidth(g, caps, lf, 0.12f), P.Y + (large ? 84 : 76), 0.12f);
-            }
+            DrawTiles(g, tiles, P.Right - 22, P.Y + (large ? 8 : 6), large);
 
             string marksText = string.Join(" · ", splits.Select(x => x.Key.ToString(CultureInfo.InvariantCulture)));
             string clicksText = startKind ? "5 · 10 · 15" : "5 · 10 · 15 · 25";
@@ -2401,20 +2393,28 @@ namespace Kinovea.ScreenManager
                     Say(g, string.Format(CultureInfo.InvariantCulture, SwimLang.T("η ταχύτητα σε m/s και η απόσταση έρχονται με τα κλικ {0} μ. της ανάλυσης στο Kinovea"), clicksText), Px(16), SwimTheme.Dim, note.X + 18, note.Y + 34);
                 }
 
-                RectangleF main = new RectangleF(P.X + 22, P.Y + 354, P.Width - 44, 330);
-                if (known)
-                    DrawSpeed(g, main, true);
-                else
-                    DrawChange(g, main, true);
-
-                // The path of the hips and the roll side by side under it.
-                float half = (P.Width - 44 - 12) / 2f;
-                DrawPath(g, new RectangleF(P.X + 22, P.Y + 696, half, 196));
-                DrawRoll(g, new RectangleF(P.X + 22 + half + 12, P.Y + 696, half, 196), true);
+                // (2.56.14) The speed taller (no path of the hips under it); the change of the speed and the roll side by side under it
+                // (no speed yet: the change of the speed in its place and the roll under it, the whole width).
+                RectangleF main = new RectangleF(P.X + 22, P.Y + 354, P.Width - 44, 404);
+                change = null;
                 hips = null;
+                path = null;
+                if (known)
+                {
+                    DrawSpeed(g, main, true);
+                    float half = (P.Width - 44 - 12) / 2f;
+                    change = DrawChange(g, new RectangleF(P.X + 22, P.Y + 770, half, 124), false);
+                    DrawRoll(g, new RectangleF(P.X + 22 + half + 12, P.Y + 770, half, 124), false);
+                }
+                else
+                {
+                    speed = DrawChange(g, main, true);
+                    DrawRoll(g, new RectangleF(P.X + 22, P.Y + 770, P.Width - 44, 124), false);
+                }
+
                 SayWithin(g, known
-                    ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("Ταχύτητα, απόσταση: αισθητήρας δεμένος στα κλικ {0} μ."), marksText) + "  ·  " + SwimLang.T("ρολάρισμα, τροχιά, χεριές: αισθητήρας") + rate
-                    : SwimLang.T("Μεταβολή ταχύτητας, τροχιά, ρολάρισμα, χεριές: αισθητήρας") + rate + "  ·  " + SwimLang.T("m/s και μέτρα με τα κλικ"),
+                    ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("Ταχύτητα, απόσταση: αισθητήρας δεμένος στα κλικ {0} μ."), marksText) + "  ·  " + SwimLang.T("μεταβολή, ρολάρισμα, χεριές: αισθητήρας") + rate
+                    : SwimLang.T("Μεταβολή ταχύτητας, ρολάρισμα, χεριές: αισθητήρας") + rate + "  ·  " + SwimLang.T("m/s και μέτρα με τα κλικ"),
                     15, 12, SwimTheme.Faint, P.X + 22, P.Y + 1004, P.Width - 44);
                 return;
             }
@@ -2454,27 +2454,24 @@ namespace Kinovea.ScreenManager
                     Say(g, values[k][2], Px(14), SwimTheme.Dim, x + Width(g, values[k][1], vf) + 3, y0 + 37);
             }
 
-            RectangleF chart = new RectangleF(P.X + 22, top + 122, P.Width - 44, P.Y + 518 - (top + 122));
+            // (2.56.14) No movement of the hips: the speed, the roll and the change of the speed under them (no speed yet: the change of
+            // the speed in its place, taller, and the roll under it).
+            change = null;
+            hips = null;
+            path = null;
             if (known)
-                DrawSpeed(g, chart, false);
-            else
-                DrawChange(g, chart, false);
-            DrawRoll(g, new RectangleF(P.X + 22, P.Y + 530, P.Width - 44, 150), false);
-
-            string legend = SwimLang.T("πάνω - κάτω") + " " + Num(a.HeaveSwim * 100, "0.0") + "  ·  " + SwimLang.T("πλάγια") + " " + Num(a.SwaySwim * 100, "0.0") + " cm";
-            hips = ChartStill(g, new RectangleF(P.X + 22, P.Y + 692, P.Width - 44, 150), SwimLang.T("Μετατόπιση ισχίου"), "cm", legend,
-                -6, 6, 6, v => v > 0 ? "+" + v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0", CultureInfo.InvariantCulture), true, false, true);
-            // (2.56.8) The up and down of the hips of the others, thin, in their colours.
-            foreach (SwimSensorOther o in others.Where(q => q.A.Heave.Length == q.A.T.Length))
             {
-                SwimSensorOther oo = o;
-                SwimSensorDay.Thin(g, OtherPoints(hips, oo, i => oo.A.Heave[i] * 100, double.MaxValue), oo.Color, 1.6f);
+                RectangleF chart = new RectangleF(P.X + 22, top + 122, P.Width - 44, P.Y + 518 - (top + 122));
+                DrawSpeed(g, chart, false);
+                DrawRoll(g, new RectangleF(P.X + 22, P.Y + 530, P.Width - 44, 150), false);
+                change = DrawChange(g, new RectangleF(P.X + 22, P.Y + 692, P.Width - 44, 150), false);
             }
-
-            if (a.Sway.Length == a.T.Length)
-                Lines(g, hips, a.Sway, 100, SwimTheme.Amber, 1.5f);
-            if (a.Heave.Length == a.T.Length)
-                Lines(g, hips, a.Heave, 100, others.Count > 0 ? SwimTheme.Accent : SwimTheme.AccentPale, 2f);
+            else
+            {
+                RectangleF chart = new RectangleF(P.X + 22, top + 122, P.Width - 44, P.Y + 680 - (top + 122));
+                speed = DrawChange(g, chart, false);
+                DrawRoll(g, new RectangleF(P.X + 22, P.Y + 692, P.Width - 44, 150), false);
+            }
 
             // The distances clicked, the speed of each part.
             if (known)
@@ -2590,9 +2587,10 @@ namespace Kinovea.ScreenManager
 
         /// <summary>
         /// (2.55.7) Without a click: how the speed changes at each moment (m/s²: over 0 it gains, under 0 it loses), its gains green and its
-        /// losses amber from the 0 to the line; the cursor on it as on the speed.
+        /// losses amber from the 0 to the line; the cursor on it as on the speed. (2.56.14) Its plot given back: the main chart without a
+        /// speed, else under the speed; the unit short in a low card.
         /// </summary>
-        private void DrawChange(Graphics g, RectangleF box, bool big)
+        private SwimPlot DrawChange(Graphics g, RectangleF box, bool big)
         {
             double top = 10;
             List<KeyValuePair<double, double>> values = new List<KeyValuePair<double, double>>();
@@ -2611,15 +2609,16 @@ namespace Kinovea.ScreenManager
             }
 
             top = Math.Ceiling(top / 10) * 10;
-            speed = ChartStill(g, box, SwimLang.T("Μεταβολή ταχύτητας"), "m/s²  ·  " + SwimLang.T("πάνω από το 0 κερδίζει, κάτω χάνει"),
-                null, -top, top, top > 30 ? 20 : 10, v => v > 0 ? "+" + v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0", CultureInfo.InvariantCulture), true, big, false);
-            float y0 = speed.Y(0);
+            bool low = box.Height < 200;
+            SwimPlot p = ChartStill(g, box, SwimLang.T("Μεταβολή ταχύτητας"), low ? "m/s²" : "m/s²  ·  " + SwimLang.T("πάνω από το 0 κερδίζει, κάτω χάνει"),
+                null, -top, top, low ? top : (top > 30 ? 20 : 10), v => v > 0 ? "+" + v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0", CultureInfo.InvariantCulture), true, big, false);
+            float y0 = p.Y(0);
             using (Pen gain = new Pen(Color.FromArgb(150, SwimTheme.Green), big ? 3f : 2f))
             using (Pen loss = new Pen(Color.FromArgb(150, SwimTheme.Amber), big ? 3f : 2f))
             {
                 foreach (KeyValuePair<double, double> v in values)
                 {
-                    float x = speed.X(v.Key), y = speed.Y(v.Value);
+                    float x = p.X(v.Key), y = p.Y(v.Value);
                     if (Math.Abs(y - y0) >= 1)
                         g.DrawLine(v.Value >= 0 ? gain : loss, x, y0, x, y);
                 }
@@ -2628,11 +2627,103 @@ namespace Kinovea.ScreenManager
             foreach (SwimSensorOther o in others)
             {
                 SwimSensorOther oo = o;
-                SwimSensorDay.Thin(g, OtherPoints(speed, oo, i => oo.A.ChangeAt(oo.A.T[i]), double.MaxValue), oo.Color, big ? 2.2f : 1.8f);
+                SwimSensorDay.Thin(g, OtherPoints(p, oo, i => oo.A.ChangeAt(oo.A.T[i]), double.MaxValue), oo.Color, big ? 2.2f : 1.8f);
             }
 
-            Curve(g, values.Select(v => new PointF(speed.X(v.Key), speed.Y(v.Value))).ToList(), others.Count > 0 ? SwimTheme.Accent : SwimTheme.AccentPale, big ? 2.5f : 2, false, 0);
-            Strokes(g, speed, big, double.MaxValue);
+            Curve(g, values.Select(v => new PointF(p.X(v.Key), p.Y(v.Value))).ToList(), others.Count > 0 ? SwimTheme.Accent : SwimTheme.AccentPale, big ? 2.5f : 2, false, 0);
+            Strokes(g, p, big, double.MaxValue);
+            return p;
+        }
+
+        /// <summary>
+        /// (2.56.14) The times of the attempt shown large: {label, value, "1" when the sensor alone gives it}. A turn: −5 → +15 m and the
+        /// wall (its 0) → +15 m from its clicks; else the 15 m, and the 25 m of a swim to the wall (its click, else the touch the sensor
+        /// felt).
+        /// </summary>
+        private List<string[]> TimeTiles()
+        {
+            List<string[]> tiles = new List<string[]>();
+            if (turnClicks != null)
+            {
+                double m5 = turnClicks.TimeAt(-5), w0 = turnClicks.TimeAt(0), p15 = turnClicks.TimeAt(15);
+                tiles.Add(new[] { SwimLang.T("−5 → +15 μ."), !double.IsNaN(m5) && !double.IsNaN(p15) && p15 > m5 ? (p15 - m5).ToString("0.00", CultureInfo.InvariantCulture) : "—", "" });
+                tiles.Add(new[] { SwimLang.T("Τοίχος → +15 μ."), !double.IsNaN(w0) && !double.IsNaN(p15) && p15 > w0 ? (p15 - w0).ToString("0.00", CultureInfo.InvariantCulture) : "—", "" });
+                return tiles;
+            }
+
+            double at15 = SplitAt(15), at25 = SplitAt(25);
+            bool to25 = !startKind || !double.IsNaN(at25);
+            string label15 = to25 ? (fromHorn ? SwimLang.T("Σήμα → 15 μ.") : SwimLang.T("Κίνηση → 15 μ.")) : (fromHorn ? SwimLang.T("Σήμα → 15 μ. (κεφάλι)") : SwimLang.T("Κίνηση → 15 μ. (κεφάλι)"));
+            tiles.Add(new[] { label15, !double.IsNaN(at15) ? (at15 - zero).ToString("0.00", CultureInfo.InvariantCulture) : "—", "" });
+            if (to25)
+            {
+                string label25 = fromHorn ? SwimLang.T("Σήμα → 25 μ.") : SwimLang.T("Κίνηση → 25 μ.");
+                if (!double.IsNaN(at25))
+                    tiles.Add(new[] { label25, (at25 - zero).ToString("0.00", CultureInfo.InvariantCulture), "" });
+                else if (!double.IsNaN(a.Touch))
+                    tiles.Add(new[] { label25, (a.Touch - zero).ToString("0.0", CultureInfo.InvariantCulture), "1" });
+                else
+                    tiles.Add(new[] { label25, "—", "" });
+            }
+
+            return tiles;
+        }
+
+        /// <summary>(2.56.14) The time of a distance clicked on the clock of the sensor (NaN: not clicked).</summary>
+        private double SplitAt(int metres)
+        {
+            foreach (KeyValuePair<int, double> s in splits)
+            {
+                if (s.Key == metres)
+                    return s.Value;
+            }
+
+            return double.NaN;
+        }
+
+        private static Font TileNumber(bool large)
+        {
+            return Px(large ? 52 : 44, FontStyle.Bold);
+        }
+
+        /// <summary>(2.56.14) The width the times take (their frames and the gaps between them).</summary>
+        private static float TilesWidth(Graphics g, List<string[]> tiles, bool large)
+        {
+            float w = 0;
+            foreach (string[] t in tiles)
+                w += TileWidth(g, t, large) + 12;
+            return Math.Max(0, w - 12);
+        }
+
+        private static float TileWidth(Graphics g, string[] t, bool large)
+        {
+            Font lf = Px(13f, FontStyle.Bold), uf = Px(large ? 26 : 22);
+            string shown = (t[2] == "1" ? "≈ " : "") + t[1];
+            return Math.Max(SwimTheme.TrackedWidth(g, SwimLang.Upper(t[0]), lf, 0.1f), Width(g, shown, TileNumber(large)) + 6 + Width(g, "s", uf)) + 32;
+        }
+
+        /// <summary>(2.56.14) The times in amber frames from `right` leftwards: the label above, the number large and bold.</summary>
+        private static void DrawTiles(Graphics g, List<string[]> tiles, float right, float top, bool large)
+        {
+            Font nf = TileNumber(large), uf = Px(large ? 26 : 22), lf = Px(13f, FontStyle.Bold);
+            float h = large ? 96 : 84, x = right;
+            for (int k = tiles.Count - 1; k >= 0; k--)
+            {
+                string[] t = tiles[k];
+                bool none = t[1] == "—";
+                string shown = (t[2] == "1" ? "≈ " : "") + t[1];
+                float w = TileWidth(g, t, large);
+                RectangleF r = new RectangleF(x - w, top, w, h);
+                Card(g, r, Color.FromArgb(26, 20, 6), none ? Color.FromArgb(107, 83, 32) : SwimTheme.Amber, 2f);
+                using (SolidBrush amber = new SolidBrush(SwimTheme.Amber))
+                    SwimTheme.Tracked(g, SwimLang.Upper(t[0]), lf, amber, r.X + 16, r.Y + 10, 0.1f);
+                float sx = r.Right - 16 - Width(g, "s", uf);
+                float vw = Width(g, shown, nf);
+                Say(g, shown, nf, none ? SwimTheme.Faint : SwimTheme.Text, none ? r.Right - 16 - vw : sx - 6 - vw, r.Y + h - (large ? 66 : 58));
+                if (!none)
+                    Say(g, "s", uf, SwimTheme.Dim, sx, r.Y + h - (large ? 38 : 33));
+                x = r.X - 12;
+            }
         }
 
         /// <summary>The arm strokes as ticks on the axis of a chart, to a time of the sensor.</summary>
@@ -2904,16 +2995,10 @@ namespace Kinovea.ScreenManager
             bool known = a.SpeedKnown;
             bool over = known && !double.IsNaN(a.KnownTo) && s > a.KnownTo + 0.02;
             double v = a.SpeedAt(s), r = a.RollAt(s), h = a.HeaveAt(s), dist = SwimImuAnalysis.Interp(a.T, a.Distance, over ? a.KnownTo : s) + headOffset;
-            double change = a.ChangeAt(s);
+            double change0 = a.ChangeAt(s);
             bool moving = s >= a.Motion;
 
-            // (2.55.0) The hips: up to the breakout of a dive their height from the signal on its path (m, as the window and the PDF),
-            // then their up and down in the cycle (cm).
-            double height = !double.IsNaN(a.SwimStart) && s < a.SwimStart ? a.HeightAt(s) : double.NaN;
-            string[] hipsItem = !double.IsNaN(height) ?
-                new[] { SwimLang.T("ΙΣΧΙΟ"), height.ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture), !double.IsNaN(a.SignalHeight) ? SwimLang.T("m από την επιφάνεια") : (fromHorn ? SwimLang.T("m από το σήμα") : SwimLang.T("m από την αρχή")) } :
-                new[] { SwimLang.T("ΙΣΧΙΟ"), double.IsNaN(h) ? "–" : (h * 100).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture), double.IsNaN(h) ? "" : "cm" };
-
+            // (2.56.14) No value of the hips (their path is not shown).
             // The values of the moment over the first camera.
             RectangleF hud = l.Values;
             string[][] items =
@@ -2924,9 +3009,8 @@ namespace Kinovea.ScreenManager
                     : new[] { SwimLang.T("ΑΠΟΣΤΑΣΗ"), "—", "" },
                 known
                     ? new[] { SwimLang.T("ΤΑΧΥΤΗΤΑ"), over ? "—" : moving ? Math.Max(0, v).ToString("0.00", CultureInfo.InvariantCulture) : "0.00", over ? "" : "m/s" }
-                    : new[] { SwimLang.T("ΜΕΤΑΒΟΛΗ"), double.IsNaN(change) ? "–" : change.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture), "m/s²" },
-                new[] { SwimLang.T("ΡΟΛΑΡΙΣΜΑ"), double.IsNaN(r) ? "–" : Math.Abs(r).ToString("0", CultureInfo.InvariantCulture) + "°", r > 2 ? SwimLang.T("αριστερά") : r < -2 ? SwimLang.T("δεξιά") : "" },
-                hipsItem
+                    : new[] { SwimLang.T("ΜΕΤΑΒΟΛΗ"), double.IsNaN(change0) ? "–" : change0.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture), "m/s²" },
+                new[] { SwimLang.T("ΡΟΛΑΡΙΣΜΑ"), double.IsNaN(r) ? "–" : Math.Abs(r).ToString("0", CultureInfo.InvariantCulture) + "°", r > 2 ? SwimLang.T("αριστερά") : r < -2 ? SwimLang.T("δεξιά") : "" }
             };
 
             float x0 = hud.X + 18, w = (hud.Width - 36) / items.Length;
@@ -2975,8 +3059,9 @@ namespace Kinovea.ScreenManager
             if (known)
                 Cursor(g, speed, t, over ? double.NaN : moving ? Math.Max(0, v) : 0, true, large);
             else
-                Cursor(g, speed, t, change, true, large, "+0.0;-0.0;0.0");
+                Cursor(g, speed, t, change0, true, large, "+0.0;-0.0;0.0");
             Cursor(g, roll, t, r, false, large);
+            Cursor(g, change, t, change0, false, large);
             Cursor(g, hips, t, double.IsNaN(h) ? double.NaN : h * 100, false, large);
             if (path != null)
             {

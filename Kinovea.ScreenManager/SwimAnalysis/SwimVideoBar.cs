@@ -2707,6 +2707,9 @@ namespace Kinovea.ScreenManager
         {
             if (metres < 0)
                 return "−" + (-metres).ToString(CultureInfo.InvariantCulture) + SwimLang.T(" μ.");
+            // (2.56.14) The 0 of a turn: the wall, at the moment of the contact.
+            if (Kind == SwimSensorClicks.KindTurn && metres == 0)
+                return SwimLang.T("0 μ.");
             if (Kind == SwimSensorClicks.KindTurn)
                 return "+" + metres.ToString(CultureInfo.InvariantCulture) + SwimLang.T(" μ.");
             if (metres >= 25 && !tight)
@@ -2950,7 +2953,14 @@ namespace Kinovea.ScreenManager
             }
             else if (kind == SwimSensorClicks.KindTurn)
             {
-                lineTop = SwimLang.T("0 μ. ο τοίχος · τα κλικ κρατιούνται");
+                // (2.56.14) The times of the turn as soon as their clicks are there: −5 → +15 m and the wall (0) → +15 m.
+                double m5 = clicks.TimeAt(-5), w0 = clicks.TimeAt(0), p15 = clicks.TimeAt(15);
+                List<string> times = new List<string>();
+                if (!double.IsNaN(m5) && !double.IsNaN(p15) && p15 > m5)
+                    times.Add(SwimLang.T("−5 → +15 μ.") + " " + (p15 - m5).ToString("0.00", CultureInfo.InvariantCulture) + " s");
+                if (!double.IsNaN(w0) && !double.IsNaN(p15) && p15 > w0)
+                    times.Add(SwimLang.T("τοίχος → +15 μ.") + " " + (p15 - w0).ToString("0.00", CultureInfo.InvariantCulture) + " s");
+                lineTop = times.Count > 0 ? string.Join("  ·  ", times) : SwimLang.T("0 μ. ο τοίχος · τα κλικ κρατιούνται");
                 lineBottom = SwimLang.T("η ταχύτητα της στροφής: σε επόμενη έκδοση");
             }
             else if (result.Length > 0)
