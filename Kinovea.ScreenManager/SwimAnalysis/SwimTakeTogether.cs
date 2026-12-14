@@ -2712,9 +2712,10 @@ namespace Kinovea.ScreenManager
             low = Math.Floor(low / 50) * 50;
             high = Math.Ceiling(high / 50) * 50;
             string deepest = !double.IsNaN(a.Deepest) ? SwimLang.T("βαθύτερα") + " " + (a.Deepest * 100).ToString("0", CultureInfo.InvariantCulture) + " cm" : null;
-            // (2.56.11) 0: the surface of the water (the path from it), else the hips at the signal.
+            // (2.56.11) 0: the surface of the water (the path from it), else the hips at the signal. (2.56.12) Short enough to be read
+            // whole in the card at its size (the longer one was cut with «…»).
             bool surfaceZero = !double.IsNaN(a.SignalHeight);
-            string unitText = surfaceZero ? (known ? SwimLang.T("από την επιφάνεια (cm) στην απόσταση (m)") : SwimLang.T("από την επιφάνεια, cm")) :
+            string unitText = surfaceZero ? SwimLang.T("cm · 0: η επιφάνεια του νερού") :
                 (known ? SwimLang.T("βάθος (cm) στην απόσταση (m)") : SwimLang.T("βάθος, cm"));
             path = ChartStill(g, box, SwimLang.T("ΤΡΟΧΙΑ ΙΣΧΙΟΥ"), unitText, deepest, low, high, 50,
                 v => v > 0 ? "+" + v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0", CultureInfo.InvariantCulture), true, true, false);
