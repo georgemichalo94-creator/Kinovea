@@ -562,6 +562,11 @@ jobs:
             Dump ($f -replace '\.png$', '.jpg') $ms.ToArray()
           } finally { $img.Dispose() }
         }
+        # (2.56.15) The PDFs of an attempt (a swim of 25 m; a start of 15 m) as they are.
+        foreach ($f in @('attempt-report-15.pdf', 'attempt-report.pdf')) {
+          $p = Join-Path 'group-panel\sensor' $f
+          if (Test-Path $p) { Dump $f ([System.IO.File]::ReadAllBytes((Resolve-Path $p).Path)) } else { Write-Output ('no ' + $f) }
+        }
 
     - name: Swim group of screens images
       if: always()
@@ -796,6 +801,45 @@ jobs:
         name: gopro-takes
         path: gopro-takes
         if-no-files-found: ignore
+
+    - name: Swim pictures of the recordings in the log
+      if: always()
+      continue-on-error: true
+      shell: powershell
+      timeout-minutes: 3
+      run: |
+        # (2.56.15) The panel of the athlete (the style before the recording) and the details of a turn, as JPEG in the log between marks
+        # (gzip, base64): read where the files of the run cannot be downloaded.
+        Add-Type -AssemblyName System.Drawing
+        function Dump($name, [byte[]]$bytes) {
+          $ms = New-Object System.IO.MemoryStream
+          $gz = New-Object System.IO.Compression.GZipStream($ms, [System.IO.Compression.CompressionLevel]::Optimal)
+          $gz.Write($bytes, 0, $bytes.Length); $gz.Close()
+          $b64 = [Convert]::ToBase64String($ms.ToArray())
+          $sha = [BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-', '').ToLowerInvariant()
+          Write-Output ('=====B64-BEGIN ' + $name + ' ' + $bytes.Length + ' ' + $sha + '=====')
+          for ($i = 0; $i -lt $b64.Length; $i += 2000) { Write-Output ('B64:' + $b64.Substring($i, [Math]::Min(2000, $b64.Length - $i))) }
+          Write-Output ('=====B64-END ' + $name + '=====')
+        }
+        $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
+        foreach ($f in @('gt_deck.png', 'gt_deck_style.png', 'gt_deck_narrow.png', 'gt_details_turn.png')) {
+          $p = Join-Path 'gopro-takes' $f
+          if (-not (Test-Path $p)) { Write-Output ('no ' + $f); continue }
+          $img = [System.Drawing.Image]::FromFile((Resolve-Path $p).Path)
+          try {
+            $bmp = New-Object System.Drawing.Bitmap $img.Width, $img.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.Clear([System.Drawing.Color]::FromArgb(40, 60, 70))
+            $g.DrawImage($img, 0, 0, $img.Width, $img.Height)
+            $g.Dispose()
+            $ep = New-Object System.Drawing.Imaging.EncoderParameters(1)
+            $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]85)
+            $ms = New-Object System.IO.MemoryStream
+            $bmp.Save($ms, $codec, $ep)
+            $bmp.Dispose()
+            Dump ($f -replace '\.png$', '.jpg') $ms.ToArray()
+          } finally { $img.Dispose() }
+        }
 
     # The same zip as the asset of a draft release of the branch (drafts are not public): the update of the analysts'
     # computers takes it from there, where the storage of the artifacts cannot be reached. Never fails the run. A work in

@@ -673,6 +673,42 @@ public static class SynthSwim
     }
 
     /// <summary>(2.55.0) The PDF of an attempt (its HTML) for fictional attempts of a day, the current one at `current`, with pictures.</summary>
+    /// <summary>(2.56.15) The attempt as a start of 15 m: the clicks of the video at 5, 10 and 15 m only (no touch).</summary>
+    public static SwimImuAnalysis Run15(SynthAttempt s)
+    {
+        SwimImuRecording rec = new SwimImuRecording { Time = s.T, Acc = s.Acc, Gyro = s.Gyro, Stream = "MeasIMU6" };
+        List<KeyValuePair<double, double>> splits = s.Splits.Where(x => x.Value <= 15.01).ToList();
+        return SwimImuAnalysis.Analyze(rec, "fs", s.Signal, splits, double.NaN);
+    }
+
+    /// <summary>(2.56.15) The PDF of a day of starts of 15 m (no touch: no PDF before, 14.12.2026), the current one of them; what each was measured by.</summary>
+    public static string ReportHtml15(SynthAttempt[] day, int current, out string said)
+    {
+        SwimSensorReport.Report r = new SwimSensorReport.Report
+        {
+            Who = "Αθλητής Δείγμα",
+            Club = "Όμιλος Δείγμα",
+            What = "ελεύθερο με εκκίνηση",
+            Equipment = "Αισθητήρας στη λεκάνη, 208 Hz",
+            Video = "Κοντάρι πάνω · Κοντάρι κάτω",
+            Footer = "Kinovea Swim  ·  φανταστικά δεδομένα: ο αθλητής, ο όμιλος και οι τιμές είναι παραδείγματα"
+        };
+        DateTime t0 = new DateTime(2026, 12, 14, 14, 39, 0);
+        for (int k = 0; k < day.Length; k++)
+            r.Day.Add(SwimSensorReport.Attempt.Of(Run15(day[k]), day[k].Signal, k + 1, t0.AddMinutes(4 * k)));
+        r.Current = r.Day[current];
+        said = string.Join("; ", r.Day.Select(x => "#" + x.Number + " to " + x.EndMetres + " m, " + x.Main.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) +
+            " s (end " + x.End.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " s, touch " + (x.Touched ? "yes" : "no") + ", clicked " +
+            string.Join("", x.Clicked.Select(c => c ? "1" : "0")) + ")"));
+        r.Moments = SwimSensorReport.Moments(r.Current);
+        foreach (SwimSensorReport.Moment m in r.Moments)
+        {
+            m.Pictures.Add(new KeyValuePair<string, byte[]>("Κοντάρι πάνω", Picture(false, m.Time)));
+            m.Pictures.Add(new KeyValuePair<string, byte[]>("Κοντάρι κάτω", Picture(true, m.Time)));
+        }
+        return SwimSensorReport.Html(r);
+    }
+
     public static string ReportHtml(SynthAttempt[] day, int current)
     {
         SwimSensorReport.Report r = new SwimSensorReport.Report
@@ -1366,6 +1402,25 @@ public static class SynthSwim
       if ($pr.Ok) { [System.IO.File]::WriteAllBytes([System.IO.Path]::Combine($out, 'attempt-report.pdf'), $pr.Pdf) }
       Check ($pr.Ok -and $pr.Pages -eq 3) ('the PDF of an attempt (three of a day): ' + $(if ($pr.Ok) { [string]$pr.Pages + ' pages, ' + [Math]::Round($pr.Pdf.Length / 1024) + ' kB in ' + (R2 $pr.Seconds) + ' s (' + $pr.Method + ')' } else { $pr.Error }))
     } catch { Check $false ('the PDF of an attempt: ' + (Cause $_.Exception)) }
+
+    # ---- (2.56.15) The PDF of a start of 15 m: the swimmer stops after the 15 m, no touch (no PDF at all before, 14.12.2026). Its 15 m
+    # large, the charts, the 5 m and the phases to it, nothing of a touch; the attempts of the day compared by their 15 m.
+    try {
+      $said15 = ''
+      $html15 = [SynthSwim]::ReportHtml15($dayP, 2, [ref]$said15)
+      [System.IO.File]::WriteAllText([System.IO.Path]::Combine($out, 'attempt-report-15.html'), $html15, (New-Object System.Text.UTF8Encoding($false)))
+      $printer15 = $a.GetType('Kinovea.ScreenManager.SwimPdfPrinter', $true)
+      $pr15 = $printer15::Print($html15, $null, 120)
+      if ($pr15.Ok) { [System.IO.File]::WriteAllBytes([System.IO.Path]::Combine($out, 'attempt-report-15.pdf'), $pr15.Pdf) }
+      $big15 = $html15.Contains('<div class="big one">') -and $html15.Contains([string]::Concat('σήμα → 15 μ. (κεφάλι)'))
+      $touch15 = $html15.Contains('ΑΓΓΙΓΜΑ') -or $html15.Contains('άγγιγμα')
+      $rows15 = ([regex]::Matches($html15, '<td>\d+–\d+ μ\.</td>')).Count
+      $col15 = $html15.Contains('<th>15 Μ.</th>')
+      $exact15 = $html15.Contains('>5 m</text>') -and -not $html15.Contains('>≈ 5 m</text>')
+      Check ($pr15.Ok -and $pr15.Pages -eq 3 -and $big15 -and -not $touch15 -and $rows15 -eq 3 -and $col15 -and $exact15) ('the PDF of a start of 15 m (no touch): ' +
+        $(if ($pr15.Ok) { [string]$pr15.Pages + ' pages' } else { $pr15.Error }) + ', its 15 m large ' + $big15 + ', a touch said ' + $touch15 + ', rows of 5 m ' + $rows15 +
+        ', the day by its 15 m ' + $col15 + ', the clicked 5 m without ≈ ' + $exact15 + ' · ' + $said15)
+    } catch { Check $false ('the PDF of a start of 15 m: ' + (Cause $_.Exception)) }
   }
 
   # (The gyroscope as the checks before the path of the hips were made with, from here on.)

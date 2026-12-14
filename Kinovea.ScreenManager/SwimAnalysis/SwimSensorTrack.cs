@@ -797,9 +797,13 @@ namespace Kinovea.ScreenManager
                 // What «όλα μαζί» was made with is said by «όλα μαζί» only (KeepVideos): kept as the companion has it.
                 JObject before = o["clicks"] as JObject;
                 JToken made = before != null ? before["madeFor"] : null;
+                JToken pdf = before != null ? before["pdfFor"] : null;
                 JObject now = JObject.FromObject(clicks);
                 if (made != null)
                     now["madeFor"] = made;
+                // (2.56.15) Kept as the companion has it too (said by the making again for a PDF missing only).
+                if (pdf != null)
+                    now["pdfFor"] = pdf;
                 o["clicks"] = now;
                 return true;
             });
@@ -858,6 +862,10 @@ namespace Kinovea.ScreenManager
 
         [JsonProperty("madeFor")]
         public string MadeFor = "";
+
+        /// <summary>(2.56.15) The change of the clicks a PDF missing was last made again for («όλα μαζί» made again once for it).</summary>
+        [JsonProperty("pdfFor")]
+        public string PdfFor = "";
 
         /// <summary>"bar" (the bar above the videos) or "analysis" (the analysis of the technique).</summary>
         [JsonProperty("source")]

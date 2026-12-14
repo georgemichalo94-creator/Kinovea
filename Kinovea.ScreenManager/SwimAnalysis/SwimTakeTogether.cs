@@ -1123,6 +1123,9 @@ namespace Kinovea.ScreenManager
         private static readonly Dictionary<string, string> triggered = new Dictionary<string, string>();
         private static readonly Dictionary<string, KeyValuePair<DateTime, SwimSensorClicks>> clicksRead = new Dictionary<string, KeyValuePair<DateTime, SwimSensorClicks>>(StringComparer.OrdinalIgnoreCase);
 
+        // (2.56.15) The recordings (and changes of their clicks) looked at for a PDF missing in this session.
+        private static readonly HashSet<string> pdfLooked = new HashSet<string>(StringComparer.Ordinal);
+
         /// <summary>(2.56.0) The analysis of the technique rests this long before «όλα μαζί» is made again quietly for its clicks.</summary>
         public static readonly TimeSpan ClicksQuiet = TimeSpan.FromSeconds(8);
 
@@ -1205,7 +1208,17 @@ namespace Kinovea.ScreenManager
 
                     bool wantedAsked;
                     if (!SwimSensorCompanion.RemakeWanted(c, DateTime.UtcNow, ClicksQuiet, out wantedAsked))
+                    {
+                        // (2.56.15) Made with its clicks but without its PDF (a start of 15 m: none before 2.56.15, 14.12.2026): made
+                        // again once for it, quietly.
+                        if (PdfMissing(r.Key, r.Value, c))
+                        {
+                            log.WarnFormat("«All together» of the recording {0} again for its PDF.", r.Key);
+                            Again(r.Key, true, false);
+                        }
+
                         continue;
+                    }
 
                     // Each change of the clicks once (and again when asked after a quiet one).
                     string key = c.Changed + (wantedAsked ? "|asked" : "");
@@ -1229,6 +1242,40 @@ namespace Kinovea.ScreenManager
             {
                 Interlocked.Exchange(ref checkingClicks, 0);
             }
+        }
+
+        /// <summary>
+        /// (2.56.15) A recording with clicks of distances whose «όλα μαζί» was made with them, without its PDF and not made again for it
+        /// with these clicks yet (kept with its log, «pdfFor»: once, a restart of Kinovea included). Each recording and change of its clicks
+        /// looked at once in a session.
+        /// </summary>
+        private static bool PdfMissing(string takeId, string logPath, SwimSensorClicks c)
+        {
+            if (c == null || c.Kind == SwimSensorClicks.KindTurn || c.At.Count == 0 || string.IsNullOrEmpty(c.MadeFor) || string.IsNullOrEmpty(c.Changed) ||
+                string.Equals(c.PdfFor, c.Changed, StringComparison.Ordinal))
+                return false;
+
+            string key = takeId + "|" + c.Changed;
+            lock (locker)
+            {
+                if (!pdfLooked.Add(key))
+                    return false;
+            }
+
+            SwimTake take = SwimGoProTakes.Find(takeId);
+            if (take == null || string.IsNullOrEmpty(take.Together) || !File.Exists(take.Together) || File.Exists(SwimSensorReport.OutputPath(take.Together)))
+                return false;
+
+            string changed = c.Changed;
+            return SwimSensorCompanion.Change(logPath, o =>
+            {
+                Newtonsoft.Json.Linq.JObject clicks = o["clicks"] as Newtonsoft.Json.Linq.JObject;
+                if (clicks == null)
+                    return false;
+
+                clicks["pdfFor"] = changed;
+                return true;
+            });
         }
 
         /// <summary>(2.56.0) The videos replaced by the ones made for the clicks, and their PDF, deleted once nothing has them open (10 min at most).</summary>

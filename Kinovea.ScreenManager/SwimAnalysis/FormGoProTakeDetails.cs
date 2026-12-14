@@ -45,6 +45,10 @@ namespace Kinovea.ScreenManager
         private readonly TextBox tbRoot = new TextBox();
         private readonly Label lblPreview = new Label();
         private readonly List<Control> raceOnly = new List<Control>();
+
+        // (2.56.15) The style of a start or a turn (a race: in its event): freestyle, backstroke, breaststroke, butterfly (SwimPresets.Styles).
+        private readonly RadioButton[] rbStyles = new RadioButton[4];
+        private readonly List<Control> attemptOnly = new List<Control>();
         private readonly ListBox lbQueue = new ListBox();
         private readonly CheckBox cbQueueEnter = new CheckBox();
         private readonly Label lblQueueCount = new Label();
@@ -117,6 +121,25 @@ namespace Kinovea.ScreenManager
             }
 
             AddRow(table, SwimLang.T("Τι γράφεις"), kinds);
+
+            // (2.56.15) The style of a start or a turn, chosen before the recording (attempts of breaststroke kept as freestyle,
+            // 14.12.2026): the style of the event (hidden for them) follows it.
+            FlowLayoutPanel styles = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+            string[] styleNames = { SwimLang.T("Ελεύθερο"), SwimLang.T("Ύπτιο"), SwimLang.T("Πρόσθιο"), SwimLang.T("Πεταλούδα") };
+            for (int k = 0; k < rbStyles.Length; k++)
+            {
+                int index = k;
+                RadioButton rb = new RadioButton { Text = styleNames[k], AutoSize = true, Margin = new Padding(0, 3, 18, 3) };
+                rb.CheckedChanged += (s, e) =>
+                {
+                    if (rb.Checked && !updating && cmbStyle.Items.Count > index)
+                        cmbStyle.SelectedIndex = index;
+                };
+                rbStyles[k] = rb;
+                styles.Controls.Add(rb);
+            }
+
+            attemptOnly.Add(AddRow(table, SwimLang.T("Στυλ"), styles));
 
             // The athlete: the list of the registry (KOE App), or a name.
             tbSearch.Width = 440;
@@ -200,6 +223,13 @@ namespace Kinovea.ScreenManager
             eventPanel.Controls.Add(cmbRound);
             cmbDistance.SelectedIndexChanged += (s, e) => FieldsChanged();
             cmbStyle.SelectedIndexChanged += (s, e) => FieldsChanged();
+            cmbStyle.SelectedIndexChanged += (s, e) =>
+            {
+                // (2.56.15) The buttons of the style of a start or a turn as the event says it.
+                int i = cmbStyle.SelectedIndex;
+                if (i >= 0 && i < rbStyles.Length && !rbStyles[i].Checked)
+                    rbStyles[i].Checked = true;
+            };
             cmbRound.TextChanged += (s, e) => FieldsChanged();
             raceOnly.Add(AddRow(table, SwimLang.T("Αγώνισμα · φάση"), eventPanel));
 
@@ -305,6 +335,17 @@ namespace Kinovea.ScreenManager
                 string distance = details.Relay && details.Distance % 4 == 0 ? "4x" + (details.Distance / 4).ToString(CultureInfo.InvariantCulture) : details.Distance.ToString(CultureInfo.InvariantCulture);
                 cmbDistance.SelectedItem = cmbDistance.Items.Cast<object>().FirstOrDefault(i => (string)i == distance) ?? cmbDistance.Items[1];
                 cmbStyle.SelectedIndex = Math.Max(0, Array.IndexOf(SwimPresets.Styles, details.Style));
+
+                // (2.56.15) A start or a turn: one of the four (a medley is for a race), freestyle when none.
+                int style = Array.IndexOf(SwimPresets.Styles, details.Style);
+                if (details.Kind != SwimTakeDetails.KindRace && (style < 0 || style >= rbStyles.Length))
+                {
+                    style = 0;
+                    cmbStyle.SelectedIndex = 0;
+                }
+
+                for (int k = 0; k < rbStyles.Length; k++)
+                    rbStyles[k].Checked = k == style;
                 cmbRound.Text = details.Round ?? "";
                 nudHeat.Value = Math.Max(0, Math.Min(99, details.Heat));
                 nudLane.Value = Math.Max(0, Math.Min(10, details.Lane));
@@ -368,6 +409,18 @@ namespace Kinovea.ScreenManager
                 if (label != null)
                     label.Visible = race;
             }
+
+            // (2.56.15) The style of a start or a turn in its own row (a race: in its event); a medley of a race is freestyle for them.
+            foreach (Control c in attemptOnly)
+            {
+                c.Visible = !race;
+                Control label = table != null ? table.GetControlFromPosition(0, table.GetRow(c)) : null;
+                if (label != null)
+                    label.Visible = !race;
+            }
+
+            if (!race && cmbStyle.Items.Count > 0 && (cmbStyle.SelectedIndex < 0 || cmbStyle.SelectedIndex >= rbStyles.Length))
+                cmbStyle.SelectedIndex = 0;
 
             // (2.22.0) A race is never a continuous recording.
             queuePanel.Enabled = !race;

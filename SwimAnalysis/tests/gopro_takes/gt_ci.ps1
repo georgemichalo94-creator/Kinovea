@@ -480,11 +480,18 @@ function DeckPicture([string]$file, [int]$w, [int]$h) {
     $deck.Rebuild()
     $deck.Draw($g, [System.Drawing.Rectangle]::new(0, 0, $w, $h))
     if ($out) { $bmp.Save([System.IO.Path]::Combine($out, $file), [System.Drawing.Imaging.ImageFormat]::Png) }
-    return @{ Next = $deck.PartPlace(0); Details = $deck.PartPlace(1); Fold = $deck.PartPlace(2); Sensor = $deck.PartPlace(3); Pdf = $deck.PartPlace(7); Takes = $deck.PartPlace(8); Row0 = $deck.PartPlace(100); Row2 = $deck.PartPlace(102) }
+    return @{ Next = $deck.PartPlace(0); Details = $deck.PartPlace(1); Fold = $deck.PartPlace(2); Sensor = $deck.PartPlace(3); Pdf = $deck.PartPlace(7); Takes = $deck.PartPlace(8); Row0 = $deck.PartPlace(100); Row2 = $deck.PartPlace(102); Style0 = $deck.PartPlace(9); Style3 = $deck.PartPlace(12) }
   } finally { $g.Dispose(); $bmp.Dispose(); $deck.Dispose() }
 }
 $p = DeckPicture 'gt_deck.png' 1880 370
 Check (-not $p.Next.IsEmpty -and -not $p.Details.IsEmpty -and -not $p.Row0.IsEmpty -and -not $p.Row2.IsEmpty -and -not $p.Fold.IsEmpty -and -not $p.Sensor.IsEmpty -and -not $p.Pdf.IsEmpty -and -not $p.Takes.IsEmpty) 'the panel of the athlete: «⏭ Επόμενος αθλητής», the details, the order, the sensor, the files of the last recording, folding'
+# (2.56.15) The style before the recording: four buttons under the athlete, the one of the next recordings lit (breaststroke here).
+Check (-not $p.Style0.IsEmpty -and -not $p.Style3.IsEmpty -and $p.Style3.Left -gt $p.Style0.Right) ('the four buttons of the style under the athlete: ' + $p.Style0 + ' … ' + $p.Style3)
+$takesT::SetStyle('br')
+$styleNext = $takesT::Next.Style
+$p = DeckPicture 'gt_deck_style.png' 1880 370
+$takesT::SetStyle('fs')
+Check ($styleNext -eq 'br' -and $takesT::Next.Style -eq 'fs' -and -not $p.Style0.IsEmpty) ('a button of the style: the next recordings in it (' + $styleNext + ', then ' + $takesT::Next.Style + ')')
 $msg = ''
 Check ($takesT::SetCurrent(2, [ref]$msg) -and $takesT::Next.Athlete -eq 'Αθλήτρια Δείγμα Β' -and $takesT::Next.Current -eq 2) ('a double click on a name of the order: ' + $msg)
 $null = $takesT::SetCurrent(0, [ref]$msg)

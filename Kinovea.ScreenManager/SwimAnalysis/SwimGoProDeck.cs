@@ -28,7 +28,10 @@ namespace Kinovea.ScreenManager
     public sealed class SwimGoProDeck : Control
     {
         public const int PartNext = 0, PartDetails = 1, PartFold = 2, PartSensor = 3, PartAutoResults = 4, PartAutoVideos = 5,
-            PartTogether = 6, PartPdf = 7, PartTakes = 8, PartCount = 9;
+            PartTogether = 6, PartPdf = 7, PartTakes = 8, PartStyle = 9, PartCount = 13;
+
+        /// <summary>(2.56.15) The styles of the buttons PartStyle … PartStyle + 3, in their order.</summary>
+        private static readonly string[] DeckStyles = { "fs", "bk", "br", "fly" };
 
         /// <summary>The rows of the order are the parts from here on (RowPart + their index in the order).</summary>
         public const int RowPart = 100;
@@ -51,6 +54,9 @@ namespace Kinovea.ScreenManager
             public string Pdf = "";
             public double Making = -1;
             public string Problem = "";
+
+            /// <summary>(2.56.15) Its style (shown in its row).</summary>
+            public string Style = "";
         }
 
         /// <summary>What the panel shows, read on the thread of the window.</summary>
@@ -177,6 +183,7 @@ namespace Kinovea.ScreenManager
         {
             Attempt a = new Attempt { Number = number, Id = t.Id ?? "", Start = t.Start };
             a.Name = t.Details != null ? (t.Details.SwimmerName ?? "") : "";
+            a.Style = t.Details != null && !t.Details.IsRace ? (t.Details.Style ?? "") : "";
             a.Open = t.Stop == DateTime.MinValue || t.Stop < t.Start;
             if (!a.Open)
                 a.Seconds = (t.Stop - t.Start).TotalSeconds;
@@ -381,17 +388,34 @@ namespace Kinovea.ScreenManager
                 bool open = st.Recording && st.Day.Count > 0 && st.Day[st.Day.Count - 1].Open;
                 int number = open ? st.Day.Count : st.Day.Count + 1;
                 string ordinal = SwimLang.Ordinal(number);
-                string chip = SwimLang.Upper(d.KindName + " · " + SwimLang.F($"{ordinal} προσπάθεια"));
+                // (2.56.15) With its style: «ΕΚΚΙΝΗΣΗ ΠΡΟΣΘΙΟ · 3Η ΠΡΟΣΠΑΘΕΙΑ».
+                string chip = SwimLang.Upper(d.KindName + " " + StyleWord(d.Style) + " · " + SwimLang.F($"{ordinal} προσπάθεια"));
                 Font chipFont = SwimCaptureWall.Display(9.5f);
-                float chipWidth = Math.Min(width * 0.55f, SwimTheme.TrackedWidth(g, chip, chipFont, 0.1f) + 26 * s);
+                float chipWidth = Math.Min(width * 0.7f, SwimTheme.TrackedWidth(g, chip, chipFont, 0.1f) + 26 * s);
                 RectangleF chipBox = new RectangleF(left, y, chipWidth, 28 * s);
                 Color chipInk = open ? SwimTheme.Red : SwimTheme.Amber;
                 SwimTheme.FillRounded(g, open ? Color.FromArgb(70, 120, 20, 28) : SwimTheme.AmberDark, chipBox, 4 * s);
                 SwimTheme.DrawRounded(g, chipInk, chipBox, 4 * s);
                 SwimTheme.CapsIn(g, chip, chipFont, chipInk, RectangleF.Inflate(chipBox, -10 * s, 0), StringAlignment.Center, 0.1f);
-                string say = open ? SwimLang.F($"γράφει τώρα η {ordinal} του σήμερα") : SwimLang.F($"η επόμενη εγγραφή είναι η {ordinal} του σήμερα");
-                Line(g, say, text, open ? SwimTheme.Red : SwimTheme.Dim, new RectangleF(chipBox.Right + 12 * s, y, width - chipWidth - 12 * s, 28 * s));
-                y += 40 * s;
+
+                // (2.56.15) The style of the attempts from now on: one click before the recording (attempts of breaststroke kept as
+                // freestyle, 14.12.2026); while the cameras record, the recording open takes it too. In a row of its own when two
+                // attempts of the day still fit under it, else beside the chip (in the place of «η επόμενη εγγραφή…», which the chip says).
+                RectangleF beside = new RectangleF(chipBox.Right + 12 * s, y, Math.Max(0, left + width - chipBox.Right - 12 * s), 28 * s);
+                bool ownRow = buttonTop - 8 * s - (y + 38 * s + 32 * s + 20 * s) >= 2 * 22 * s || StylesWidth(g, true, s) > beside.Width;
+                if (ownRow)
+                {
+                    string say = open ? SwimLang.F($"γράφει τώρα η {ordinal} του σήμερα") : SwimLang.F($"η επόμενη εγγραφή είναι η {ordinal} του σήμερα");
+                    Line(g, say, text, open ? SwimTheme.Red : SwimTheme.Dim, beside);
+                    y += 38 * s;
+                    DrawStyles(g, new RectangleF(left, y, width, 28 * s), d.Style, next, s);
+                    y += 32 * s;
+                }
+                else
+                {
+                    DrawStyles(g, beside, d.Style, next, s);
+                    y += 38 * s;
+                }
 
                 // The attempts of the day, the last ones when they do not all fit.
                 SwimTheme.CapsIn(g, SwimLang.Upper(SwimLang.T("Σήμερα")), SwimCaptureWall.Display(8.5f), SwimTheme.Faint, new RectangleF(left, y, width, 18 * s));
@@ -425,7 +449,7 @@ namespace Kinovea.ScreenManager
                         Attempt a = st.Day[i];
                         bool now = a.Open && st.Recording && i == st.Day.Count - 1;
                         Color ink = now ? SwimTheme.Red : (Complete(a) ? SwimTheme.Text : SwimTheme.Dim);
-                        Line(g, RowText(a, now), text, ink, new RectangleF(left, y, width, rowHeight));
+                        DrawRow(g, a, now, text, ink, new RectangleF(left, y, width, rowHeight), s);
                         y += rowHeight;
                     }
                 }
@@ -456,7 +480,7 @@ namespace Kinovea.ScreenManager
 
             RectangleF db = new RectangleF(detailsLeft, buttonTop, left + width - detailsLeft, buttonHeight);
             next[PartDetails] = db;
-            DrawBig(g, db, SwimLang.T("Στοιχεία · σειρά"), SwimLang.T("αθλητές, στροφή / εκκίνηση"), hover == PartDetails, s);
+            DrawBig(g, db, SwimLang.T("Στοιχεία · σειρά"), SwimLang.T("αθλητές, στροφή / εκκίνηση, στυλ"), hover == PartDetails, s);
         }
 
         private void DrawOrder(Graphics g, RectangleF c, State st, List<KeyValuePair<int, RectangleF>> nextRows, float s)
@@ -892,6 +916,98 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>An attempt of the day: its place, its time, how long, where its files are.</summary>
+        /// <summary>
+        /// (2.56.15) The four styles in a row (the one of the next recordings lit), their parts PartStyle … PartStyle + 3; their short
+        /// names when the row is narrow.
+        /// </summary>
+        private void DrawStyles(Graphics g, RectangleF row, string style, RectangleF[] next, float s)
+        {
+            string now = string.IsNullOrEmpty(style) ? "fs" : style;
+            float labelWidth = 50 * s;
+            SwimTheme.CapsIn(g, SwimLang.Upper(SwimLang.T("Στυλ")), SwimCaptureWall.Display(8.5f), SwimTheme.Faint, new RectangleF(row.Left, row.Top, labelWidth, row.Height),
+                StringAlignment.Near, 0.12f);
+            Font font = SwimTheme.Ui(10f, FontStyle.Regular), bold = SwimTheme.Ui(10f, FontStyle.Bold);
+            string[] names = StyleNames(StylesWidth(g, false, s) > row.Width);
+
+            float x = row.Left + labelWidth;
+            for (int k = 0; k < DeckStyles.Length; k++)
+            {
+                bool on = DeckStyles[k] == now;
+                int part = PartStyle + k;
+                bool hot = hover == part;
+                RectangleF b = new RectangleF(x, row.Top, SwimTheme.TrackedWidth(g, names[k], bold, 0) + 24 * s, row.Height);
+                next[part] = b;
+                SwimTheme.FillRounded(g, on ? SwimTheme.AmberDark : (hot ? SwimTheme.RaisedHover : SwimTheme.Raised), b, 4 * s);
+                SwimTheme.DrawRounded(g, on ? SwimTheme.Amber : (hot ? SwimTheme.Accent : SwimTheme.Border), b, 4 * s);
+                Line(g, names[k], on ? bold : font, on ? SwimTheme.Amber : (hot ? SwimTheme.Text : SwimTheme.Dim), b, StringAlignment.Center);
+                x = b.Right + 6 * s;
+            }
+        }
+
+        /// <summary>(2.56.15) How wide the row of the styles is, with their whole or their short names.</summary>
+        private static float StylesWidth(Graphics g, bool shortly, float s)
+        {
+            Font bold = SwimTheme.Ui(10f, FontStyle.Bold);
+            float need = 50 * s;
+            foreach (string name in StyleNames(shortly))
+                need += SwimTheme.TrackedWidth(g, name, bold, 0) + 24 * s + 6 * s;
+            return need;
+        }
+
+        private static string[] StyleNames(bool shortly)
+        {
+            return shortly ? new[] { SwimLang.T("Ελ."), SwimLang.T("Υπ."), SwimLang.T("Πρ."), SwimLang.T("Πετ.") }
+                : new[] { SwimLang.T("Ελεύθερο"), SwimLang.T("Ύπτιο"), SwimLang.T("Πρόσθιο"), SwimLang.T("Πεταλούδα") };
+        }
+
+        /// <summary>(2.56.15) A style in a word, small letters («πρόσθιο»); freestyle when none.</summary>
+        private static string StyleWord(string style)
+        {
+            switch (style)
+            {
+                case "bk": return SwimLang.T("ύπτιο");
+                case "br": return SwimLang.T("πρόσθιο");
+                case "fly": return SwimLang.T("πεταλούδα");
+                default: return SwimLang.T("ελεύθερο");
+            }
+        }
+
+        /// <summary>(2.56.15) A row of an attempt of the day, its style in amber after its time (the parts of RowText, each in its place).</summary>
+        private static void DrawRow(Graphics g, Attempt a, bool now, Font font, Color ink, RectangleF box, float s)
+        {
+            if (a.Style.Length == 0)
+            {
+                Line(g, RowText(a, now), font, ink, box);
+                return;
+            }
+
+            List<string> parts = new List<string>();
+            if (now)
+            {
+                parts.Add(SwimLang.T("γράφει τώρα…"));
+            }
+            else
+            {
+                if (a.Seconds >= 0)
+                    parts.Add(Seconds(a.Seconds));
+                parts.AddRange(Statuses(a));
+            }
+
+            string head = SwimLang.Ordinal(a.Number) + "  " + a.Start.ToString("HH:mm", CultureInfo.InvariantCulture) + "  ·  ";
+            string word = StyleWord(a.Style);
+            string rest = parts.Count > 0 ? "  ·  " + string.Join("  ·  ", parts) : "";
+            float x = box.Left;
+            Line(g, head, font, ink, new RectangleF(x, box.Top, box.Right - x, box.Height));
+            x += SwimTheme.TrackedWidth(g, head, font, 0);
+            if (x + 8 * s >= box.Right)
+                return;
+
+            Line(g, word, font, now ? ink : SwimTheme.Amber, new RectangleF(x, box.Top, box.Right - x, box.Height));
+            x += SwimTheme.TrackedWidth(g, word, font, 0);
+            if (rest.Length > 0 && x + 8 * s < box.Right)
+                Line(g, rest, font, ink, new RectangleF(x, box.Top, box.Right - x, box.Height));
+        }
+
         private static string RowText(Attempt a, bool now)
         {
             List<string> parts = new List<string>();
@@ -1031,6 +1147,11 @@ namespace Kinovea.ScreenManager
                 case PartTogether: return SwimLang.T("Ανοίγει το «όλα μαζί» της τελευταίας εγγραφής στο παράθυρο «Προβολή Swim» του Kinovea.");
                 case PartPdf: return SwimLang.T("Ανοίγει το PDF της τελευταίας εγγραφής.");
                 case PartTakes: return SwimLang.T("Οι εγγραφές και τα βίντεό τους (από τις κάρτες ή με Wi-Fi).");
+                case PartStyle:
+                case PartStyle + 1:
+                case PartStyle + 2:
+                case PartStyle + 3:
+                    return SwimLang.T("Το στυλ των επόμενων προσπαθειών (και αυτής που γράφεται τώρα).");
                 default: return null;
             }
         }
@@ -1132,6 +1253,12 @@ namespace Kinovea.ScreenManager
                     break;
                 case PartTakes:
                     FormGoProTransfer.ShowWindow(FindForm());
+                    break;
+                case PartStyle:
+                case PartStyle + 1:
+                case PartStyle + 2:
+                case PartStyle + 3:
+                    SwimGoProTakes.SetStyle(DeckStyles[part - PartStyle]);
                     break;
             }
 

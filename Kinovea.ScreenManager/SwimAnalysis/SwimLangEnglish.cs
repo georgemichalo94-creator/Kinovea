@@ -3988,6 +3988,28 @@ namespace Kinovea.ScreenManager
             { "Αυτή η καταγραφή", "This recording" },
             { "Στα γραφήματα", "On the charts" },
             { "αυτή", "this one" },
+            // (2.56.15) The PDF of a start of 15 m; the style chosen before the recording.
+            { "{0} μ.", "{0} m" },
+            { "σήμα → {0} μ. (κεφάλι)", "signal → {0} m (head)" },
+            { "πρώτη κίνηση → {0} μ. (κεφάλι)", "first movement → {0} m (head)" },
+            { "σήμα, αντίδραση, είσοδος, έξοδος, χεριές, συχνότητα, ρολάρισμα.", "signal, reaction, entry, breakout, strokes, rate, roll." },
+            { "Από το βίντεο:", "From the video:" },
+            { "{0} μ. (τα κλικ των αποστάσεων).", "{0} m (the clicks of the distances)." },
+            { "ό,τι είναι ανάμεσα στα κλικ", "what lies between the clicks" },
+            { "{0} μ., αντίδραση, υποβρύχια σε s (· κτυπήματα)  ·  έξοδος, μήκος κύκλου σε m  ·  ταχύτητα σε m/s  ·  συχνότητα σε κύκλους/λεπτό", "{0} m, reaction, underwater in s (· kicks)  ·  breakout, cycle length in m  ·  speed in m/s  ·  rate in cycles/minute" },
+            { "από το σήμα ως τα {0} μ.", "from the signal to {0} m" },
+            { "από την πρώτη κίνηση ως τα {0} μ.", "from the first movement to {0} m" },
+            { "{0} μ. ανά προσπάθεια", "{0} m of each attempt" },
+            { "Ελεύθερο", "Freestyle" },
+            { "Ύπτιο", "Backstroke" },
+            { "Πρόσθιο", "Breaststroke" },
+            { "Πεταλούδα", "Butterfly" },
+            { "Ελ.", "Free" },
+            { "Υπ.", "Back" },
+            { "Πρ.", "Breast" },
+            { "Πετ.", "Fly" },
+            { "αθλητές, στροφή / εκκίνηση, στυλ", "athletes, turn / start, style" },
+            { "Το στυλ των επόμενων προσπαθειών (και αυτής που γράφεται τώρα).", "The style of the next attempts (and of the one recording now)." },
         };
     }
 }

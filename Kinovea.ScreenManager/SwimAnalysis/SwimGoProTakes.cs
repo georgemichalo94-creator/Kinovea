@@ -615,6 +615,40 @@ namespace Kinovea.ScreenManager
             RaiseChanged();
         }
 
+        /// <summary>
+        /// (2.56.15) The style of the attempts from now on, chosen before the recording (attempts of breaststroke kept as freestyle,
+        /// 14.12.2026): the next recordings; while the cameras record, the recording open too (the companion of its log is written from it
+        /// when the log comes down). Not for a race (its style is the one of its event).
+        /// </summary>
+        public static void SetStyle(string style)
+        {
+            if (string.IsNullOrEmpty(style))
+                return;
+
+            bool recording = AnyRecording();
+            lock (locker)
+            {
+                if (Data.Next.IsRace)
+                    return;
+
+                Data.Next.Style = style;
+                if (recording)
+                {
+                    SwimTake open = Data.Takes.Where(t => !t.IsPart && t.Stop == DateTime.MinValue).OrderByDescending(t => t.Start).FirstOrDefault();
+                    if (open != null && open.Details != null && !open.Details.IsRace)
+                    {
+                        open.Details.Style = style;
+                        foreach (SwimTake part in Data.Takes.Where(t => t.ParentId == open.Id && t.Details != null))
+                            part.Details.Style = style;
+                    }
+                }
+            }
+
+            log.InfoFormat("The style of the next recordings: {0}{1}.", style, recording ? " (and of the one recording now)" : "");
+            Save();
+            RaiseChanged();
+        }
+
         /// <summary>The folder where the videos go (their session folders inside it). "" until chosen.</summary>
         public static string Root
         {

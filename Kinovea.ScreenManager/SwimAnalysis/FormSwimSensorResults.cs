@@ -1064,6 +1064,13 @@ namespace Kinovea.ScreenManager
                 SwimSensorCompanion.Change(m.Path, o =>
                 {
                     o["style"] = next;
+
+                    // (2.56.15) «Όλα μαζί» and its PDF made again for it by themselves (they go by the style: the cycles of a breaststroke),
+                    // as for a change of the clicks.
+                    Newtonsoft.Json.Linq.JObject clicks = o["clicks"] as Newtonsoft.Json.Linq.JObject;
+                    Newtonsoft.Json.Linq.JArray at = clicks != null ? clicks["at"] as Newtonsoft.Json.Linq.JArray : null;
+                    if (at != null && at.Count > 0)
+                        clicks["changed"] = SwimSensorClicks.Now();
                     return true;
                 });
             log.WarnFormat("The style of a recording changed from {0} to {1} in the window of the sensor.", now, next);
