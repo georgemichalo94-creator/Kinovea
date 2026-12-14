@@ -2740,12 +2740,13 @@ namespace Kinovea.ScreenManager
             }
         }
 
-        /// <summary>The roll of the pelvis (left +, right −) on the time of the video.</summary>
+        /// <summary>The roll of the pelvis (left +, right −) on the time of the video. (2.56.14) No lines of the distances on a low card.</summary>
         private void DrawRoll(Graphics g, RectangleF box, bool big)
         {
+            bool splitsOn = !big && box.Height >= 140;
             string rollLegend = !double.IsNaN(a.RollLeft) && !double.IsNaN(a.RollRight) ? SwimLang.T("αριστερά") + " " + Math.Round(a.RollLeft).ToString(CultureInfo.InvariantCulture) + "°  ·  " + SwimLang.T("δεξιά") + " " + Math.Round(a.RollRight).ToString(CultureInfo.InvariantCulture) + "°" : null;
             roll = ChartStill(g, box, big ? SwimLang.T("ΡΟΛΑΡΙΣΜΑ") : SwimLang.T("Ρολάρισμα λεκάνης"), "°", rollLegend, -50, 50, 50,
-                v => v > 0 ? "+" + v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0", CultureInfo.InvariantCulture), true, big, !big);
+                v => v > 0 ? "+" + v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0", CultureInfo.InvariantCulture), true, big, splitsOn);
             foreach (SwimSensorOther o in others)
             {
                 SwimSensorOther oo = o;
