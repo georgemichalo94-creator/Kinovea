@@ -308,6 +308,60 @@ public static class SynthSwim
     }
 
     /// <summary>
+    /// (2.56.11) The same attempt with 4 s more before it, the log started while the swimmer still moved (14.12.2026: on the way to the
+    /// block): the sensor tilted 60° about its x, turned back over a second, then still. The orientation is taken at the stillness
+    /// before the start (before 2.56.11 at the first sample: 60° off, gravity in the forward acceleration).
+    /// </summary>
+    public static SwimImuAnalysis RunWalkedBefore(SynthAttempt s)
+    {
+        double fs = 208.0;
+        int pre = (int)(4.0 * fs);
+        int n = s.T.Length;
+        double[] t = new double[pre + n];
+        float[] acc = new float[3 * (pre + n)], gyro = new float[3 * (pre + n)];
+        double[] a0 = new double[3];
+        for (int i = 0; i < 50; i++)
+            for (int k = 0; k < 3; k++)
+                a0[k] += s.Acc[3 * i + k] / 50.0;
+        for (int i = 0; i < pre; i++)
+        {
+            double x = -4.0 + i / fs;
+            double th = x < -3.0 ? 60 : (x < -2.0 ? 60 * (-2.0 - x) : 0);
+            double c = Math.Cos(th * Math.PI / 180), sn = Math.Sin(th * Math.PI / 180);
+            t[i] = x;
+            acc[3 * i] = (float)a0[0];
+            acc[3 * i + 1] = (float)(c * a0[1] + sn * a0[2]);
+            acc[3 * i + 2] = (float)(-sn * a0[1] + c * a0[2]);
+            gyro[3 * i] = (float)(x >= -3.0 && x < -2.0 ? -60 : 0);
+        }
+
+        Array.Copy(s.T, 0, t, pre, n);
+        Array.Copy(s.Acc, 0, acc, 3 * pre, 3 * n);
+        Array.Copy(s.Gyro, 0, gyro, 3 * pre, 3 * n);
+        SwimImuRecording rec = new SwimImuRecording { Time = t, Acc = acc, Gyro = gyro, Stream = "MeasIMU6" };
+        List<KeyValuePair<double, double>> splits = new List<KeyValuePair<double, double>>(s.Splits);
+        splits.Add(new KeyValuePair<double, double>(s.Touch, 24.3));
+        return SwimImuAnalysis.Analyze(rec, "fs", s.Signal, splits, double.NaN);
+    }
+
+    /// <summary>
+    /// (2.56.11) The start after a horn (SwimTakeTogether.StartFollows): yes at the horn of the dive; no 6 s later (swimming before
+    /// it), none at 0.3 s (still before and after). "" when so, else what was not.
+    /// </summary>
+    public static string StartChecks(SynthAttempt s)
+    {
+        SwimImuRecording rec = new SwimImuRecording { Time = s.T, Acc = s.Acc, Gyro = s.Gyro, Stream = "MeasIMU6" };
+        List<string> bad = new List<string>();
+        if (!SwimTakeTogether.StartFollows(rec, s.Signal))
+            bad.Add("no start after the horn");
+        if (SwimTakeTogether.StartFollows(rec, s.Signal + 6.0))
+            bad.Add("a start taken in the swim");
+        if (SwimTakeTogether.StartFollows(rec, 0.3))
+            bad.Add("a start taken with the swimmer still");
+        return string.Join("; ", bad);
+    }
+
+    /// <summary>
     /// The sensor on the swim of a video (SwimSensorTrack): the video starts its time at the horn (a dive) or at the end of the push (from
     /// the water), its entry and its distances marked there; the clock of the sensor is set on the swim by itself.
     /// </summary>
@@ -1082,6 +1136,17 @@ public static class SynthSwim
     }
 }
 '@
+
+  # (2.56.11) The log started while the swimmer still moved (14.12.2026): the orientation from the stillness before the start; the
+  # start of the swimmer after a horn (the horn heard is taken by it, and the lateness of the speaker learned only from it).
+  try {
+    $sw0 = [SynthSwim]::Make($false, 4, 0.7, [double[]]@(0.0, 0.0, 0.0))
+    $anW = [SynthSwim]::RunWalkedBefore($sw0)
+    $rmsW = [SynthSwim]::SpeedRms($sw0, $anW)
+    Check ($rmsW -lt 0.09) ('a log started 4 s before the stillness (the sensor tilted 60° and turned back): the speed within ' + (R2 $rmsW) + ' m/s of the truth (rms)')
+    $startBad = [SynthSwim]::StartChecks($sw0)
+    Check ($startBad -eq '') ('the start after a horn: ' + $(if ($startBad -eq '') { 'at the horn of the dive, not in the swim, not with the swimmer still' } else { $startBad }))
+  } catch { Check $false ('the orientation from the stillness, the start after a horn: ' + (Cause $_.Exception)) }
 
   foreach ($case in @(@{ name = 'a dive, a steady gyroscope'; push = $false; seed = 4; yaw = 0.7; drift = @(0.0, 0.0, 0.0) },
                       @{ name = 'a dive, its gyroscope drifting 0.3 °/s'; push = $false; seed = 9; yaw = -2.0; drift = @(0.3, -0.3, 0.3) },

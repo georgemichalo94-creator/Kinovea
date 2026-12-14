@@ -250,11 +250,11 @@ namespace Kinovea.ScreenManager
                         {
                             long clock = (utc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).Ticks / 10;
                             long micros = (utc.AddTicks((long)Math.Round(track.HornShift * TimeSpan.TicksPerSecond)) - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).Ticks / 10;
-                            double? s = rec.SecondsOfUtc(micros), c = rec.SecondsOfUtc(clock);
-                            if (s.HasValue && c.HasValue)
+                            double? s = rec.SecondsOfUtc(micros), saidAt = rec.SecondsOfUtc(clock);
+                            if (s.HasValue && saidAt.HasValue)
                             {
                                 track.Horns.Add(s.Value);
-                                track.ClockHorns.Add(c.Value);
+                                track.ClockHorns.Add(saidAt.Value);
                             }
                         }
                     }
