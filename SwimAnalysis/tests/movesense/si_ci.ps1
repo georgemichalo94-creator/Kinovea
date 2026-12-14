@@ -344,6 +344,21 @@ public static class SynthSwim
         return SwimImuAnalysis.Analyze(rec, "fs", s.Signal, splits, double.NaN);
     }
 
+    /// <summary>(2.56.11) SpeedRms by the times of the truth (an analysis of a recording with samples before those of the attempt).</summary>
+    public static double SpeedRmsAtTimes(SynthAttempt s, SwimImuAnalysis a)
+    {
+        double from = !double.IsNaN(s.Entry) ? s.Entry : s.Reaction + 0.4, sum = 0;
+        int c = 0;
+        for (int i = 0; i < s.T.Length; i++)
+        {
+            if (s.T[i] < from || s.T[i] > s.Touch) continue;
+            double d = a.SpeedAt(s.T[i]) - s.V[i];
+            sum += d * d;
+            c++;
+        }
+        return c > 0 ? Math.Sqrt(sum / c) : double.NaN;
+    }
+
     /// <summary>
     /// (2.56.11) The start after a horn (SwimTakeTogether.StartFollows): yes at the horn of the dive; no 6 s later (swimming before
     /// it), none at 0.3 s (still before and after). "" when so, else what was not.
@@ -1142,7 +1157,7 @@ public static class SynthSwim
   try {
     $sw0 = [SynthSwim]::Make($false, 4, 0.7, [double[]]@(0.0, 0.0, 0.0))
     $anW = [SynthSwim]::RunWalkedBefore($sw0)
-    $rmsW = [SynthSwim]::SpeedRms($sw0, $anW)
+    $rmsW = [SynthSwim]::SpeedRmsAtTimes($sw0, $anW)
     Check ($rmsW -lt 0.09) ('a log started 4 s before the stillness (the sensor tilted 60° and turned back): the speed within ' + (R2 $rmsW) + ' m/s of the truth (rms)')
     $startBad = [SynthSwim]::StartChecks($sw0)
     Check ($startBad -eq '') ('the start after a horn: ' + $(if ($startBad -eq '') { 'at the horn of the dive, not in the swim, not with the swimmer still' } else { $startBad }))
