@@ -2658,10 +2658,9 @@ namespace Kinovea.ScreenManager
                             // The numbers with a point, as on «όλα μαζί» and its PDF (this thread has the culture of Windows).
                             string secs = (last.Sensor - z).ToString("0.00", CultureInfo.InvariantCulture);
                             string top = a.MaxSpeed.ToString("0.00", CultureInfo.InvariantCulture);
-                            string error = a.SpeedError.ToString("0.00", CultureInfo.InvariantCulture);
                             r = SwimLang.F($"{where} σε {secs} s · μέγιστη {top} m/s");
                             note = !fromHorn ? SwimLang.T("χωρίς κόρνα: οι χρόνοι από την πρώτη κίνηση") :
-                                double.IsNaN(a.SpeedError) ? SwimLang.T("ταχύτητα δεμένη στα κλικ") : SwimLang.F($"ταχύτητα δεμένη στα κλικ ± {error} m/s");
+                                SwimLang.T("ταχύτητα δεμένη στα κλικ");
                         }
                     }
                 }

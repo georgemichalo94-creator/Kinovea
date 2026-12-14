@@ -572,7 +572,6 @@ namespace Kinovea.ScreenManager
             b.Append("<div class=\"note\">").Append(E(r.Equipment + (r.Video.Length > 0 ? "  ·  " + SwimLang.T("βίντεο") + ": " + r.Video : ""))).Append("</div>");
 
             string diff = !double.IsNaN(a.RollLeft) && !double.IsNaN(a.RollRight) ? "· " + SwimLang.T("διαφορά") + " " + Num(Math.Abs(Math.Round(a.RollLeft) - Math.Round(a.RollRight)), "0") + "°" : null;
-            string band = !double.IsNaN(a.SpeedError) ? "± " + Num(a.SpeedError, "0.00") : null;
             b.Append("<div class=\"cols\"><div>").Append(Sec(SwimLang.T("Εκκίνηση & υποβρύχια")))
                 .Append(Kv(SwimLang.T("Αντίδραση"), Num(at.Reaction, "0.00"), "s"))
                 .Append(Kv(SwimLang.T("Είσοδος στο νερό"), Num(at.Entry, "0.00"), "s"))
@@ -580,7 +579,7 @@ namespace Kinovea.ScreenManager
                 .Append(Kv(SwimLang.T("Υποβρύχια"), Num(at.Under, "0.00"), "s", false, at.Kicks > 0 ? "· " + at.Kicks.ToString(ci) + " " + SwimLang.T("κτυπήματα") : null))
                 .Append(Kv(SwimLang.T("Έξοδος στα"), Num(at.BreakoutAt, "0.0"), "m", true))
                 .Append("</div><div>").Append(Sec(SwimLang.T("Κολύμβηση")))
-                .Append(Kv(SwimLang.T("Ταχύτητα"), Num(at.SwimSpeed, "0.00"), "m/s", true, band))
+                .Append(Kv(SwimLang.T("Ταχύτητα"), Num(at.SwimSpeed, "0.00"), "m/s"))
                 .Append(Kv(SwimLang.T("Συχνότητα"), Num(a.StrokeRate, "0.0"), SwimLang.T("κύκλοι/λεπτό")))
                 .Append(Kv(SwimLang.T("Μήκος κύκλου"), Num(a.CycleLength, "0.00"), "m", true))
                 .Append(Kv(SwimLang.T("Χεριές"), at.Strokes > 0 ? at.Strokes.ToString(ci) : "–"))
@@ -593,8 +592,8 @@ namespace Kinovea.ScreenManager
                 .Append(Kv(SwimLang.T("Ισχίο στα υποβρύχια"), Num(a.HeaveKicks * 100, "0.0"), "cm"))
                 .Append("</div></div>");
 
-            b.Append("<div class=\"block\">").Append(Sec(SwimLang.T("Ταχύτητα"), "m/s  ·  " + SwimLang.T("η σκιά: η ακρίβεια") + (band != null ? " (" + SwimLang.T("αισθητήρας") + " " + band + ")" : "") +
-                "  ·  | " + SwimLang.T("χεριές"))).Append(SpeedChart(at, 702, 196)).Append("</div>");
+            // (2.56.13) The speed as it is: no «η σκιά: η ακρίβεια ±», no band, no «≈».
+            b.Append("<div class=\"block\">").Append(Sec(SwimLang.T("Ταχύτητα"), "m/s  ·  | " + SwimLang.T("χεριές"))).Append(SpeedChart(at, 702, 196)).Append("</div>");
 
             string path = PathChart(at, 702, 150);
             if (path != null)
@@ -613,7 +612,7 @@ namespace Kinovea.ScreenManager
                 .Append(PhasesBar(at, 702, 62)).Append("</div>");
             b.Append("<div class=\"block\">").Append(Sec(SwimLang.T("Πώς μετρήθηκε"))).Append("<div class=\"how\">")
                 .Append("<b>").Append(E(SwimLang.T("Ακριβή, από τον αισθητήρα:"))).Append("</b><span>").Append(E(SwimLang.T("σήμα, αντίδραση, είσοδος, έξοδος, χεριές, συχνότητα, ρολάρισμα, ισχίο, άγγιγμα."))).Append("</span>")
-                .Append("<span class=\"e\">").Append(E("≈ " + SwimLang.T("Εκτίμηση:"))).Append("</span><span>").Append(E(SwimLang.T("οι ενδιάμεσες αποστάσεις και η ταχύτητα") + (band != null ? " (" + band + " m/s)" : "") + ": " + SwimLang.T("η κάμερα κινείται μαζί με τον κολυμβητή."))).Append("</span>");
+                .Append("<span class=\"e\">").Append(E("≈ " + SwimLang.T("Εκτίμηση:"))).Append("</span><span>").Append(E(SwimLang.T("οι ενδιάμεσες αποστάσεις") + ": " + SwimLang.T("η κάμερα κινείται μαζί με τον κολυμβητή."))).Append("</span>");
             if (r.Video.Length > 0)
                 b.Append("<b>").Append(E(SwimLang.T("Βίντεο:"))).Append("</b><span>").Append(E(r.Video + "  ·  " + SwimLang.T("το «όλα μαζί» στον φάκελο της προσπάθειας."))).Append("</span>");
             b.Append("</div></div>");
@@ -706,7 +705,7 @@ namespace Kinovea.ScreenManager
                     .Append(cell(1, x.Reaction, Num(x.Reaction, "0.00"), ""))
                     .Append("<td>").Append(E(Num(x.Under, "0.00") + (x.Kicks > 0 && !double.IsNaN(x.Under) ? " · " + x.Kicks.ToString(ci) : ""))).Append("</td>")
                     .Append(cell(2, x.BreakoutAt, Num(x.BreakoutAt, "0.0"), "≈ "))
-                    .Append(cell(3, x.SwimSpeed, Num(x.SwimSpeed, "0.00"), "≈ "))
+                    .Append(cell(3, x.SwimSpeed, Num(x.SwimSpeed, "0.00"), ""))
                     .Append("<td>").Append(E(Num(x.A.StrokeRate, "0.0"))).Append("</td>")
                     .Append(cell(4, x.A.CycleLength, Num(x.A.CycleLength, "0.00"), "≈ "))
                     .Append(cell(5, x.A.SpeedVariation, Num(x.A.SpeedVariation, "0") + " %", ""))
@@ -783,9 +782,8 @@ namespace Kinovea.ScreenManager
             Event(s, p, breakout, SwimLang.T("Έξοδος"), false);
             Event(s, p, touch, SwimLang.T("Άγγιγμα"), true);
 
-            // The band (1.5 σ), the speed, the strokes, the head at each 5 m, the highest speed, the speed of the swim.
-            List<PointF> hi = new List<PointF>(), lo = new List<PointF>(), line = new List<PointF>();
-            bool band = a.SpeedSigma.Length == a.T.Length;
+            // The speed (2.56.13: no band around it), the strokes, the head at each 5 m, the highest speed, the speed of the swim.
+            List<PointF> line = new List<PointF>();
             for (int i = 0; i < a.T.Length; i += 2)
             {
                 double t = a.T[i] - at.Zero;
@@ -793,19 +791,6 @@ namespace Kinovea.ScreenManager
                     continue;
 
                 line.Add(new PointF((float)p.X(t), (float)p.Y(a.Speed[i])));
-                if (band && a.SpeedSigma[i] > 0)
-                {
-                    hi.Add(new PointF((float)p.X(t), (float)p.Y(a.Speed[i] + 1.5 * a.SpeedSigma[i])));
-                    lo.Add(new PointF((float)p.X(t), (float)p.Y(Math.Max(0, a.Speed[i] - 1.5 * a.SpeedSigma[i]))));
-                }
-            }
-
-            if (hi.Count > 2)
-            {
-                List<PointF> area = new List<PointF>(hi);
-                for (int i = lo.Count - 1; i >= 0; i--)
-                    area.Add(lo[i]);
-                s.Poly(area, "none", 0, Acc, 0.18);
             }
 
             s.Poly(line, Acc, 1.6);
@@ -842,7 +827,7 @@ namespace Kinovea.ScreenManager
             }
 
             if (!double.IsNaN(at.SwimSpeed) && !double.IsNaN(breakout) && !double.IsNaN(touch))
-                s.Text((p.X(breakout + 0.7) + p.X(touch)) / 2, p.Y(at.SwimSpeed) - 18, SwimLang.T("κολύμβηση") + " ≈ " + Num(at.SwimSpeed, "0.00") + " m/s", 8.5, 600, Ink, "middle");
+                s.Text((p.X(breakout + 0.7) + p.X(touch)) / 2, p.Y(at.SwimSpeed) - 18, SwimLang.T("κολύμβηση") + " " + Num(at.SwimSpeed, "0.00") + " m/s", 8.5, 600, Ink, "middle");
             p.XTicks(Steps(0, p.X1, 2), v => Num(v, "0"), " s");
             return s.ToString();
         }
@@ -1075,7 +1060,7 @@ namespace Kinovea.ScreenManager
                     rate = 60.0 / (2 * (strokes[strokes.Count - 1] - strokes[0]) / (strokes.Count - 1));
                 string approx = k < 4 ? "≈ " : "";
                 b.Append("<tr><td>").Append(E(segment)).Append("</td><td>").Append(E(approx + Num(end, "0.00"))).Append("</td><td>").Append(E("≈ " + Num(split, "0.00")))
-                    .Append("</td><td>").Append(E("≈ " + Num(speed, "0.00"))).Append("</td><td>").Append(strokes.Count > 0 ? strokes.Count.ToString(ci) : "–")
+                    .Append("</td><td>").Append(E(Num(speed, "0.00"))).Append("</td><td>").Append(strokes.Count > 0 ? strokes.Count.ToString(ci) : "–")
                     .Append("</td><td>").Append(E(Num(rate, "0.0"))).Append("</td><td>").Append(E(double.IsNaN(rate) ? "–" : "≈ " + Num(speed / (rate / 60), "0.00"))).Append("</td></tr>");
             }
 

@@ -2391,8 +2391,8 @@ namespace Kinovea.ScreenManager
                     Card(g, note, Color.FromArgb(8, 40, 24), SwimTheme.Green, 1.5f);
                     Tick(g, note.X + 16, note.Y + 17, 26, SwimTheme.Green);
                     Say(g, string.Format(CultureInfo.InvariantCulture, SwimLang.T("Δεμένο στα κλικ {0} μ. και στο σήμα (0 μ.)"), marksText), Px(19, FontStyle.Bold), SwimTheme.Green, note.X + 54, note.Y + 6);
-                    Say(g, SwimLang.T("στιγμιαία ταχύτητα ισχίου") + " ± " + Num(a.SpeedError, "0.00") + " m/s  ·  " + SwimLang.T("απόσταση σε κάθε καρέ") + "  ·  " +
-                        string.Format(CultureInfo.InvariantCulture, SwimLang.T("μετά τα {0} μ. δεν μετράει"), lastD), Px(16), SwimTheme.Text, note.X + 54, note.Y + 34);
+                    // (2.56.13) The speed as it is: no «±» and no «μετά τα … δεν μετράει».
+                    Say(g, SwimLang.T("στιγμιαία ταχύτητα ισχίου") + "  ·  " + SwimLang.T("απόσταση σε κάθε καρέ"), Px(16), SwimTheme.Text, note.X + 54, note.Y + 34);
                 }
                 else
                 {
@@ -2425,7 +2425,7 @@ namespace Kinovea.ScreenManager
             RectangleF card = new RectangleF(P.X + 22, top, P.Width - 44, 38);
             Card(g, card, known ? Color.FromArgb(8, 40, 24) : Color.FromArgb(6, 30, 44), known ? SwimTheme.Green : SwimTheme.Accent);
             Say(g, known
-                ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("Δεμένο στα κλικ {0} μ. και στο σήμα (0 μ.)"), marksText) + "  ·  ± " + Num(a.SpeedError, "0.00") + " m/s"
+                ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("Δεμένο στα κλικ {0} μ. και στο σήμα (0 μ.)"), marksText)
                 : string.Format(CultureInfo.InvariantCulture, SwimLang.T("η ταχύτητα σε m/s και η απόσταση έρχονται με τα κλικ {0} μ. της ανάλυσης στο Kinovea"), clicksText),
                 Px(15.5f), known ? SwimTheme.Green : SwimTheme.AccentPale, card.X + 12, card.Y + 9);
 
@@ -2564,22 +2564,17 @@ namespace Kinovea.ScreenManager
             }
 
             top = Math.Max(3, Math.Ceiling(top + 0.5));
-            speed = ChartStill(g, box, SwimLang.T("Ταχύτητα"), "m/s  ·  " + SwimLang.T("η σκιά: η ακρίβεια") + " ± " + Num(a.SpeedError, "0.00"),
+            // (2.56.13) The speed as it is: no «η σκιά: η ακρίβεια ±» and no band around it.
+            speed = ChartStill(g, box, SwimLang.T("Ταχύτητα"), "m/s",
                 null, 0, top, 1, v => v.ToString("0", CultureInfo.InvariantCulture), false, big, true);
-            List<PointF> hi = new List<PointF>(), lo = new List<PointF>(), curve = new List<PointF>();
+            List<PointF> curve = new List<PointF>();
             for (int i = 0; i < a.T.Length && a.T[i] <= end; i += 2)
             {
                 double t = VideoAt(a.T[i]);
                 if (t < 0 || t > length)
                     continue;
 
-                PointF p = new PointF(speed.X(t), speed.Y(a.Speed[i]));
-                curve.Add(p);
-                if (a.SpeedSigma.Length == a.T.Length && a.SpeedSigma[i] > 0)
-                {
-                    hi.Add(new PointF(p.X, speed.Y(a.Speed[i] + a.SpeedSigma[i])));
-                    lo.Add(new PointF(p.X, speed.Y(a.Speed[i] - a.SpeedSigma[i])));
-                }
+                curve.Add(new PointF(speed.X(t), speed.Y(a.Speed[i])));
             }
 
             foreach (SwimSensorOther o in known)
@@ -2589,8 +2584,6 @@ namespace Kinovea.ScreenManager
                 SwimSensorDay.Thin(g, OtherPoints(speed, oo, i => oo.A.Speed[i], oend), oo.Color, big ? 2.6f : 2f);
             }
 
-            if (hi.Count > 2)
-                Band(g, hi, lo, Color.FromArgb(70, SwimTheme.Accent));
             Curve(g, curve, others.Count > 0 ? SwimTheme.Accent : SwimTheme.AccentPale, big ? 3.5f : 2, true, speed.Area.Bottom);
             Strokes(g, speed, big, end);
         }

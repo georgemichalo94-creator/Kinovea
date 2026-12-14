@@ -741,7 +741,7 @@ namespace Kinovea.ScreenManager
             Font uf = Px(14.5f);
             List<string[][]> cellsOf = rows.Select(Cells).ToList();
 
-            string[] labels = { "15 μ.", "Άγγιγμα", "Μέγιστη ταχύτητα", "Ταχ. κολύμβησης ≈", "Συχνότητα", "Χεριές", "Μήκος κύκλου ≈", "Διακύμανση ταχ.", "Υποβρύχια", "Ρολάρισμα Α / Δ" };
+            string[] labels = { "15 μ.", "Άγγιγμα", "Μέγιστη ταχύτητα", "Ταχ. κολύμβησης", "Συχνότητα", "Χεριές", "Μήκος κύκλου ≈", "Διακύμανση ταχ.", "Υποβρύχια", "Ρολάρισμα Α / Δ" };
             string[] heads = new string[labels.Length];
             for (int k = 0; k < labels.Length; k++)
                 heads[k] = k == 0 ? SwimLang.T(labels[k]) : SwimLang.Upper(SwimLang.T(labels[k]));
@@ -1084,7 +1084,8 @@ namespace Kinovea.ScreenManager
             // «μέγιστη» no longer run into them when the highest speed is just under a whole m/s.
             double room = Math.Min(0.4, 44.0 / Math.Max(1f, PlotArea(MainBox).Height));
             top = Math.Max(3, Math.Ceiling(Math.Max(top + 0.5, top / (1 - room))));
-            string unit = "m/s  ·  " + SwimLang.T("η σκιά: η ακρίβεια") + (!double.IsNaN(a.SpeedError) ? " (" + SwimLang.T("μόνο αισθητήρας") + " ± " + a.SpeedError.ToString("0.00", CultureInfo.InvariantCulture) + ")" : "");
+            // (2.56.13) The speed as it is: no «η σκιά: η ακρίβεια ±» and no band around it.
+            string unit = "m/s";
             if (DayOf(m).Count > 1)
                 unit += "  ·  " + SwimSensorDay.Name(m.Number).ToLowerInvariant();
             SwimPlot p = Chart(g, MainBox, SwimLang.T("Ταχύτητα"), unit, null, m, EndOf(m, others), 0, top, 1, v => v.ToString("0", CultureInfo.InvariantCulture), false);
@@ -1122,8 +1123,6 @@ namespace Kinovea.ScreenManager
             if (!me)
                 return;
 
-            List<PointF> hi = new List<PointF>(), lo = new List<PointF>();
-            bool band = a.SpeedSigma.Length == a.T.Length;
             List<PointF> curve = new List<PointF>();
             for (int i = 0; i < a.T.Length; i += 2)
             {
@@ -1132,15 +1131,8 @@ namespace Kinovea.ScreenManager
                     continue;
 
                 curve.Add(new PointF(p.X(t), p.Y(a.Speed[i])));
-                if (band && a.SpeedSigma[i] > 0)
-                {
-                    hi.Add(new PointF(p.X(t), p.Y(a.Speed[i] + a.SpeedSigma[i])));
-                    lo.Add(new PointF(p.X(t), p.Y(a.Speed[i] - a.SpeedSigma[i])));
-                }
             }
 
-            if (hi.Count > 2)
-                Band(g, hi, lo, Color.FromArgb(58, SwimTheme.Accent));
             Curve(g, curve, OwnLine(m), 2.8f, true, p.Area.Bottom);
 
             // The arm strokes on the axis; the highest speed.
@@ -1173,13 +1165,13 @@ namespace Kinovea.ScreenManager
                 Say(g, SwimLang.T("μέγιστη") + " " + a.Speed[top1].ToString("0.00", CultureInfo.InvariantCulture), Px(16, FontStyle.Bold), SwimTheme.Amber, x + 14, y + 8);
             }
 
-            // ≈ The speed of the swim (its mean).
+            // The speed of the swim (its mean; 2.56.13: no «≈»).
             if (!double.IsNaN(m.SwimSpeed) && !double.IsNaN(a.SwimStart))
             {
                 float x0 = p.X(a.SwimStart + 0.7 - m.Origin), x1 = p.X(Math.Min(m.End, m.SpeedEnd) - 0.1 - m.Origin), y = p.Y(m.SwimSpeed) - 38;
                 using (Pen dash = new Pen(Color.FromArgb(150, 112, 40)) { DashStyle = DashStyle.Dash })
                     g.DrawLine(dash, x0, y, x1, y);
-                string s = SwimLang.T("κολύμβηση") + " ≈ " + m.SwimSpeed.ToString("0.00", CultureInfo.InvariantCulture) + " m/s";
+                string s = SwimLang.T("κολύμβηση") + " " + m.SwimSpeed.ToString("0.00", CultureInfo.InvariantCulture) + " m/s";
                 Font f = Px(16, FontStyle.Bold);
                 Say(g, s, f, SwimTheme.Amber, (x0 + x1) / 2 - Width(g, s, f) / 2, y - 25);
             }
