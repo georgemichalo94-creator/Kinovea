@@ -2384,7 +2384,8 @@ namespace Kinovea.ScreenManager
 
             // The values.
             float y0 = top + 50, cw = (P.Width - 44) / 6f;
-            double strokes = !double.IsNaN(a.Breakout) ? a.Strokes.Count(s => s >= a.Breakout - 0.05 && s <= (double.IsNaN(a.Touch) ? double.MaxValue : a.Touch)) : 0;
+            // (2.56.11) From the breakout (a breaststroke: its first regular cycle) to the end of the swim.
+            double strokes = !double.IsNaN(a.SwimStart) ? a.Strokes.Count(s => s >= a.SwimStart - 0.05 && s <= (!double.IsNaN(a.SwimTo) ? a.SwimTo : (double.IsNaN(a.Touch) ? double.MaxValue : a.Touch))) : 0;
             string[][] values =
             {
                 new[] { SwimLang.T("Αντίδραση"), fromHorn ? Num(a.Motion - zero, "0.00") : "–", "s" },

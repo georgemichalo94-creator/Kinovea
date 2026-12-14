@@ -82,18 +82,22 @@ namespace Kinovea.ScreenManager
                 at.HeadOffset = !double.IsNaN(a.HeadOffset) ? a.HeadOffset : 1.0;
                 at.BreakoutAt = !double.IsNaN(a.Breakout) ? SwimImuAnalysis.Interp(a.T, a.Distance, a.Breakout) + at.HeadOffset : double.NaN;
                 at.Kicks = a.Kicks.Count;
-                double swimTo = !double.IsNaN(a.Touch) ? a.Touch : a.T[a.T.Length - 1];
-                if (!double.IsNaN(a.Breakout))
-                    at.Strokes = a.Strokes.Count(s => s >= a.Breakout - 0.05 && s <= swimTo);
+                // (2.56.11) As the window of the sensor: the swim from the breakout (a breaststroke: its first regular cycle) to its end,
+                // the speed known to the last click when there is no touch, the clicks as the times of their distances.
+                double swimTo = !double.IsNaN(a.SwimTo) ? a.SwimTo : (!double.IsNaN(a.Touch) ? a.Touch : a.T[a.T.Length - 1]);
+                double swimFrom = a.SwimStart;
+                double speedTo = a.SpeedKnown && double.IsNaN(a.Touch) && !double.IsNaN(a.KnownTo) ? Math.Min(swimTo, a.KnownTo + 0.3) : swimTo;
+                if (!double.IsNaN(swimFrom))
+                    at.Strokes = a.Strokes.Count(s => s >= swimFrom - 0.05 && s <= swimTo);
 
-                // ≈ The speed of the swim: from a second after the breakout to the touch (as the window of the sensor).
-                if (!double.IsNaN(a.Breakout) && swimTo - a.Breakout > 3)
+                // ≈ The speed of the swim: from a second after the breakout to its end (as the window of the sensor).
+                if (!double.IsNaN(swimFrom) && speedTo - swimFrom > 2)
                 {
                     double sum = 0;
                     int count = 0;
                     for (int i = 0; i < a.T.Length; i++)
                     {
-                        if (a.T[i] >= a.Breakout + 1 && a.T[i] <= swimTo - 0.3)
+                        if (a.T[i] >= swimFrom + 1 && a.T[i] <= speedTo - 0.3)
                         {
                             sum += a.Speed[i];
                             count++;
@@ -104,11 +108,23 @@ namespace Kinovea.ScreenManager
                         at.SwimSpeed = sum / count;
                 }
 
-                // ≈ The head at each 5 m.
+                // The head at each 5 m: a click of the video where there is one, else ≈ from the curve (short of the last click
+                // without a touch).
                 int[] metres = { 5, 10, 15, 20, 25 };
+                double farthest = a.Anchors.Count > 0 ? a.Anchors.Max(s => s.Value) : 0;
                 for (int k = 0; k < metres.Length; k++)
                 {
                     int d = metres[k];
+                    KeyValuePair<double, double> clicked = a.Anchors.FirstOrDefault(s => Math.Abs(s.Value - d) < 0.01);
+                    if (d < 25 && clicked.Key > 0)
+                    {
+                        at.Splits[k] = clicked.Key - at.Zero;
+                        continue;
+                    }
+
+                    if (a.SpeedKnown && double.IsNaN(a.Touch) && d >= farthest)
+                        continue;
+
                     for (int i = 1; i < a.T.Length; i++)
                     {
                         if (a.T[i] < a.Motion)
@@ -126,12 +142,13 @@ namespace Kinovea.ScreenManager
                 if (!double.IsNaN(at.Time))
                     at.Splits[4] = at.Time;
 
-                // The cycles: two strokes each, from the first stroke after the breakout.
-                if (!double.IsNaN(a.Breakout))
+                // The cycles: two strokes each (a breaststroke, a butterfly: one), from the first stroke after the breakout.
+                if (!double.IsNaN(swimFrom))
                 {
-                    List<double> strokes = a.Strokes.Where(s => s >= a.Breakout - 0.05 && s <= swimTo - 0.1).ToList();
-                    for (int k = 0; k + 2 < strokes.Count; k += 2)
-                        at.Cycles.Add(new[] { strokes[k], strokes[k + 2] });
+                    int step = Math.Max(1, a.PerCycle);
+                    List<double> strokes = a.Strokes.Where(s => s >= swimFrom - 0.05 && s <= swimTo - 0.1).ToList();
+                    for (int k = 0; k + step < strokes.Count; k += step)
+                        at.Cycles.Add(new[] { strokes[k], strokes[k + step] });
                 }
 
                 return at;
