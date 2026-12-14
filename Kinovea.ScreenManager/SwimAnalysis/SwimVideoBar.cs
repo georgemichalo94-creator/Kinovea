@@ -2428,6 +2428,22 @@ namespace Kinovea.ScreenManager
             Newtonsoft.Json.Linq.JObject o = string.IsNullOrEmpty(logPath) ? null : SwimSensorCompanion.Read(logPath);
             videoAt0 = SwimSensorCompanion.VideoAt0(o, videoPath);
             horn = SwimSensorCompanion.Horn(o, out hornHeard);
+            // (2.56.11) The horn as the log takes it now: heard by the videos when its lateness can be, else as the lateness taken on
+            // this computer (the one kept by «όλα μαζί» before could be 2.93 s late: 14.12.2026).
+            try
+            {
+                SwimSensorTrack track = string.IsNullOrEmpty(logPath) ? null : SwimSensorTrack.OfLog(logPath);
+                if (track != null && track.Horns.Count > 0)
+                {
+                    horn = track.Horns[track.Horns.Count - 1];
+                    hornHeard = track.HornHeard;
+                }
+            }
+            catch (Exception e)
+            {
+                log.Error("The horn of the log could not be read.", e);
+            }
+
             SwimSensorClicks kept = SwimSensorCompanion.ClicksOf(o);
             clicks = kept ?? new SwimSensorClicks { Kind = recordedKind };
             if (string.IsNullOrEmpty(clicks.Kind))

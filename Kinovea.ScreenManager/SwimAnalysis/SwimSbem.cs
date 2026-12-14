@@ -71,6 +71,49 @@ namespace Kinovea.ScreenManager
             return near.Value + (ms - near.Key) * 1000L;
         }
 
+        /// <summary>
+        /// (2.56.11) The samples after a time of the clock of the sensor (s) taken out (the log of an attempt after the cameras stopped:
+        /// it records until it is downloaded, 30 – 80 s more on 14.12.2026: the swimmer standing, getting out). Not when fewer than 50
+        /// samples would stay. True when some were taken out.
+        /// </summary>
+        public bool CutAfter(double seconds)
+        {
+            int n = Time.Length;
+            if (double.IsNaN(seconds) || n == 0 || seconds >= Time[n - 1])
+                return false;
+
+            int keep = Array.BinarySearch(Time, seconds);
+            keep = keep < 0 ? ~keep : keep + 1;
+            if (keep < 50 || keep >= n)
+                return false;
+
+            double[] time = new double[keep];
+            Array.Copy(Time, time, keep);
+            Time = time;
+            if (Acc.Length >= 3 * n)
+            {
+                float[] acc = new float[3 * keep];
+                Array.Copy(Acc, acc, 3 * keep);
+                Acc = acc;
+            }
+
+            if (Gyro.Length >= 3 * n)
+            {
+                float[] gyro = new float[3 * keep];
+                Array.Copy(Gyro, gyro, 3 * keep);
+                Gyro = gyro;
+            }
+
+            if (Magn.Length >= 3 * n)
+            {
+                float[] magn = new float[3 * keep];
+                Array.Copy(Magn, magn, 3 * keep);
+                Magn = magn;
+            }
+
+            return true;
+        }
+
         /// <summary>(2.55.0) A time of day (UTC, µs since 1970) on the clock of the sensor (seconds), by its nearest anchor.</summary>
         public double? SecondsOfUtc(long utcMicroseconds)
         {

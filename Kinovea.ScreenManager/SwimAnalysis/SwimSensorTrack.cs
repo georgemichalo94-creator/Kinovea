@@ -31,6 +31,15 @@ namespace Kinovea.ScreenManager
         /// <summary>The horns of the start signal of the recording, on the clock of the sensor (seconds), in their order.</summary>
         public List<double> Horns = new List<double>();
 
+        /// <summary>(2.56.11) The same where the clock of the computer said them (the lateness of its speaker not added).</summary>
+        public List<double> ClockHorns = new List<double>();
+
+        /// <summary>(2.56.11) HornShift is the one the videos of this recording heard (else the one taken on this computer).</summary>
+        public bool HornHeard;
+
+        /// <summary>(2.56.11) Where the log was cut: a second after the cameras stopped (sensor seconds; NaN: not cut).</summary>
+        public double CutAt = double.NaN;
+
         /// <summary>
         /// (2.55.6) How much later than the clock of the computer said them the horns are taken (s): as the videos of the recording heard
         /// them («hornLate» of the companion, kept by «όλα μαζί»), else as they were last heard on this computer (its speaker gives the
@@ -223,11 +232,13 @@ namespace Kinovea.ScreenManager
                 JObject o = Companion(companion);
                 track.Serial = (string)o["serial"] ?? "";
                 track.Style = (string)o["style"] ?? "";
-                // (2.55.6) The horns as the videos heard them (HornShift).
+                // (2.55.6) The horns as the videos heard them (HornShift). (2.56.11) Only a lateness that can be (2.93 s was kept on
+                // 14.12.2026 from a recording without a start, and taken for the next ones: their signal 2 s late), else the one taken on
+                // this computer (the median of the horns heard with a start right after them).
                 JToken kept = o["hornLate"];
-                track.HornShift = kept != null && (kept.Type == JTokenType.Float || kept.Type == JTokenType.Integer) ? (double)kept : SwimSensorAttempts.Settings.HornLate;
-                if (double.IsNaN(track.HornShift) || Math.Abs(track.HornShift) > 3)
-                    track.HornShift = 0;
+                double heard = kept != null && (kept.Type == JTokenType.Float || kept.Type == JTokenType.Integer) ? (double)kept : double.NaN;
+                track.HornHeard = SwimSensorSettings.HornLateFits(heard);
+                track.HornShift = track.HornHeard ? heard : SwimSensorAttempts.Settings.HornLateNow;
 
                 JArray horns = o["hornsUtc"] as JArray;
                 if (horns != null)
@@ -237,12 +248,27 @@ namespace Kinovea.ScreenManager
                         DateTime utc;
                         if (DateTime.TryParse((string)h, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out utc))
                         {
+                            long clock = (utc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).Ticks / 10;
                             long micros = (utc.AddTicks((long)Math.Round(track.HornShift * TimeSpan.TicksPerSecond)) - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).Ticks / 10;
-                            double? s = rec.SecondsOfUtc(micros);
-                            if (s.HasValue)
+                            double? s = rec.SecondsOfUtc(micros), c = rec.SecondsOfUtc(clock);
+                            if (s.HasValue && c.HasValue)
+                            {
                                 track.Horns.Add(s.Value);
+                                track.ClockHorns.Add(c.Value);
+                            }
                         }
                     }
+                }
+
+                // (2.56.11) Not after the cameras stopped: the log goes on until it comes down (30 – 80 s more on 14.12.2026, the swimmer
+                // standing in the water, getting out: taken for strokes, a touch at 98 s, speeds below 0).
+                string stopText = o["stopUtc"] != null && o["stopUtc"].Type == JTokenType.String ? (string)o["stopUtc"] : null;
+                DateTime stop;
+                if (!string.IsNullOrEmpty(stopText) && DateTime.TryParse(stopText, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out stop))
+                {
+                    double? s = rec.SecondsOfUtc((stop - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).Ticks / 10);
+                    if (s.HasValue && rec.CutAfter(s.Value + 1.0))
+                        track.CutAt = s.Value + 1.0;
                 }
 
                 JObject c = o["calibration"] as JObject;
@@ -276,13 +302,23 @@ namespace Kinovea.ScreenManager
         /// </summary>
         public static void KeepLate(string logPath, double total)
         {
+            KeepLate(logPath, total, true);
+        }
+
+        /// <summary>
+        /// (2.56.11) As above; learn: taken for the logs no video heard yet too (only a horn the swimmer started right after: a horn heard
+        /// in a recording without a start, 2.93 s late, was taken for all the next ones on 14.12.2026). Not a lateness that cannot be.
+        /// </summary>
+        public static void KeepLate(string logPath, double total, bool learn)
+        {
             try
             {
                 string companion = System.IO.Path.ChangeExtension(logPath, ".json");
-                if (double.IsNaN(total) || Math.Abs(total) > 3 || !File.Exists(companion))
+                if (!SwimSensorSettings.HornLateFits(total) || !File.Exists(companion))
                     return;
 
-                SwimSensorAttempts.SetHornLate(total);
+                if (learn)
+                    SwimSensorAttempts.SetHornLate(total);
 
                 // (2.56.0) Through the store of the companions: one writer at a time across the programs, its other parts kept.
                 bool kept = false;
@@ -659,12 +695,33 @@ namespace Kinovea.ScreenManager
                     o["hornHeard"] = heard;
                 }
 
+                // (2.56.11) Its horn looked for where the clock of the computer said it, with the start after it (SyncVersion).
+                o["sync"] = SyncVersion;
+
                 JObject c = o["clicks"] as JObject;
                 if (c != null && madeFor != null)
                     c["madeFor"] = madeFor;
 
                 return true;
             });
+        }
+
+        /// <summary>
+        /// (2.56.11) The way «όλα μαζί» puts the horn, kept with the videos: 2 from 2.56.11 (the horn looked for where the clock of the
+        /// computer said it, with the start of the swimmer after it). Before (none): its signal could be 2 s late (14.12.2026).
+        /// </summary>
+        public const int SyncVersion = 2;
+
+        /// <summary>(2.56.11) «όλα μαζί» of a log with horns made before SyncVersion (its signal could be 2 s late).</summary>
+        public static bool SyncOld(JObject o)
+        {
+            if (o == null)
+                return false;
+
+            JArray horns = o["hornsUtc"] as JArray;
+            JToken sync = o["sync"];
+            JObject videos = o["videos"] as JObject;
+            return horns != null && horns.Count > 0 && videos != null && videos.Count > 0 && (sync == null || sync.Type != JTokenType.Integer || (int)sync < SyncVersion);
         }
 
         /// <summary>The second of the sensor at second 0 of a video of the recording (NaN: not known: «όλα μαζί» not made yet).</summary>

@@ -931,9 +931,7 @@ namespace Kinovea.ScreenManager
             string who = !string.IsNullOrEmpty(m.Who) ? m.Who :
                 take != null && take.Details != null && !string.IsNullOrWhiteSpace(take.Details.Athlete) ? take.Details.Athlete.Trim() : Path.GetFileNameWithoutExtension(m.Path);
             Say(g, who, Display(42), SwimTheme.Text, 24, 34);
-            NextAthlete(g, 24 + Width(g, who, Display(42)));
-            string what = m.Describe();
-            Say(g, what, Px(18), SwimTheme.Dim, 24, 86);
+            float nextEnd = NextAthlete(g, 24 + Width(g, who, Display(42)));
 
             // The chip: the sensor alone for now, or the videos are there.
             bool videos = take != null && take.AllDone;
@@ -941,7 +939,26 @@ namespace Kinovea.ScreenManager
             Color c = videos ? SwimTheme.Green : SwimTheme.Warn;
             Font cf = Px(15.5f, FontStyle.Bold);
             float cw = SwimTheme.TrackedWidth(g, chip, cf, 0.12f);
-            RectangleF chipBox = new RectangleF(760, 22, cw + 40, 40);
+            // (2.56.11) After «Επόμενος αθλητής» (a long name pushed it under the chip: 14.12.2026).
+            float chipX = Math.Max(760, nextEnd + 24);
+
+            // (2.56.11) The style changed afterwards (attempts of breaststroke kept as freestyle, 14.12.2026): «⇄ στυλ» before the kind of
+            // the attempt, the next style a click.
+            string what = m.Describe();
+            float wx = 24;
+            if (take != null && take.Details != null && !string.IsNullOrEmpty(m.Path) && string.IsNullOrEmpty(m.Problem))
+            {
+                string change = "⇄ " + SwimLang.T("στυλ");
+                Font sf = Px(17, FontStyle.Bold);
+                Link(g, change, sf, SwimTheme.Accent, wx, 87, () => ChangeStyle(m));
+                wx += Width(g, change, sf) + 14;
+            }
+
+            Font wf = Px(18);
+            if (wx + Width(g, what, wf) > chipX - 16)
+                wf = Px(15.5f);
+            Say(g, what, wf, SwimTheme.Dim, wx, 86);
+            RectangleF chipBox = new RectangleF(chipX, 22, cw + 40, 40);
             using (GraphicsPath path = SwimTheme.Rounded(chipBox, 20))
             using (SolidBrush fill = new SolidBrush(videos ? Color.FromArgb(8, 40, 34) : Color.FromArgb(40, 30, 8)))
             using (Pen pen = new Pen(c, 1.3f))
@@ -952,7 +969,7 @@ namespace Kinovea.ScreenManager
 
             using (SolidBrush b = new SolidBrush(c))
                 SwimTheme.Tracked(g, chip, cf, b, chipBox.X + 20, chipBox.Y + 10, 0.12f);
-            Say(g, videos ? SwimLang.T("Τα «≈» γίνονται ακριβή με το βίντεο: «όλα μαζί».") : SwimLang.T("Ό,τι έχει «≈» διορθώνεται με το βίντεο, μόλις έρθει."), Px(17), SwimTheme.Dim, 760, 76);
+            Say(g, videos ? SwimLang.T("Τα «≈» γίνονται ακριβή με το βίντεο: «όλα μαζί».") : SwimLang.T("Ό,τι έχει «≈» διορθώνεται με το βίντεο, μόλις έρθει."), Px(17), SwimTheme.Dim, chipX, 76);
 
             if (double.IsNaN(m.Time))
                 return;
@@ -970,14 +987,40 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>
-        /// (2.55.0) «⏭ Επόμενος αθλητής» in the header, with an order of athletes one at a time: who comes next (or what the press did,
-        /// for a few seconds). `nameEnd`: where the name of the athlete ends.
+        /// (2.56.11) The style of the attempt open changed afterwards (attempts of breaststroke kept as freestyle, 14.12.2026): the next of
+        /// freestyle, breaststroke, butterfly, backstroke, kept with its recording (the attempts of the day go by it) and with its log (its
+        /// analysis goes by it: the cycles of a breaststroke), and the attempt read again.
         /// </summary>
-        private void NextAthlete(Graphics g, float nameEnd)
+        private void ChangeStyle(Model m)
+        {
+            if (m == null || m.Take == null || m.Take.Details == null)
+                return;
+
+            string[] order = { "fs", "br", "fly", "bk" };
+            string now = m.A != null && !string.IsNullOrEmpty(m.A.Style) ? m.A.Style : (m.Take.Details.Style ?? "fs");
+            string next = order[(Array.IndexOf(order, now) + 1) % order.Length];
+            SwimTakeDetails d = m.Take.Details.Clone();
+            d.Style = next;
+            SwimGoProTakes.SetDetails(m.Take.Id, d);
+            if (!string.IsNullOrEmpty(m.Path))
+                SwimSensorCompanion.Change(m.Path, o =>
+                {
+                    o["style"] = next;
+                    return true;
+                });
+            log.WarnFormat("The style of a recording changed from {0} to {1} in the window of the sensor.", now, next);
+            OpenLog(m.Path, m.TakeId);
+        }
+
+        /// <summary>
+        /// (2.55.0) «⏭ Επόμενος αθλητής» in the header, with an order of athletes one at a time: who comes next (or what the press did,
+        /// for a few seconds). `nameEnd`: where the name of the athlete ends. (2.56.11) Where its box ends (0: none).
+        /// </summary>
+        private float NextAthlete(Graphics g, float nameEnd)
         {
             SwimTakeDetails order = SwimGoProTakes.Next;
             if (!order.HasOrder)
-                return;
+                return 0;
 
             int place = Math.Max(0, Math.Min(order.Queue.Count - 1, order.Current));
             string sub = DateTime.UtcNow < nextNoteUntil && nextNote.Length > 0 ? nextNote :
@@ -1025,6 +1068,7 @@ namespace Kinovea.ScreenManager
                 nextNoteUntil = DateTime.UtcNow.AddSeconds(4);
                 Invalidate();
             }));
+            return box.Right;
         }
 
         private void SpeedChart(Graphics g, Model m, List<Model> shown)
@@ -1033,9 +1077,9 @@ namespace Kinovea.ScreenManager
             bool me = shown.Contains(m);
             // The others with their speed known (their clicks); the scale takes the open one always.
             List<Model> others = shown.Where(x => x != m && x.A.SpeedKnown).ToList();
-            double top = Max(a.Speed, m.Origin, m.End);
+            double top = Max(a.Speed, m.Origin, m.SpeedEnd);
             foreach (Model x in others)
-                top = Math.Max(top, Max(x.A.Speed, x.Origin, x.End));
+                top = Math.Max(top, Max(x.A.Speed, x.Origin, x.SpeedEnd));
             // (2.56.9) Room above the highest speed for the names of the events (two rows, 44 px): the top of the curves and their
             // «μέγιστη» no longer run into them when the highest speed is just under a whole m/s.
             double room = Math.Min(0.4, 44.0 / Math.Max(1f, PlotArea(MainBox).Height));
@@ -1053,11 +1097,13 @@ namespace Kinovea.ScreenManager
                     if (d.Key >= 25 || double.IsNaN(d.Value))
                         continue;
 
+                    // (2.56.11) A click of the video as it is (no «≈»).
+                    bool exact = m.Exact.Contains(d.Key);
                     float x = p.X(d.Value);
                     Dashed(g, x, p.Area.Top, p.Area.Bottom, Color.FromArgb(52, 76, 90));
-                    string s = "≈ " + d.Key.ToString(CultureInfo.InvariantCulture) + " m";
+                    string s = (exact ? "" : "≈ ") + d.Key.ToString(CultureInfo.InvariantCulture) + " m";
                     Font f = Px(14, FontStyle.Bold);
-                    Say(g, s, f, SwimTheme.Warn, x - Width(g, s, f) / 2, p.Area.Bottom - 22);
+                    Say(g, s, f, exact ? SwimTheme.Dim : SwimTheme.Warn, x - Width(g, s, f) / 2, p.Area.Bottom - 22);
                 }
 
                 Event(g, p, m, a.Release, SwimLang.T("Αποδέσμευση"), 0);
@@ -1070,7 +1116,7 @@ namespace Kinovea.ScreenManager
             foreach (Model x in others)
             {
                 Model other = x;
-                OtherLine(g, p, m, other, i => other.A.Speed[i]);
+                OtherLine(g, p, m, other, i => other.A.T[i] <= other.SpeedEnd ? other.A.Speed[i] : double.NaN);
             }
 
             if (!me)
@@ -1082,7 +1128,7 @@ namespace Kinovea.ScreenManager
             for (int i = 0; i < a.T.Length; i += 2)
             {
                 double t = a.T[i] - m.Origin;
-                if (t < p.T0 || a.T[i] > m.End)
+                if (t < p.T0 || a.T[i] > m.SpeedEnd)
                     continue;
 
                 curve.Add(new PointF(p.X(t), p.Y(a.Speed[i])));
@@ -1115,7 +1161,7 @@ namespace Kinovea.ScreenManager
             int top1 = -1;
             for (int i = 0; i < a.T.Length; i++)
             {
-                if (a.T[i] <= m.End && (top1 < 0 || a.Speed[i] > a.Speed[top1]))
+                if (a.T[i] <= m.SpeedEnd && (top1 < 0 || a.Speed[i] > a.Speed[top1]))
                     top1 = i;
             }
 
@@ -1128,9 +1174,9 @@ namespace Kinovea.ScreenManager
             }
 
             // ≈ The speed of the swim (its mean).
-            if (!double.IsNaN(m.SwimSpeed) && !double.IsNaN(a.Breakout))
+            if (!double.IsNaN(m.SwimSpeed) && !double.IsNaN(a.SwimStart))
             {
-                float x0 = p.X(a.Breakout + 0.7 - m.Origin), x1 = p.X(m.End - 0.1 - m.Origin), y = p.Y(m.SwimSpeed) - 38;
+                float x0 = p.X(a.SwimStart + 0.7 - m.Origin), x1 = p.X(Math.Min(m.End, m.SpeedEnd) - 0.1 - m.Origin), y = p.Y(m.SwimSpeed) - 38;
                 using (Pen dash = new Pen(Color.FromArgb(150, 112, 40)) { DashStyle = DashStyle.Dash })
                     g.DrawLine(dash, x0, y, x1, y);
                 string s = SwimLang.T("κολύμβηση") + " ≈ " + m.SwimSpeed.ToString("0.00", CultureInfo.InvariantCulture) + " m/s";
@@ -1262,13 +1308,13 @@ namespace Kinovea.ScreenManager
             foreach (Model x in others)
             {
                 Model other = x;
-                OtherLine(g, p, m, other, i => other.A.T[i] < other.A.Motion ? double.NaN : other.A.Distance[i] + other.HeadOffset);
+                OtherLine(g, p, m, other, i => other.A.T[i] < other.A.Motion || other.A.T[i] > other.SpeedEnd ? double.NaN : other.A.Distance[i] + other.HeadOffset);
             }
 
             if (!me)
                 return;
 
-            Curve(g, TimeParts(p, m, i => a.T[i] < a.Motion ? double.NaN : a.Distance[i] + m.HeadOffset).SelectMany(q => q).ToList(), OwnLine(m), 2.6f, false, p.Area.Bottom);
+            Curve(g, TimeParts(p, m, i => a.T[i] < a.Motion || a.T[i] > m.SpeedEnd ? double.NaN : a.Distance[i] + m.HeadOffset).SelectMany(q => q).ToList(), OwnLine(m), 2.6f, false, p.Area.Bottom);
             Font f = Px(15, FontStyle.Bold);
             using (SolidBrush dot = new SolidBrush(SwimTheme.Amber))
             {
@@ -1613,14 +1659,37 @@ namespace Kinovea.ScreenManager
             ChartFrame(g, box, SwimLang.T("Μετατόπιση ισχίου"), "cm  ·  " + SwimLang.T("κάθε κύκλος, όπως από πίσω"), null);
 
             // The path of the hips in each cycle, seen from behind, the mean cycle over them; the others' mean cycles in their colours.
+            // (2.56.11) The scale takes the widest of them (a breaststroke goes up and down some 20 cm; before, ±4.5 × ±3 cm only and the
+            // rest drawn over the window), and nothing is drawn out of the frame.
             RectangleF f = new RectangleF(box.X + 24, box.Y + 54, 330, box.Height - 70);
-            float cx = f.X + f.Width / 2, cy = f.Y + f.Height / 2, sc = Math.Min(f.Width / 9f, f.Height / 6f);
+            float spanX = 4.5f, spanY = 3f;
+            foreach (Model x in shown)
+            {
+                IEnumerable<PointF> all = x.MeanCycle;
+                if (x == m && me)
+                    all = all.Concat(m.Cycles.SelectMany(c => c));
+                foreach (PointF q in all)
+                {
+                    if (float.IsNaN(q.X) || float.IsNaN(q.Y))
+                        continue;
+
+                    spanX = Math.Max(spanX, Math.Abs(q.X) * 1.1f);
+                    spanY = Math.Max(spanY, Math.Abs(q.Y) * 1.1f);
+                }
+            }
+
+            spanX = Math.Min(spanX, 60);
+            spanY = Math.Min(spanY, 60);
+            float cx = f.X + f.Width / 2, cy = f.Y + f.Height / 2, sc = Math.Min(f.Width / (2 * spanX), f.Height / (2 * spanY));
+            int gridStep = spanX > 20 || spanY > 20 ? 10 : (spanX > 9 || spanY > 9 ? 5 : 2);
             using (Pen frame = new Pen(SwimTheme.GridLine))
                 g.DrawRectangle(frame, f.X, f.Y, f.Width, f.Height);
             using (Pen grid = new Pen(Color.FromArgb(10, 34, 46)))
             {
-                foreach (int c in new[] { -4, -2, 2, 4 })
+                for (int c = -12 * gridStep; c <= 12 * gridStep; c += gridStep)
                 {
+                    if (c == 0)
+                        continue;
                     if (Math.Abs(c * sc) < f.Width / 2)
                         g.DrawLine(grid, cx + c * sc, f.Top, cx + c * sc, f.Bottom);
                     if (Math.Abs(c * sc) < f.Height / 2)
@@ -1642,11 +1711,17 @@ namespace Kinovea.ScreenManager
             Say(g, SwimLang.Upper(SwimLang.T("κάτω")), small, SwimTheme.Dim, cx + 6, f.Bottom - 22);
             if (me && m.Cycles.Count == 0)
             {
-                string none = SwimLang.T("χωρίς κύκλους χεριών (ελεύθερο, ύπτιο)");
+                string none = SwimLang.T("χωρίς κύκλους κολύμβησης");
                 Font nf = Px(14);
                 Say(g, none, nf, SwimTheme.Faint, cx - Width(g, none, nf) / 2, cy + 30);
             }
 
+            // The grid in cm, its step at the corner.
+            string stepText = gridStep.ToString(CultureInfo.InvariantCulture) + " cm";
+            Say(g, stepText, Px(12.5f), SwimTheme.Faint, f.Right - 6 - Width(g, stepText, Px(12.5f)), f.Bottom - 20);
+
+            GraphicsState clip = g.Save();
+            g.SetClip(f);
             // Seen from behind: the left (+) of the swimmer on the left of the picture.
             foreach (Model x in shown.Where(q => q != m && q.MeanCycle.Length > 2))
             {
@@ -1673,9 +1748,13 @@ namespace Kinovea.ScreenManager
                     pts.Add(pts[0]);
                     Curve(g, pts, OwnLine(m), 3, false, 0);
                 }
+            }
 
+            g.Restore(clip);
+            if (me)
+            {
                 float vx = f.Right + 30, vy = box.Y + 52;
-                Row(g, SwimLang.T("Πάνω - κάτω"), a.HeaveSwim, SwimLang.T("δύο φορές τον κύκλο (κάθε χέρι)"), vx, vy);
+                Row(g, SwimLang.T("Πάνω - κάτω"), a.HeaveSwim, a.PerCycle == 1 ? SwimLang.T("σε κάθε κύκλο") : SwimLang.T("δύο φορές τον κύκλο (κάθε χέρι)"), vx, vy);
                 Row(g, SwimLang.T("Πλάγια"), a.SwaySwim, SwimLang.T("μία φορά τον κύκλο"), vx, vy + 66);
                 Row(g, SwimLang.T("Στα υποβρύχια"), a.HeaveKicks, SwimLang.T("πάνω - κάτω, με τα κτυπήματα"), vx, vy + 132);
             }
@@ -1775,6 +1854,19 @@ namespace Kinovea.ScreenManager
                     x += Width(g, open, lf) + 26;
                 }
 
+                // (2.56.11) Made before the horn was looked for where the clock of the computer said it: made again (its signal could be
+                // 2 s late, 14.12.2026).
+                if (makingShare < 0 && take != null && SyncOld(m))
+                {
+                    string again = "↻ " + SwimLang.T("«όλα μαζί» με το σωστό σήμα");
+                    string id = take.Id;
+                    if (x + Width(g, again, lf) < end)
+                    {
+                        Link(g, again, lf, SwimTheme.Amber, x, y, () => { SwimTogetherAuto.Again(id, false, true); Invalidate(); });
+                        x += Width(g, again, lf) + 26;
+                    }
+                }
+
                 // (2.56.8) Made with other attempts than those shown now: made again with these.
                 if (makingShare < 0 && take != null && DayOf(m).Count > 1 && SwimSensorDay.TogetherDiffers(take))
                 {
@@ -1803,6 +1895,35 @@ namespace Kinovea.ScreenManager
             else
             {
                 Item(g, SwimLang.T("«όλα μαζί» μόλις έρθουν τα βίντεο"), f, SwimTheme.Dim, x, y, end);
+            }
+        }
+
+        private string syncPath = "";
+        private DateTime syncStamp = DateTime.MinValue;
+        private bool syncOld;
+
+        /// <summary>(2.56.11) «όλα μαζί» of the attempt open made before its horn was looked for where the clock said it (read when its companion changes).</summary>
+        private bool SyncOld(Model m)
+        {
+            if (m == null || string.IsNullOrEmpty(m.Path))
+                return false;
+
+            try
+            {
+                string companion = SwimSensorCompanion.PathOf(m.Path);
+                DateTime stamp = File.Exists(companion) ? File.GetLastWriteTimeUtc(companion) : DateTime.MinValue;
+                if (!string.Equals(companion, syncPath, StringComparison.OrdinalIgnoreCase) || stamp != syncStamp)
+                {
+                    syncPath = companion;
+                    syncStamp = stamp;
+                    syncOld = SwimSensorCompanion.SyncOld(SwimSensorCompanion.Read(m.Path));
+                }
+
+                return syncOld;
+            }
+            catch (Exception)
+            {
+                return false;
             }
         }
 
@@ -1964,6 +2085,15 @@ namespace Kinovea.ScreenManager
             public bool FromHorn;
             public double End = double.NaN;
 
+            /// <summary>
+            /// (2.56.11) Where its speed and distance are known to (sensor seconds): a little after its last distance of the video when it
+            /// has no touch (a start of 15 m), else its end. Beyond it they are not drawn (the sensor alone drifts).
+            /// </summary>
+            public double SpeedEnd = double.NaN;
+
+            /// <summary>(2.56.11) The distances of Splits that are clicks of the video (the rest ≈ from the curve).</summary>
+            public HashSet<int> Exact = new HashSet<int>();
+
             public double Time = double.NaN;
             public double Under = double.NaN;
             public double SwimSpeed = double.NaN;
@@ -2085,22 +2215,27 @@ namespace Kinovea.ScreenManager
 
                 m.FromHorn = !double.IsNaN(horn) && horn <= a.Motion + 0.5;
                 m.Origin = m.FromHorn ? horn : a.Motion;
-                m.End = !double.IsNaN(a.Touch) ? a.Touch + 0.4 : a.T[a.T.Length - 1];
+                // (2.56.11) To the end of the attempt (before: the end of the log, 80 s after a start of 15 m), its speed to its last click.
+                double last = a.T[a.T.Length - 1];
+                m.End = !double.IsNaN(a.End) ? a.End + 0.4 : (!double.IsNaN(a.Touch) ? a.Touch + 0.4 : last);
+                m.SpeedEnd = a.SpeedKnown && double.IsNaN(a.Touch) && !double.IsNaN(a.KnownTo) ? Math.Min(m.End, a.KnownTo + 0.3) : m.End;
                 m.Time = !double.IsNaN(a.Touch) ? a.Touch - m.Origin : double.NaN;
                 m.Under = !double.IsNaN(a.Breakout) ? a.Breakout - m.Origin : double.NaN;
                 m.HeadOffset = !double.IsNaN(a.HeadOffset) ? a.HeadOffset : 1.0;
-                double swimTo = !double.IsNaN(a.Touch) ? a.Touch : a.T[a.T.Length - 1];
-                if (!double.IsNaN(a.Breakout))
-                    m.Strokes = a.Strokes.Count(s => s >= a.Breakout - 0.05 && s <= swimTo);
+                double swimTo = !double.IsNaN(a.SwimTo) ? a.SwimTo : (!double.IsNaN(a.Touch) ? a.Touch : last);
+                double swimFrom = a.SwimStart;
+                if (!double.IsNaN(swimFrom))
+                    m.Strokes = a.Strokes.Count(s => s >= swimFrom - 0.05 && s <= swimTo);
 
-                // ≈ The speed of the swim: from a second after the breakout to the touch (known only through the clicks).
-                if (a.SpeedKnown && !double.IsNaN(a.Breakout) && swimTo - a.Breakout > 3)
+                // ≈ The speed of the swim: from a second after the breakout (the first regular cycle) to its end, the speed known.
+                double speedTo = Math.Min(swimTo, m.SpeedEnd);
+                if (a.SpeedKnown && !double.IsNaN(swimFrom) && speedTo - swimFrom > 2)
                 {
                     double sum = 0;
                     int count = 0;
                     for (int i = 0; i < a.T.Length; i++)
                     {
-                        if (a.T[i] >= a.Breakout + 1 && a.T[i] <= swimTo - 0.3)
+                        if (a.T[i] >= swimFrom + 1 && a.T[i] <= speedTo - 0.3)
                         {
                             sum += a.Speed[i];
                             count++;
@@ -2111,11 +2246,22 @@ namespace Kinovea.ScreenManager
                         m.SwimSpeed = sum / count;
                 }
 
-                // ≈ The head at each 5 m (known only through the clicks).
+                // The head at each 5 m: (2.56.11) a click of the video where there is one (before: where the curve put it, up to 0.2 s
+                // off the click), else ≈ from the curve, short of the last click (no touch) or to the touch.
+                double farthest = a.Anchors.Count > 0 ? a.Anchors.Max(s => s.Value) : 0;
                 foreach (int d in new[] { 5, 10, 15, 20, 25 })
                 {
                     double at = double.NaN;
-                    for (int i = 1; i < a.T.Length && a.SpeedKnown; i++)
+                    KeyValuePair<double, double> clicked = a.Anchors.FirstOrDefault(s => Math.Abs(s.Value - d) < 0.01);
+                    if (d < 25 && clicked.Key > 0)
+                    {
+                        m.Exact.Add(d);
+                        m.Splits.Add(new KeyValuePair<int, double>(d, clicked.Key - m.Origin));
+                        continue;
+                    }
+
+                    bool reach = a.SpeedKnown && (!double.IsNaN(a.Touch) || d < farthest);
+                    for (int i = 1; i < a.T.Length && reach; i++)
                     {
                         if (a.T[i] < a.Motion)
                             continue;
@@ -2140,17 +2286,19 @@ namespace Kinovea.ScreenManager
             private void MakeCycles()
             {
                 SwimImuAnalysis a = A;
-                if (a.Heave.Length != a.T.Length || a.Sway.Length != a.T.Length || double.IsNaN(a.Breakout))
+                if (a.Heave.Length != a.T.Length || a.Sway.Length != a.T.Length || double.IsNaN(a.SwimStart))
                     return;
 
-                double to = !double.IsNaN(a.Touch) ? a.Touch : a.T[a.T.Length - 1];
-                List<double> strokes = a.Strokes.Where(s => s >= a.Breakout && s <= to - 0.2).ToList();
+                // (2.56.11) To the end of the swim; a cycle two turns of the roll, or one rise of a breaststroke (PerCycle).
+                double to = !double.IsNaN(a.SwimTo) ? a.SwimTo : (!double.IsNaN(a.Touch) ? a.Touch : a.T[a.T.Length - 1]);
+                List<double> strokes = a.Strokes.Where(s => s >= a.SwimStart && s <= to - 0.2).ToList();
                 const int samples = 100;
                 double[] meanX = new double[samples], meanY = new double[samples];
                 int used = 0;
-                for (int k = 2; k + 2 < strokes.Count; k += 2)
+                int step = Math.Max(1, a.PerCycle);
+                for (int k = step; k + step < strokes.Count; k += step)
                 {
-                    double from = strokes[k], until = strokes[k + 2];
+                    double from = strokes[k], until = strokes[k + step];
                     List<PointF> cycle = new List<PointF>();
                     List<double> times = new List<double>();
                     for (int i = 0; i < a.T.Length; i++)

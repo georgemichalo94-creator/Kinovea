@@ -48,9 +48,36 @@ namespace Kinovea.ScreenManager
 
         /// <summary>
         /// (2.55.6) How much later than the clock of this computer the videos last heard its horn (s; 0 before it was measured): the
-        /// horns of a log that no video heard yet are taken this much later (the speaker: 0.7 s on 10.12.2026).
+        /// horns of a log that no video heard yet are taken this much later (the speaker: 0.7 s on 10.12.2026). (2.56.11) The median of
+        /// HornLates; a value out of HornLateMin – HornLateMax (2.93 s learned on 14.12.2026 from a recording without a start) is not
+        /// taken (HornLateNow).
         /// </summary>
         public double HornLate;
+
+        /// <summary>(2.56.11) The last lateness of the horn heard with a start of the swimmer right after it (s), newest last.</summary>
+        public List<double> HornLates = new List<double>();
+
+        /// <summary>
+        /// (2.56.11) How late the speaker of a computer can give its horn (s): the clocks of the cameras and of the sensor a tenth before,
+        /// up to 1.5 s after (0.62 – 0.87 s on 10 and 14.12.2026).
+        /// </summary>
+        public const double HornLateMin = -0.1, HornLateMax = 1.5;
+
+        /// <summary>(2.56.11) Taken before any horn was heard on this computer (s): as heard on 10.12 and 14.12.2026.</summary>
+        public const double HornLateDefault = 0.7;
+
+        /// <summary>(2.56.11) A lateness of the horn that can be: within HornLateMin – HornLateMax.</summary>
+        public static bool HornLateFits(double seconds)
+        {
+            return !double.IsNaN(seconds) && seconds >= HornLateMin && seconds <= HornLateMax;
+        }
+
+        /// <summary>(2.56.11) The lateness taken for the horns no video heard: HornLate when it fits and was measured, else HornLateDefault.</summary>
+        [JsonIgnore]
+        public double HornLateNow
+        {
+            get { return HornLate != 0 && HornLateFits(HornLate) ? HornLate : HornLateDefault; }
+        }
 
         private static string FilePath
         {
@@ -74,7 +101,21 @@ namespace Kinovea.ScreenManager
                 settings.Name = "";
             if (settings.Rate != 104)
                 settings.Rate = 208;
+            // (2.56.11) The latenesses that cannot be (2.93 s on 14.12.2026) out.
+            settings.HornLates = (settings.HornLates ?? new List<double>()).Where(HornLateFits).ToList();
+            if (!HornLateFits(settings.HornLate))
+                settings.HornLate = settings.HornLates.Count > 0 ? Median(settings.HornLates) : 0;
             return settings;
+        }
+
+        /// <summary>(2.56.11) The median of values (NaN: none).</summary>
+        public static double Median(IList<double> values)
+        {
+            if (values == null || values.Count == 0)
+                return double.NaN;
+
+            List<double> s = values.OrderBy(x => x).ToList();
+            return s.Count % 2 == 1 ? s[s.Count / 2] : 0.5 * (s[s.Count / 2 - 1] + s[s.Count / 2]);
         }
 
         public void Save()
@@ -363,23 +404,33 @@ namespace Kinovea.ScreenManager
             Raise();
         }
 
-        /// <summary>(2.55.6) How much later than the clock of this computer the videos heard its horn, measured by «όλα μαζί».</summary>
+        /// <summary>
+        /// (2.55.6) How much later than the clock of this computer the videos heard its horn, measured by «όλα μαζί». (2.56.11) Only a
+        /// horn the swimmer started right after (SwimTakeTogether.StartFollows) and that fits (HornLateFits): the median of the last 7.
+        /// </summary>
         public static void SetHornLate(double seconds)
         {
-            if (double.IsNaN(seconds) || Math.Abs(seconds) > 3)
+            if (!SwimSensorSettings.HornLateFits(seconds))
+            {
+                log.WarnFormat(CultureInfo.InvariantCulture, "Motion sensor: a horn heard {0:0.000} s after the clock of the computer not taken (it cannot be).", seconds);
                 return;
+            }
 
             SwimSensorSettings s = Settings;
+            double median;
             lock (locker)
             {
-                if (Math.Abs(s.HornLate - seconds) < 0.0005)
-                    return;
-
-                s.HornLate = Math.Round(seconds, 4);
+                s.HornLates = s.HornLates ?? new List<double>();
+                s.HornLates.Add(Math.Round(seconds, 4));
+                while (s.HornLates.Count > 7)
+                    s.HornLates.RemoveAt(0);
+                median = Math.Round(SwimSensorSettings.Median(s.HornLates), 4);
+                s.HornLate = median;
             }
 
             s.Save();
-            log.WarnFormat(CultureInfo.InvariantCulture, "Motion sensor: the horn of this computer heard {0:0.000} s after its clock said it (the horns not heard yet taken so).", seconds);
+            log.WarnFormat(CultureInfo.InvariantCulture, "Motion sensor: the horn of this computer heard {0:0.000} s after its clock said it; {1:0.000} s taken for the horns not heard yet (the median of the last {2}).",
+                seconds, median, s.HornLates.Count);
         }
 
         /// <summary>(2.55.0) The window of the data of the sensor opens by itself after the stop.</summary>

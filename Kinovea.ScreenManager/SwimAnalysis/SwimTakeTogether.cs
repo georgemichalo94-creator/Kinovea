@@ -126,13 +126,16 @@ namespace Kinovea.ScreenManager
             // (2.56.0) The clicks of the distances as they are now: «όλα μαζί» made with them says so (madeFor) when it is made.
             SwimSensorClicks clicks = track != null ? SwimSensorCompanion.ClicksOf(track.Path) : null;
             double late, sensorAtFirst, from, horn;
-            bool heard;
-            string made = MakeFrom(ffmpeg, take, views, track != null ? track.Recording : null, track != null ? track.Horns : null, style, output, progress, token,
-                out late, out sensorAtFirst, out from, out horn, out heard);
+            bool heard, started;
+            // (2.56.11) The horns looked for where the clock of the computer said them (before: where the lateness taken said them, and
+            // a wrong one was never found again: 14.12.2026), each with the start of the swimmer after it.
+            string made = MakeFrom(ffmpeg, take, views, track != null ? track.Recording : null, track != null ? track.Horns : null, track != null ? track.ClockHorns : null,
+                style, output, progress, token, out late, out sensorAtFirst, out from, out horn, out heard, out started);
 
             // (2.55.6) The horns as the videos heard them, kept with the log: its window, its PDF and the attempts of the day on them too.
+            // (2.56.11) Late from the clock of the computer; taken for the next recordings only when the swimmer started right after it.
             if (made == null && track != null && !double.IsNaN(late))
-                SwimSensorTrack.KeepLate(track.Path, track.HornShift + late);
+                SwimSensorTrack.KeepLate(track.Path, late, started);
 
             // (2.56.0) Where each video of the recording is on the clock of the sensor, and its horn: the clicks above its videos on the
             // clock of the sensor (in any Kinovea), the signal at 0 m by itself.
@@ -192,18 +195,21 @@ namespace Kinovea.ScreenManager
                 }
 
                 List<double> known = track.Horns == null ? new List<double>() : track.Horns.Where(h => !double.IsNaN(h)).OrderBy(h => h).ToList();
+                List<double> clock = track.ClockHorns == null ? new List<double>() : track.ClockHorns.Where(h => !double.IsNaN(h)).OrderBy(h => h).ToList();
                 double sensorHorn = known.Count > 0 ? known[known.Count - 1] : double.NaN;
                 string way, camera;
                 List<double> heard;
-                double sensorAtFirst = SensorAtFirst(ffmpeg, take, views, track.Recording, known, token, out way, out heard, out camera);
+                bool started;
+                double sensorAtFirst = SensorAtFirst(ffmpeg, take, views, track.Recording, clock, token, out way, out heard, out camera, out started);
                 if (double.IsNaN(sensorAtFirst))
                     return false;
 
                 bool hornHeard = false;
-                if (heard != null && heard.Count == known.Count && known.Count > 0)
+                if (heard != null && heard.Count == clock.Count && clock.Count > 0)
                 {
                     sensorHorn = heard[heard.Count - 1];
                     hornHeard = true;
+                    SwimSensorTrack.KeepLate(track.Path, heard[heard.Count - 1] - clock[clock.Count - 1], started);
                 }
 
                 string together = !string.IsNullOrEmpty(take.Together) && File.Exists(take.Together) ? take.Together : null;
@@ -284,12 +290,27 @@ namespace Kinovea.ScreenManager
             string output, Action<double> progress, CancellationToken token, out double late, out double sensorAtFirstOut, out double fromOut, out double hornOut,
             out bool hornHeard)
         {
+            bool started;
+            return MakeFrom(ffmpeg, take, views, recording, horns, horns, style, output, progress, token, out late, out sensorAtFirstOut, out fromOut, out hornOut,
+                out hornHeard, out started);
+        }
+
+        /// <summary>
+        /// (2.56.11) As above, the horns looked for where the clock of the computer said them (clockHorns; null: as `horns`), `horns`
+        /// taken when the videos did not hear them; late from the clock; started: the swimmer started right after the horn heard.
+        /// </summary>
+        public static string MakeFrom(string ffmpeg, SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, IList<double> horns,
+            IList<double> clockHorns, string style, string output, Action<double> progress, CancellationToken token, out double late, out double sensorAtFirstOut,
+            out double fromOut, out double hornOut, out bool hornHeard, out bool started)
+        {
             late = double.NaN;
             sensorAtFirstOut = double.NaN;
             fromOut = 0;
             hornOut = double.NaN;
             hornHeard = false;
+            started = false;
             List<double> known = horns == null ? new List<double>() : horns.Where(h => !double.IsNaN(h)).OrderBy(h => h).ToList();
+            List<double> clock = clockHorns == null ? known : clockHorns.Where(h => !double.IsNaN(h)).OrderBy(h => h).ToList();
             double sensorHorn = known.Count > 0 ? known[known.Count - 1] : double.NaN;
             double from, to;
             if (views.Count == 1)
@@ -317,10 +338,10 @@ namespace Kinovea.ScreenManager
             {
                 string way, camera;
                 List<double> heard;
-                sensorAtFirst = SensorAtFirst(ffmpeg, take, views, recording, known, token, out way, out heard, out camera);
-                if (heard != null && heard.Count == known.Count && known.Count > 0)
+                sensorAtFirst = SensorAtFirst(ffmpeg, take, views, recording, clock, token, out way, out heard, out camera, out started);
+                if (heard != null && heard.Count == clock.Count && clock.Count > 0)
                 {
-                    late = heard[heard.Count - 1] - sensorHorn;
+                    late = heard[heard.Count - 1] - clock[clock.Count - 1];
                     sensorHorn = heard[heard.Count - 1];
                     hornHeard = true;
                 }
@@ -479,8 +500,20 @@ namespace Kinovea.ScreenManager
         public static double SensorAtFirst(string ffmpeg, SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, IList<double> horns, CancellationToken token,
             out string way, out List<double> heard, out string camera)
         {
+            bool started;
+            return SensorAtFirst(ffmpeg, take, views, recording, horns, token, out way, out heard, out camera, out started);
+        }
+
+        /// <summary>
+        /// (2.56.11) As above, a beep heard where the clock puts a horn taken when the swimmer started right after it, else when it is
+        /// within 0.25 s of the lateness taken on this computer (LateChecked); started: the first.
+        /// </summary>
+        public static double SensorAtFirst(string ffmpeg, SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, IList<double> horns, CancellationToken token,
+            out string way, out List<double> heard, out string camera, out bool started)
+        {
             way = "";
             heard = null;
+            started = false;
             double byClock = SensorAtFirstByClock(take, views, recording, out camera);
             List<double> known = horns == null ? new List<double>() : horns.Where(h => !double.IsNaN(h)).OrderBy(h => h).ToList();
             if (known.Count > 0)
@@ -497,7 +530,7 @@ namespace Kinovea.ScreenManager
                     List<double> beeps = found.Select(b => b.Onset - v.Offset).ToList();
                     if (!double.IsNaN(byClock))
                     {
-                        double late = Late(beeps, found.Select(b => b.Score).ToList(), known, byClock);
+                        double late = LateChecked(beeps, found.Select(b => b.Score).ToList(), known, byClock, recording, out started);
                         if (double.IsNaN(late))
                             continue;
 
@@ -624,6 +657,115 @@ namespace Kinovea.ScreenManager
             }
 
             return double.NaN;
+        }
+
+        /// <summary>
+        /// (2.56.11) As Late, each beep heard where the clock puts a horn taken when the swimmer started right after it (StartFollows),
+        /// the clearest of those; else the clearest within 0.25 s of the lateness taken on this computer (a horn without a start after
+        /// it, a start from the water); from the last horn back. On 14.12.2026 a beep 2.93 s after the clock, in a recording without a
+        /// start, was taken for its horn and then for the lateness of the next ones. started: the start followed (only such a lateness
+        /// is learned). NaN: none.
+        /// </summary>
+        public static double LateChecked(IList<double> beeps, IList<double> scores, IList<double> horns, double byClock, SwimImuRecording recording, out bool started)
+        {
+            started = false;
+            if (beeps == null || horns == null || double.IsNaN(byClock))
+                return double.NaN;
+
+            double taken = SwimSensorAttempts.Settings.HornLateNow;
+            for (int i = horns.Count - 1; i >= 0; i--)
+            {
+                double expected = horns[i] - byClock;
+                int best = -1, near = -1;
+                for (int j = 0; j < beeps.Count; j++)
+                {
+                    double d = beeps[j] - expected;
+                    if (d < -HornEarly || d > HornLate)
+                        continue;
+
+                    double score = scores != null && j < scores.Count ? scores[j] : 0;
+                    if (StartFollows(recording, horns[i] + d))
+                    {
+                        if (best < 0 || score > ScoreOf(scores, best))
+                            best = j;
+                    }
+                    else if (Math.Abs(d - taken) <= 0.25 && (near < 0 || score > ScoreOf(scores, near)))
+                    {
+                        near = j;
+                    }
+                }
+
+                if (best >= 0)
+                {
+                    started = true;
+                    return beeps[best] - expected;
+                }
+
+                if (near >= 0)
+                    return beeps[near] - expected;
+            }
+
+            return double.NaN;
+        }
+
+        private static double ScoreOf(IList<double> scores, int j)
+        {
+            return scores != null && j < scores.Count ? scores[j] : 0;
+        }
+
+        /// <summary>
+        /// (2.56.11) The swimmer started right after a horn heard at `at` (sensor seconds): still before it (the gyroscope under 40 °/s
+        /// in 9 samples of 10 from 1 s to 0.1 s before) and turning over 80 °/s (over 0.05 s) from 0.15 s to 1.6 s after. The starts of
+        /// 14.12.2026 turned at 445 – 585 °/s, a recording without a start at 27 °/s at most. False without the samples.
+        /// </summary>
+        public static bool StartFollows(SwimImuRecording rec, double at)
+        {
+            if (rec == null || double.IsNaN(at) || rec.Count < 50 || rec.Gyro.Length < 3 * rec.Count)
+                return false;
+
+            int n = rec.Count;
+            double[] norm = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                double x = rec.Gyro[3 * i], y = rec.Gyro[3 * i + 1], z = rec.Gyro[3 * i + 2];
+                norm[i] = Math.Sqrt(x * x + y * y + z * z);
+            }
+
+            double rate = rec.Rate > 0 ? rec.Rate : 100;
+            int w = Math.Max(1, (int)(0.025 * rate));
+            List<double> before = new List<double>();
+            double strongest = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double t = rec.Time[i];
+                if (t < at - 1.0)
+                    continue;
+                if (t > at + 1.6)
+                    break;
+
+                if (t < at - 0.1)
+                {
+                    before.Add(norm[i]);
+                }
+                else if (t >= at + 0.15)
+                {
+                    double sum = 0;
+                    int count = 0;
+                    for (int k = Math.Max(0, i - w); k <= Math.Min(n - 1, i + w); k++)
+                    {
+                        sum += norm[k];
+                        count++;
+                    }
+
+                    strongest = Math.Max(strongest, sum / count);
+                }
+            }
+
+            if (before.Count < 10)
+                return false;
+
+            before.Sort();
+            return before[(int)(0.9 * (before.Count - 1))] < 40 && strongest > 80;
         }
 
         /// <summary>
