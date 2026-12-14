@@ -1298,6 +1298,36 @@ namespace Kinovea.ScreenManager
                 menu.Items.Add(show);
             }
 
+            // (2.56.11) The data of an attempt of before: the window opens by itself only after its stop, and «the last» only in this
+            // session of Kinovea (after an update the attempts of the day had no way back to it). The latest recordings with their log
+            // on this computer, the newest first.
+            try
+            {
+                List<SwimTake> withLog = SwimGoProTakes.Takes
+                    .Where(t => !t.IsPart && t.Sensor != null && !string.IsNullOrEmpty(t.Sensor.Path) && File.Exists(t.Sensor.Path))
+                    .OrderByDescending(t => t.Start).Take(12).ToList();
+                if (withLog.Count > 0)
+                {
+                    ToolStripMenuItem attempts = new ToolStripMenuItem(SwimLang.T("Τα δεδομένα μιας προσπάθειας"));
+                    foreach (SwimTake t in withLog)
+                    {
+                        SwimTake take = t;
+                        string who = take.Details != null && !string.IsNullOrWhiteSpace(take.Details.Athlete) ? take.Details.Athlete.Trim() : "";
+                        string kind = take.Details != null ? take.Details.KindName : "";
+                        string when = take.Start.ToString(take.Start.Date == DateTime.Today ? "HH:mm:ss" : "d/M HH:mm", CultureInfo.InvariantCulture);
+                        ToolStripMenuItem item = new ToolStripMenuItem(when + (who.Length > 0 ? "  ·  " + who : "") + (kind.Length > 0 ? "  ·  " + kind : ""));
+                        item.Click += (s, e) => FormSwimSensorResults.ShowLog(owner, take.Sensor.Path, take.Id);
+                        attempts.DropDownItems.Add(item);
+                    }
+
+                    menu.Items.Add(attempts);
+                }
+            }
+            catch (Exception e)
+            {
+                log.Error("The attempts with a log could not be listed in the menu of the sensor.", e);
+            }
+
             menu.Items.Add(new ToolStripSeparator());
             ToolStripMenuItem connect = new ToolStripMenuItem(SwimLang.T("Σύνδεση τώρα (μπαταρία)")) { Enabled = Stage != SwimSensorStage.Recording };
             connect.Click += (s, e) => ConnectNow();
