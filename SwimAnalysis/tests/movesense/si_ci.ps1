@@ -746,6 +746,26 @@ public static class SynthSwim
         return TogetherDrawing(take, views, recording, horn, style, start, way, t, null, out from, out cameras);
     }
 
+    /// <summary>
+    /// (2.56.12) The part of the views «όλα μαζί» is made of: from a little before the signal (TrimBefore) to a little after the last
+    /// click (TrimAfter; none: to the end), as SwimTakeTogether.MakeFrom cuts it.
+    /// </summary>
+    public static void Trim(double horn, double start, IList<KeyValuePair<double, double>> marks, ref double from, ref double to)
+    {
+        if (double.IsNaN(horn) || double.IsNaN(start))
+            return;
+
+        double s0 = horn - start - SwimTakeTogether.TrimBefore;
+        if (s0 > from && s0 < to - 2)
+            from = s0;
+        if (marks != null && marks.Count > 0)
+        {
+            double e = marks.Max(m => m.Key) - start + SwimTakeTogether.TrimAfter;
+            if (e > from + 2 && e < to)
+                to = e;
+        }
+    }
+
     /// <summary>(2.55.7) The same with the distances clicked on the clock of the sensor (null: none, the change of the speed).</summary>
     public static System.Drawing.Bitmap TogetherDrawing(SwimTake take, List<SwimCompositeView> views, SwimImuRecording recording, double horn, string style,
         double start, string way, double t, IList<KeyValuePair<double, double>> marks, out double from, out System.Drawing.Rectangle[] cameras)
@@ -753,6 +773,7 @@ public static class SynthSwim
         double to;
         if (!SwimTakeComposite.Common(views, out from, out to))
             throw new InvalidOperationException("the views have no common part");
+        Trim(horn, start, marks, ref from, ref to);
         Type pt = typeof(SwimTakeTogether).Assembly.GetType("Kinovea.ScreenManager.TogetherPage", true);
         object page = Activator.CreateInstance(pt, new object[] { take, views, from, to - from });
         try
@@ -852,6 +873,7 @@ public static class SynthSwim
         double to;
         if (!SwimTakeComposite.Common(views, out from, out to))
             throw new InvalidOperationException("the views have no common part");
+        Trim(horn, start, marks, ref from, ref to);
         Type pt = typeof(SwimTakeTogether).Assembly.GetType("Kinovea.ScreenManager.TogetherPage", true);
         object page = Activator.CreateInstance(pt, new object[] { take, views, from, to - from });
         try
