@@ -927,14 +927,37 @@ namespace Kinovea.ScreenManager
 
         /// <summary>
         /// (2.56.19) The first stroke of a freestyle or a backstroke: a turn of the roll this long at most after the turn before it (half a
-        /// cycle: 0.5 – 0.9 s). One later is the roll drifting under the water (15.12.2026: the backstroke at 7.05 s, 4.4 s after the turn
-        /// before it, its breakout 0.9 s early; the freestyle at 3.25 s, 1.9 s after: 0.8 s early).
+        /// cycle: 0.5 – 0.9 s), else one well off the level of the roll before it (DriftDegrees: the first stroke after a glide, the roll
+        /// even before it). One later and on its level is the roll drifting under the water (15.12.2026: the backstroke at 7.05 s, 4.4 s
+        /// after the turn before it and 3° off its level, its breakout 0.9 s early; the freestyle at 3.25 s, 1.9 s and 1°: 0.8 s early;
+        /// their first strokes 29° – 48° off).
         /// </summary>
         public const double FirstTurnWithin = 1.5;
 
+        /// <summary>(2.56.19) How far off the level of the roll before it (the median of 1 – 0.3 s before) a first stroke turns at least (°).</summary>
+        public const double DriftDegrees = 12;
+
+        /// <summary>(2.56.19) A turn of the roll on the level before it: under DriftDegrees from the median of 1 – 0.3 s before it.</summary>
+        private static bool OnLevel(double[] t, double[] r, int at)
+        {
+            List<double> before = new List<double>();
+            for (int k = at; k >= 0 && t[k] >= t[at] - 1.0; k--)
+            {
+                if (t[k] <= t[at] - 0.3)
+                    before.Add(r[k]);
+            }
+
+            if (before.Count == 0)
+                return false;
+
+            before.Sort();
+            return Math.Abs(r[at] - before[before.Count / 2]) < DriftDegrees;
+        }
+
         /// <summary>
         /// The turns of the (smoothed) roll from `start`: each a top or a bottom the roll then leaves by `swing` degrees or more; (2.56.19)
-        /// the first kept only when it comes `within` s or less after the turn before it (the leading ones a drift).
+        /// the first kept only when it comes `within` s or less after the turn before it or turns off the level before it (the leading ones
+        /// on their level a drift).
         /// </summary>
         public static List<double> RollTurns(double[] t, double[] r, int start, double swing, double within)
         {
@@ -968,7 +991,7 @@ namespace Kinovea.ScreenManager
                     if (v > max) { max = v; maxAt = i; }
                     else if (max - v > swing)
                     {
-                        if (turns.Count > 0 || t[maxAt] - t[prev] <= within)
+                        if (turns.Count > 0 || t[maxAt] - t[prev] <= within || !OnLevel(t, r, maxAt))
                             turns.Add(t[maxAt]);
                         prev = maxAt;
                         dirn = -1;
@@ -981,7 +1004,7 @@ namespace Kinovea.ScreenManager
                     if (v < min) { min = v; minAt = i; }
                     else if (v - min > swing)
                     {
-                        if (turns.Count > 0 || t[minAt] - t[prev] <= within)
+                        if (turns.Count > 0 || t[minAt] - t[prev] <= within || !OnLevel(t, r, minAt))
                             turns.Add(t[minAt]);
                         prev = minAt;
                         dirn = 1;

@@ -1502,7 +1502,12 @@ public static class SynthSwim
     }
     $turns = $ana::RollTurns($tR, $rR, 0, 10.0, $ana::FirstTurnWithin)
     $turnsOld = $ana::RollTurns($tR, $rR, 0, 10.0, 1e9)
-    $okTurns = ($turns.Count -eq 4 -and [math]::Abs($turns[0] - 7.75) -lt 0.01 -and $turnsOld.Count -eq 5 -and [math]::Abs($turnsOld[0] - 7.1) -lt 0.01)
+    # A glide with the roll even (0°), then strokes: the first kept (well off its level), 7.1 s after the turn before it.
+    $rG = New-Object 'double[]' $nR
+    for ($i = 0; $i -lt $nR; $i++) { $x = $tR[$i]; $rG[$i] = if ($x -lt 7.1) { 0.0 } else { -35.0 * [math]::Sin([math]::PI * ($x - 7.1) / 0.65) } }
+    $turnsG = $ana::RollTurns($tR, $rG, 0, 10.0, $ana::FirstTurnWithin)
+    $okTurns = ($turns.Count -eq 4 -and [math]::Abs($turns[0] - 7.75) -lt 0.01 -and $turnsOld.Count -eq 5 -and [math]::Abs($turnsOld[0] - 7.1) -lt 0.01 -and
+                $turnsG.Count -eq 4 -and [math]::Abs($turnsG[0] - 7.425) -lt 0.01)
 
     # A dive: 1 g to 0.8 s, the flight 0.2 g to 1.0 s, the body braking 1.7 g to 1.15 s, the hips 3 g to 1.3 s; and one hitting at once.
     $nE = [int](3.0 * $fs)
@@ -1554,7 +1559,8 @@ public static class SynthSwim
 
     Check ($okFc -and $okTurns -and $okEntry -and $okEnd -and $okChange -and $okSet) ('2.56.19 the first cycle of a butterfly of 15 m ' + (R2 $fc3) + ' (two ' + (R2 $fc2) + ', a top alone ' +
       (R2 $fcAlone) + ', regular ' + (R2 $fcBr) + ', one ' + (R2 $fc1) + '); the roll drifting before the first stroke: ' + $turns.Count + ' strokes from ' +
-      $(if ($turns.Count) { R2 $turns[0] } else { '–' }) + ' (before ' + $turnsOld.Count + ' from ' + $(if ($turnsOld.Count) { R2 $turnsOld[0] } else { '–' }) + '); the entry of a dive going in bit by bit ' +
+      $(if ($turns.Count) { R2 $turns[0] } else { '–' }) + ' (before ' + $turnsOld.Count + ' from ' + $(if ($turnsOld.Count) { R2 $turnsOld[0] } else { '–' }) + '), after a glide ' +
+      $turnsG.Count + ' from ' + $(if ($turnsG.Count) { R2 $turnsG[0] } else { '–' }) + '; the entry of a dive going in bit by bit ' +
       (R2 $tLate) + ' s, at once ' + (R2 $tFlat) + ' s; the end of a backstroke kicking on its back ' + (R2 $endS) + ' s; the change of the speed less its bias ' +
       (R2 $meanC) + ' (as given ' + (R2 $rawC) + '); the position at the signal ' + $okSet)
   } catch { Check $false ('2.56.19 the analysis of 15.12.2026: ' + (Cause $_.Exception)) }
