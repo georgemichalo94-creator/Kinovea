@@ -451,7 +451,7 @@ namespace Kinovea.ScreenManager
             try
             {
                 ProcessStartInfo info = new ProcessStartInfo(ffmpeg,
-                    string.Format(ci, "-hide_banner -nostdin -nostats -loglevel error -y -ss {0:0.000} -i \"{1}\" -frames:v 1 -vf scale=640:-1 -q:v 3 \"{2}\"", t, video, file))
+                    string.Format(ci, "-hide_banner -nostdin -nostats -loglevel error -y -ss {0:0.000} -i \"{1}\" -frames:v 1 -vf scale=960:-2 -q:v 3 \"{2}\"", t, video, file))
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true,
@@ -499,64 +499,85 @@ namespace Kinovea.ScreenManager
         #endregion
 
         #region The pages
+        // (2.56.17) Everything some 30 % larger (15.12.2026: «να μεγαλώσουν όλα, γραμματοσειρές και οι εικόνες»): five pages or so instead of three.
         private const string Css =
             "@page{size:210mm 297mm;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff}" +
-            "body{font-family:'Inter','Segoe UI',sans-serif;color:#0e1e2c;font-size:10px;line-height:1.35;-webkit-print-color-adjust:exact;print-color-adjust:exact}" +
+            "body{font-family:'Inter','Segoe UI',sans-serif;color:#0e1e2c;font-size:13px;line-height:1.35;-webkit-print-color-adjust:exact;print-color-adjust:exact}" +
             ".page{width:794px;height:1123px;position:relative;overflow:hidden;padding:34px 46px 0;page-break-after:always;break-after:page}" +
             ".page:last-child{page-break-after:auto;break-after:auto}" +
-            ".kicker{font-size:8.5px;font-weight:700;letter-spacing:.16em;color:#0080a5}" +
-            ".pageno{position:absolute;right:46px;top:34px;font-size:8.5px;color:#808e9b}" +
-            "h1{font-family:'Inter Display','Inter',sans-serif;font-weight:600;font-size:22px;line-height:1.15;margin:7px 0 3px;letter-spacing:-.01em;max-width:520px}" +
-            ".sub{font-size:10.5px;color:#40505e;max-width:540px}" +
-            ".big{position:absolute;right:46px;top:50px;text-align:right}" +
-            ".big b{display:block;font-family:'Inter Display','Inter',sans-serif;font-weight:500;font-size:38px;line-height:1;letter-spacing:-.02em}" +
-            ".big b i{font-style:normal;font-size:24px;margin-left:3px}" +
-            ".big small{display:block;font-size:8.5px;color:#40505e;margin-top:5px}" +
-            ".big.two{display:flex;gap:24px}.big.two b{font-weight:700}.big.one b{font-weight:700}" +
-            ".rule{border-top:1.3px solid #dee5eb;margin:12px 0 7px}" +
-            ".note{font-size:9.5px;color:#40505e}" +
-            ".cols{display:flex;gap:26px;margin-top:13px}.cols>div{flex:1;min-width:0}" +
-            ".sec{font-size:8px;font-weight:700;letter-spacing:.16em;color:#0080a5;margin:0 0 4px}" +
+            ".kicker{font-size:11px;font-weight:700;letter-spacing:.16em;color:#0080a5}" +
+            ".pageno{position:absolute;right:46px;top:34px;font-size:11px;color:#808e9b}" +
+            "h1{font-family:'Inter Display','Inter',sans-serif;font-weight:600;font-size:28px;line-height:1.15;margin:8px 0 4px;letter-spacing:-.01em;max-width:430px}" +
+            ".sub{font-size:13.5px;color:#40505e;max-width:430px}" +
+            ".big{position:absolute;right:46px;top:52px;text-align:right}" +
+            ".big b{display:block;font-family:'Inter Display','Inter',sans-serif;font-weight:500;font-size:50px;line-height:1;letter-spacing:-.02em}" +
+            ".big b i{font-style:normal;font-size:30px;margin-left:3px}" +
+            ".big small{display:block;font-size:11.5px;color:#40505e;margin-top:6px}" +
+            ".big.two{display:flex;gap:26px}.big.two b{font-weight:700}.big.one b{font-weight:700}" +
+            ".rule{border-top:1.5px solid #dee5eb;margin:16px 0 9px}" +
+            ".note{font-size:12.5px;color:#40505e}" +
+            ".cols{display:flex;gap:28px;margin-top:14px}.cols>div{flex:1;min-width:0}" +
+            ".sec{font-size:10.5px;font-weight:700;letter-spacing:.16em;color:#0080a5;margin:0 0 6px}" +
             ".sec span{font-weight:400;letter-spacing:0;color:#808e9b;margin-left:8px}.sec .e{color:#cd780a}" +
-            ".kv{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid #dee5eb;padding:4px 0 3px;font-size:9.5px;color:#40505e;white-space:nowrap}" +
-            ".kv b{font-size:13.5px;font-weight:600;color:#0e1e2c}" +
-            ".kv i{font-style:normal;font-size:8px;color:#808e9b;margin-left:3px}" +
-            ".kv .e{color:#cd780a;font-weight:600;font-size:12px;margin-right:3px}" +
-            ".block{margin-top:13px}" +
-            "table{border-collapse:collapse;width:100%;font-size:9.5px}" +
-            "th{font-size:7.5px;font-weight:600;letter-spacing:.12em;color:#808e9b;text-align:right;padding:4px 6px;border-bottom:1px solid #c8d2da;white-space:nowrap}" +
+            ".kv{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid #dee5eb;padding:6px 0 5px;font-size:12.5px;color:#40505e;white-space:nowrap}" +
+            ".kv b{font-size:18px;font-weight:600;color:#0e1e2c}" +
+            ".kv i{font-style:normal;font-size:10.5px;color:#808e9b;margin-left:3px}" +
+            ".kv .e{color:#cd780a;font-weight:600;font-size:15px;margin-right:3px}" +
+            ".block{margin-top:16px}" +
+            "table{border-collapse:collapse;width:100%;font-size:13px}" +
+            "th{font-size:10px;font-weight:600;letter-spacing:.12em;color:#808e9b;text-align:right;padding:6px 8px;border-bottom:1px solid #c8d2da;white-space:nowrap}" +
             "th:first-child,td:first-child{text-align:left}" +
-            "td{text-align:right;padding:4px 6px;border-bottom:1px solid #dee5eb;white-space:nowrap;font-variant-numeric:tabular-nums}" +
+            "td{text-align:right;padding:7px 8px;border-bottom:1px solid #dee5eb;white-space:nowrap;font-variant-numeric:tabular-nums}" +
+            "table.day{font-size:12px}table.day th{font-size:9px;padding:6px}table.day td{padding:6px}" +
             "th.e{color:#cd780a}tr.cur td{background:#d6eef5;color:#0080a5;font-weight:600}td.best{font-weight:700;color:#0080a5}" +
-            ".foot{font-size:8px;color:#808e9b;margin-top:4px}" +
+            ".foot{font-size:10.5px;color:#808e9b;margin-top:5px}" +
             ".row{display:flex;gap:22px;align-items:flex-start}.row>div{min-width:0}" +
-            ".pagefoot{position:absolute;left:46px;right:46px;bottom:26px;border-top:1px solid #dee5eb;padding-top:6px;font-size:8px;color:#808e9b}" +
-            ".how{display:grid;grid-template-columns:150px 1fr;row-gap:2px;font-size:9px;color:#40505e}.how b{color:#0e1e2c;font-weight:600}.how .e{color:#cd780a;font-weight:600}" +
-            ".moment{display:flex;gap:14px;margin-top:12px;align-items:flex-start}.moment .txt{width:196px;flex:none}" +
-            ".badge{display:inline-flex;width:17px;height:17px;border-radius:9px;background:#0080a5;color:#fff;font-size:9px;font-weight:700;align-items:center;justify-content:center;margin-right:7px;vertical-align:middle}" +
-            ".mt{font-size:8px;font-weight:700;letter-spacing:.14em;color:#0e1e2c;vertical-align:middle}" +
-            ".mbig{font-family:'Inter Display','Inter',sans-serif;font-weight:500;font-size:22px;margin:6px 0 4px 24px}.mbig i{font-style:normal;font-size:15px;margin-left:2px}" +
-            ".mkv{display:grid;grid-template-columns:62px 1fr;row-gap:2px;margin-left:24px;font-size:9px;color:#808e9b}.mkv b{color:#0e1e2c;font-weight:600}" +
-            ".shot{position:relative;width:242px;height:136px;flex:none;background:#24384a;overflow:hidden;border-radius:2px}" +
+            ".pagefoot{position:absolute;left:46px;right:46px;bottom:26px;border-top:1px solid #dee5eb;padding-top:7px;font-size:10.5px;color:#808e9b}" +
+            ".how{display:grid;grid-template-columns:205px 1fr;row-gap:5px;font-size:12.5px;color:#40505e}.how b{color:#0e1e2c;font-weight:600}.how .e{color:#cd780a;font-weight:600}" +
+            ".moment{margin-top:18px}.mhead{display:flex;align-items:center;gap:14px;flex-wrap:wrap}" +
+            ".badge{display:inline-flex;width:24px;height:24px;border-radius:12px;background:#0080a5;color:#fff;font-size:13px;font-weight:700;align-items:center;justify-content:center}" +
+            ".mt{font-size:11px;font-weight:700;letter-spacing:.14em;color:#0e1e2c}" +
+            ".mbig{font-family:'Inter Display','Inter',sans-serif;font-weight:600;font-size:26px}.mbig i{font-style:normal;font-size:16px;margin-left:2px}" +
+            ".mkv{font-size:12.5px;color:#808e9b}.mkv b{color:#0e1e2c;font-weight:600;margin:0 12px 0 4px}" +
+            ".shots{display:flex;gap:16px;margin-top:9px}" +
+            ".shot{position:relative;flex:1 1 0;min-width:0;max-width:343px;aspect-ratio:16/9;background:#24384a;overflow:hidden;border-radius:3px}" +
             ".shot img{width:100%;height:100%;object-fit:cover;display:block}" +
-            ".shot span{position:absolute;left:6px;top:6px;background:rgba(10,20,30,.82);color:#fff;font-size:8px;font-weight:600;padding:2px 6px;border-radius:3px}" +
-            ".shot.none{display:flex;align-items:center;justify-content:center;color:#9fb1bf;font-size:9px;text-align:center;padding:0 12px}" +
-            ".bul{margin:4px 0 0;padding:0;list-style:none;font-size:10px;color:#0e1e2c}.bul li{margin:3px 0;padding-left:13px;position:relative}" +
-            ".bul li:before{content:'';position:absolute;left:1px;top:5px;width:5px;height:5px;background:#0080a5;transform:rotate(45deg)}";
+            ".shot span{position:absolute;left:8px;top:8px;background:rgba(10,20,30,.82);color:#fff;font-size:11px;font-weight:600;padding:3px 8px;border-radius:3px}" +
+            ".shot.none{display:flex;align-items:center;justify-content:center;color:#9fb1bf;font-size:12px;text-align:center;padding:0 14px}" +
+            ".bul{margin:5px 0 0;padding:0;list-style:none;font-size:13px;color:#0e1e2c}.bul li{margin:4px 0;padding-left:16px;position:relative}" +
+            ".bul li:before{content:'';position:absolute;left:1px;top:6px;width:6px;height:6px;background:#0080a5;transform:rotate(45deg)}";
 
-        /// <summary>The pages of a report (2 for the first attempt of the day, else 3).</summary>
+        /// <summary>(2.56.17) How much larger the charts are shown than drawn: their text and lines with them, their layout as before.</summary>
+        private const double Grow = 1.32;
+
+        /// <summary>
+        /// The pages of a report. (2.56.17) Larger: the attempt on two pages (its values and charts; each 5 m, the roll, the phases), the
+        /// pictures three moments a page, the day on one page (on two past six attempts).
+        /// </summary>
         public static string Html(Report r)
         {
-            int pages = r.Day.Count > 1 ? 3 : 2;
+            int pictures = PicturePages(r), days = r.Day.Count > 1 ? (r.Day.Count > 6 ? 2 : 1) : 0;
+            int pages = 2 + pictures + days;
             StringBuilder b = new StringBuilder();
             b.Append("<!DOCTYPE html><html lang=\"el\"><head><meta charset=\"utf-8\"><title>").Append(E(SwimLang.T("Αναφορά προσπάθειας"))).Append("</title><style>")
                 .Append(Css).Append("</style></head><body>");
             b.Append(PageAttempt(r, pages));
-            b.Append(PagePictures(r, pages));
-            if (pages == 3)
-                b.Append(PageDay(r, pages));
+            b.Append(PageNumbers(r, pages));
+            b.Append(PagesPictures(r, 3, pages));
+            if (days > 0)
+                b.Append(PageDay(r, 3 + pictures, pages, days == 2));
             b.Append("</body></html>");
             return b.ToString();
+        }
+
+        /// <summary>(2.56.17) The pages of the pictures: three moments a page, the mean cycle after the last where it fits (two moments or fewer on it).</summary>
+        private static int PicturePages(Report r)
+        {
+            int n = r.Moments.Count;
+            int pages = Math.Max(1, (n + 2) / 3);
+            if (n - 3 * (pages - 1) > 2 && CleanCycles(r.Current).Count > 0)
+                pages++;
+            return pages;
         }
 
         private static string Head(int page, int pages, string title, string sub, string big, string bigSmall, string first = null, string firstSmall = null, bool bold = false)
@@ -634,22 +655,32 @@ namespace Kinovea.ScreenManager
                 .Append(Kv(SwimLang.T("Συχνότητα"), Num(a.StrokeRate, "0.0"), SwimLang.T("κύκλοι/λεπτό")))
                 .Append(Kv(SwimLang.T("Μήκος κύκλου"), Num(a.CycleLength, "0.00"), "m", true))
                 .Append(Kv(SwimLang.T("Χεριές"), at.Strokes > 0 ? at.Strokes.ToString(ci) : "–"))
-                .Append(Kv(SwimLang.T("Διακύμανση ταχύτητας"), Num(a.SpeedVariation, "0"), "%", false, SwimLang.T("μέσα στον κύκλο")))
+                .Append(Kv(SwimLang.T("Διακύμανση"), Num(a.SpeedVariation, "0"), "%", false, SwimLang.T("μέσα στον κύκλο")))
                 .Append("</div><div>").Append(Sec(SwimLang.T("Σώμα"), SwimLang.T("αισθητήρας στη λεκάνη")))
                 .Append(Kv(SwimLang.T("Ρολάρισμα αριστερά"), Num(a.RollLeft, "0"), "°"))
                 .Append(Kv(SwimLang.T("Ρολάρισμα δεξιά"), Num(a.RollRight, "0"), "°", false, diff))
                 .Append("</div></div>");
 
             // (2.56.13) The speed as it is: no «η σκιά: η ακρίβεια ±», no band, no «≈».
-            b.Append("<div class=\"block\">").Append(Sec(SwimLang.T("Ταχύτητα"), "m/s  ·  | " + SwimLang.T("χεριές"))).Append(SpeedChart(at, 702, 232)).Append("</div>");
+            b.Append("<div class=\"block\">").Append(Sec(SwimLang.T("Ταχύτητα"), "m/s  ·  | " + SwimLang.T("χεριές"))).Append(SpeedChart(at, 532, 242)).Append("</div>");
             // (2.56.14) How the speed changes in the place of the path of the hips.
             b.Append("<div class=\"block\">").Append(Sec(SwimLang.T("Μεταβολή ταχύτητας"), "m/s²  ·  " + SwimLang.T("πάνω από το 0 κερδίζει, κάτω χάνει")))
-                .Append(ChangeChart(at, 702, 116)).Append("</div>");
+                .Append(ChangeChart(at, 532, 118)).Append("</div>");
+            b.Append(Foot(r));
+            return b.ToString();
+        }
 
-            b.Append("<div class=\"row block\"><div style=\"width:445px\">").Append(Sec(SwimLang.T("Ανά 5 μέτρα"), SwimLang.T("≈ εκτίμηση του αισθητήρα"), true))
-                .Append(FiveMetres(at)).Append("</div><div style=\"flex:1\">").Append(Sec(SwimLang.T("Ρολάρισμα ανά κύκλο"), "°")).Append(RollBars(at, 235, 150)).Append("</div></div>");
+        /// <summary>(2.56.17) Page 2: each 5 m, the roll in each cycle, the phases, how it was measured (on page 1 before).</summary>
+        private static string PageNumbers(Report r, int pages)
+        {
+            Attempt at = r.Current;
+            SwimImuAnalysis a = at.A;
+            StringBuilder b = new StringBuilder();
+            b.Append(Head(2, pages, r.Who, Subtitle(r, at, true), null, null));
+            b.Append("<div class=\"block\" style=\"margin-top:6px\">").Append(Sec(SwimLang.T("Ανά 5 μέτρα"), SwimLang.T("≈ εκτίμηση του αισθητήρα"), true)).Append(FiveMetres(at)).Append("</div>");
+            b.Append("<div class=\"block\">").Append(Sec(SwimLang.T("Ρολάρισμα ανά κύκλο"), "°")).Append(RollBars(at, 532, 150)).Append("</div>");
             b.Append("<div class=\"block\">").Append(Sec(SwimLang.T("Οι φάσεις της προσπάθειας"), at.FromHorn ? SwimLang.T("s από το σήμα") : SwimLang.T("s από την πρώτη κίνηση")))
-                .Append(PhasesBar(at, 702, 62)).Append("</div>");
+                .Append(PhasesBar(at, 532, 62)).Append("</div>");
             // (2.56.15) The distances clicked on the video said apart (exact); a start of 15 m without «άγγιγμα».
             string clicked = string.Join(" · ", a.Anchors.Select(x => x.Value > 22 ? 25 : (int)Math.Round(x.Value)).Where(m => m > 0).Distinct().OrderBy(m => m)
                 .Select(m => m.ToString(ci)));
@@ -668,58 +699,71 @@ namespace Kinovea.ScreenManager
             return b.ToString();
         }
 
-        /// <summary>Page 2: the moments in pictures, the mean cycle, the hips from behind.</summary>
-        private static string PagePictures(Report r, int pages)
+        /// <summary>
+        /// Pages 3 (and 4): the moments in pictures, the mean cycle. (2.56.17) Larger: each moment in a row of its own, its pictures side
+        /// by side half the width each (before 242 × 136 beside its text), three a page.
+        /// </summary>
+        private static string PagesPictures(Report r, int first, int pages)
         {
             Attempt at = r.Current;
             StringBuilder b = new StringBuilder();
-            b.Append(Head(2, pages, SwimLang.T("Η τεχνική σε εικόνες"), r.Who + "  ·  " + Subtitle(r, at, false), null, null));
-            b.Append("<div class=\"note\">").Append(E(SwimLang.T("Οι στιγμές τις βρίσκει μόνος του ο αισθητήρας· οι εικόνες είναι από τις κάμερες της προσπάθειας, την ίδια στιγμή."))).Append("</div>");
-            int k = 0;
-            foreach (Moment m in r.Moments)
+            List<double[]> cycles = CleanCycles(at);
+            int count = PicturePages(r);
+            for (int page = 0; page < count; page++)
             {
-                k++;
-                b.Append("<div class=\"moment\"><div class=\"txt\"><span class=\"badge\">").Append(k.ToString(ci)).Append("</span><span class=\"mt\">")
-                    .Append(E(SwimLang.Upper(m.Title))).Append("</span><div class=\"mbig\">").Append(E(Num(m.Time - at.Zero, "0.00"))).Append("<i>s</i></div><div class=\"mkv\">");
-                foreach (KeyValuePair<string, string> v in m.Values)
-                    b.Append("<span>").Append(E(v.Key)).Append("</span><b>").Append(E(v.Value)).Append("</b>");
-                b.Append("</div></div>");
-                if (m.Pictures.Count == 0)
-                    b.Append("<div class=\"shot none\">").Append(E(SwimLang.T("χωρίς βίντεο"))).Append("</div>");
-                foreach (KeyValuePair<string, byte[]> p in m.Pictures)
+                b.Append(Head(first + page, pages, SwimLang.T("Η τεχνική σε εικόνες"), r.Who + "  ·  " + Subtitle(r, at, false), null, null));
+                if (page == 0)
+                    b.Append("<div class=\"note\">").Append(E(SwimLang.T("Οι στιγμές τις βρίσκει μόνος του ο αισθητήρας· οι εικόνες είναι από τις κάμερες της προσπάθειας, την ίδια στιγμή."))).Append("</div>");
+                for (int k = 3 * page; k < Math.Min(r.Moments.Count, 3 * page + 3); k++)
+                    b.Append(MomentHtml(r.Moments[k], k + 1, at));
+
+                if (page == count - 1 && cycles.Count > 0)
                 {
-                    if (p.Value == null)
-                        b.Append("<div class=\"shot none\">").Append(E(p.Key + ": " + SwimLang.T("χωρίς εικόνα σε αυτή τη στιγμή"))).Append("</div>");
-                    else
-                        b.Append("<div class=\"shot\"><img src=\"data:image/jpeg;base64,").Append(Convert.ToBase64String(p.Value)).Append("\"><span>").Append(E(p.Key)).Append("</span></div>");
+                    // (2.56.14) The mean cycle the whole width (no hips from behind).
+                    b.Append("<div class=\"block\" style=\"margin-top:20px\">")
+                        .Append(Sec(SwimLang.T("Ο μέσος κύκλος"), string.Format(SwimLang.T("οι κύκλοι της κολύμβησης ({0})"), cycles.Count) + "  ·  " +
+                            SwimLang.T("πάνω η ταχύτητα (m/s), κάτω το ρολάρισμα (°, + αριστερά)")))
+                        .Append(MeanCycle(at, cycles, r.Moments, 532, 230)).Append("</div>");
                 }
 
-                b.Append("</div>");
+                b.Append(Foot(r));
             }
 
-            List<double[]> cycles = CleanCycles(at);
-            if (cycles.Count > 0)
-            {
-                // (2.56.14) The mean cycle the whole width (no hips from behind).
-                b.Append("<div class=\"block\" style=\"margin-top:16px\">")
-                    .Append(Sec(SwimLang.T("Ο μέσος κύκλος"), string.Format(SwimLang.T("οι κύκλοι της κολύμβησης ({0})"), cycles.Count) + "  ·  " +
-                        SwimLang.T("πάνω η ταχύτητα (m/s), κάτω το ρολάρισμα (°, + αριστερά)")))
-                    .Append(MeanCycle(at, cycles, r.Moments, 702, 250)).Append("</div>");
-            }
-
-            b.Append(Foot(r));
             return b.ToString();
         }
 
-        /// <summary>Page 3: the attempts of the day of the athlete.</summary>
-        private static string PageDay(Report r, int pages)
+        /// <summary>(2.56.17) A moment: its number, name, time and values in a line, its pictures side by side under it.</summary>
+        private static string MomentHtml(Moment m, int number, Attempt at)
+        {
+            StringBuilder b = new StringBuilder("<div class=\"moment\"><div class=\"mhead\"><span class=\"badge\">");
+            b.Append(number.ToString(ci)).Append("</span><span class=\"mt\">").Append(E(SwimLang.Upper(m.Title))).Append("</span><span class=\"mbig\">")
+                .Append(E(Num(m.Time - at.Zero, "0.00"))).Append("<i>s</i></span><span class=\"mkv\">");
+            foreach (KeyValuePair<string, string> v in m.Values)
+                b.Append(E(v.Key)).Append("<b>").Append(E(v.Value)).Append("</b>");
+            b.Append("</span></div><div class=\"shots\">");
+            if (m.Pictures.Count == 0)
+                b.Append("<div class=\"shot none\">").Append(E(SwimLang.T("χωρίς βίντεο"))).Append("</div>");
+            foreach (KeyValuePair<string, byte[]> p in m.Pictures)
+            {
+                if (p.Value == null)
+                    b.Append("<div class=\"shot none\">").Append(E(p.Key + ": " + SwimLang.T("χωρίς εικόνα σε αυτή τη στιγμή"))).Append("</div>");
+                else
+                    b.Append("<div class=\"shot\"><img src=\"data:image/jpeg;base64,").Append(Convert.ToBase64String(p.Value)).Append("\"><span>").Append(E(p.Key)).Append("</span></div>");
+            }
+
+            b.Append("</div></div>");
+            return b.ToString();
+        }
+
+        /// <summary>The last page(s): the attempts of the day of the athlete. (2.56.17) Past six of them, their charts on a page of their own.</summary>
+        private static string PageDay(Report r, int page, int pages, bool split)
         {
             Attempt cur = r.Current;
             List<Attempt> day = r.Day;
             StringBuilder b = new StringBuilder();
             string sub = string.Join("  ·  ", new[] { r.Who, r.What, string.Format(SwimLang.T("{0} προσπάθειες"), day.Count),
                 day[0].Start.ToString("dd.MM.yyyy, HH:mm", ci) + " – " + day[day.Count - 1].Start.ToString("HH:mm", ci) }.Where(s => !string.IsNullOrEmpty(s)));
-            b.Append(Head(3, pages, SwimLang.T("Σύγκριση των προσπαθειών"), sub, null, null));
+            b.Append(Head(page, pages, SwimLang.T("Σύγκριση των προσπαθειών"), sub, null, null));
             b.Append("<div class=\"note\">").Append(E(string.Format(SwimLang.T("Η τρέχουσα προσπάθεια ({0}) με γαλάζιο· η καλύτερη τιμή κάθε στήλης με έντονα γράμματα."), cur.Number))).Append("</div>");
 
             // The table: the best of the columns that have a best.
@@ -736,7 +780,7 @@ namespace Kinovea.ScreenManager
                 best[c] = got.Count < 2 || got.Max() - got.Min() < 1e-9 ? double.NaN : (lowIsBest[c] ? got.Min() : got.Max());
             }
 
-            b.Append("<div class=\"block\"><table><tr>");
+            b.Append("<div class=\"block\"><table class=\"day\"><tr>");
             // (2.56.15) A start of 15 m: its 15 m (the attempts of the day measured as it).
             string[] heads = { "#", SwimLang.T("Ώρα"), cur.Touched ? SwimLang.T("Χρόνος") : SwimLang.F($"{cur.EndMetres} μ."), SwimLang.T("Αντίδρ."), SwimLang.T("Υποβρύχια"), SwimLang.T("Έξοδος"), SwimLang.T("Ταχύτητα"),
                 SwimLang.T("Συχν."), SwimLang.T("Μήκος κύκλ."), SwimLang.T("Διακ."), SwimLang.T("Ρολ. Α / Δ") };
@@ -785,21 +829,32 @@ namespace Kinovea.ScreenManager
                 }
             }
 
+            List<string> changes = Changes(day, cur);
+            string changed = "";
+            if (changes.Count > 0)
+            {
+                StringBuilder c = new StringBuilder("<div class=\"block\">").Append(Sec(SwimLang.T("Τι άλλαξε στη διάρκεια της ημέρας"))).Append("<ul class=\"bul\">");
+                foreach (string line in changes)
+                    c.Append("<li>").Append(E(line)).Append("</li>");
+                changed = c.Append("</ul></div>").ToString();
+            }
+
+            // (2.56.17) Past six attempts the table and what changed on this page, the charts on the next one (larger, they do not fit).
+            if (split)
+            {
+                b.Append(changed).Append(Foot(r));
+                b.Append(Head(page + 1, pages, SwimLang.T("Σύγκριση των προσπαθειών"), sub, null, null));
+            }
+
             string upTo = cur.Touched ? (cur.FromHorn ? SwimLang.T("από το σήμα ως το άγγιγμα") : SwimLang.T("από την πρώτη κίνηση ως το άγγιγμα")) :
                 (cur.FromHorn ? SwimLang.F($"από το σήμα ως τα {cur.EndMetres} μ.") : SwimLang.F($"από την πρώτη κίνηση ως τα {cur.EndMetres} μ."));
             b.Append("<div class=\"block\">").Append(Sec(string.Format(SwimLang.T("Ταχύτητα σε {0} προσπάθειες"), three.Count), "m/s  ·  " + upTo))
-                .Append(SpeedOfThree(three, day, 702, 210)).Append("</div>");
-            b.Append("<div class=\"row block\"><div style=\"width:340px\">").Append(Sec(SwimLang.T("Συχνότητα και μήκος κύκλου"), "≈ m")).Append(RateAndLength(day, cur, 340, 200))
+                .Append(SpeedOfThree(three, day, 532, 190)).Append("</div>");
+            b.Append("<div class=\"row block\"><div style=\"width:340px\">").Append(Sec(SwimLang.T("Συχνότητα και μήκος κύκλου"), "≈ m")).Append(RateAndLength(day, cur, 257, 152))
                 .Append("</div><div style=\"flex:1\">").Append(Sec(cur.Touched ? SwimLang.T("Χρόνος ανά προσπάθεια") : SwimLang.F($"{cur.EndMetres} μ. ανά προσπάθεια"), "s"))
-                .Append(TimeBars(day, cur, 340, 200)).Append("</div></div>");
-            List<string> changes = Changes(day, cur);
-            if (changes.Count > 0)
-            {
-                b.Append("<div class=\"block\">").Append(Sec(SwimLang.T("Τι άλλαξε στη διάρκεια της ημέρας"))).Append("<ul class=\"bul\">");
-                foreach (string c in changes)
-                    b.Append("<li>").Append(E(c)).Append("</li>");
-                b.Append("</ul></div>");
-            }
+                .Append(TimeBars(day, cur, 257, 152)).Append("</div></div>");
+            if (!split)
+                b.Append(changed);
 
             b.Append(Foot(r));
             return b.ToString();
@@ -1622,7 +1677,8 @@ namespace Kinovea.ScreenManager
 
             public override string ToString()
             {
-                return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + F(width) + "\" height=\"" + F(height) + "\" viewBox=\"0 0 " + F(width) + " " + F(height) + "\">" + b + "</svg>";
+                // (2.56.17) Shown Grow times larger than drawn (the text and the lines with them, the layout as before).
+                return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + F(width * Grow) + "\" height=\"" + F(height * Grow) + "\" viewBox=\"0 0 " + F(width) + " " + F(height) + "\">" + b + "</svg>";
             }
         }
 

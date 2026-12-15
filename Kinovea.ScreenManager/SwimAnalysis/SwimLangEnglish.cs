@@ -4010,6 +4010,8 @@ namespace Kinovea.ScreenManager
             { "Πετ.", "Fly" },
             { "αθλητές, στροφή / εκκίνηση, στυλ", "athletes, turn / start, style" },
             { "Το στυλ των επόμενων προσπαθειών (και αυτής που γράφεται τώρα).", "The style of the next attempts (and of the one recording now)." },
+            // (2.56.17) The PDF of an attempt, larger.
+            { "Διακύμανση", "Variation" },
         };
     }
 }

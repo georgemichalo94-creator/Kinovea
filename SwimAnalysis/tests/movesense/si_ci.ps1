@@ -1418,7 +1418,11 @@ public static class SynthSwim
       $printerT = $a.GetType('Kinovea.ScreenManager.SwimPdfPrinter', $true)
       $pr = $printerT::Print($html, $null, 120)
       if ($pr.Ok) { [System.IO.File]::WriteAllBytes([System.IO.Path]::Combine($out, 'attempt-report.pdf'), $pr.Pdf) }
-      Check ($pr.Ok -and $pr.Pages -eq 3) ('the PDF of an attempt (three of a day): ' + $(if ($pr.Ok) { [string]$pr.Pages + ' pages, ' + [Math]::Round($pr.Pdf.Length / 1024) + ' kB in ' + (R2 $pr.Seconds) + ' s (' + $pr.Method + ')' } else { $pr.Error }))
+      # (2.56.17) Larger (15.12.2026): the pages as the HTML has them (the attempt on two, the pictures three moments a page, the day),
+      # the charts shown 1.32 times their size, the pictures half the width each.
+      $sections = ([regex]::Matches($html, '<section class="page">')).Count
+      $larger = $html.Contains('font-size:13px') -and $html.Contains('max-width:343px') -and $html.Contains('width="702.2"')
+      Check ($pr.Ok -and $pr.Pages -eq $sections -and $sections -ge 4 -and $larger) ('the PDF of an attempt (three of a day), larger: ' + $(if ($pr.Ok) { [string]$pr.Pages + ' pages (' + $sections + ' in the HTML), ' + [Math]::Round($pr.Pdf.Length / 1024) + ' kB in ' + (R2 $pr.Seconds) + ' s (' + $pr.Method + '), larger ' + $larger } else { $pr.Error }))
     } catch { Check $false ('the PDF of an attempt: ' + (Cause $_.Exception)) }
 
     # ---- (2.56.15) The PDF of a start of 15 m: the swimmer stops after the 15 m, no touch (no PDF at all before, 14.12.2026). Its 15 m
@@ -1435,7 +1439,8 @@ public static class SynthSwim
       $rows15 = ([regex]::Matches($html15, '<td>\d+–\d+ μ\.</td>')).Count
       $col15 = $html15.Contains('<th>15 Μ.</th>')
       $exact15 = $html15.Contains('>5 m</text>') -and -not $html15.Contains('>≈ 5 m</text>')
-      Check ($pr15.Ok -and $pr15.Pages -eq 3 -and $big15 -and -not $touch15 -and $rows15 -eq 3 -and $col15 -and $exact15) ('the PDF of a start of 15 m (no touch): ' +
+      $sections15 = ([regex]::Matches($html15, '<section class="page">')).Count
+      Check ($pr15.Ok -and $pr15.Pages -eq $sections15 -and $sections15 -ge 4 -and $big15 -and -not $touch15 -and $rows15 -eq 3 -and $col15 -and $exact15) ('the PDF of a start of 15 m (no touch): ' +
         $(if ($pr15.Ok) { [string]$pr15.Pages + ' pages' } else { $pr15.Error }) + ', its 15 m large ' + $big15 + ', a touch said ' + $touch15 + ', rows of 5 m ' + $rows15 +
         ', the day by its 15 m ' + $col15 + ', the clicked 5 m without ≈ ' + $exact15 + ' · ' + $said15)
     } catch { Check $false ('the PDF of a start of 15 m: ' + (Cause $_.Exception)) }
