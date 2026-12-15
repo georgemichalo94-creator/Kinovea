@@ -1499,12 +1499,12 @@ namespace Kinovea.FileBrowser
             {
                 BeginInvoke((MethodInvoker)delegate { DoRefreshFileList(true); });
             }
+            catch (ObjectDisposedException)
+            {
+            }
             catch (InvalidOperationException)
             {
                 refreshWhenHandle = true;
-            }
-            catch (ObjectDisposedException)
-            {
             }
         }
 
