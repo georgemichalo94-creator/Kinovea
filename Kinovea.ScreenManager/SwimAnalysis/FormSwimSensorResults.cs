@@ -2292,7 +2292,8 @@ namespace Kinovea.ScreenManager
                     m.Strokes = a.Strokes.Count(s => s >= swimFrom - 0.05 && s <= swimTo);
 
                 // ≈ The speed of the swim: from a second after the breakout (the first regular cycle) to its end, the speed known.
-                double speedTo = Math.Min(swimTo, m.SpeedEnd);
+                // (2.56.16) The speed as before (SwimOn); the strokes to the last distance clicked (swimTo).
+                double speedTo = Math.Min(!double.IsNaN(a.SwimOn) ? a.SwimOn : swimTo, m.SpeedEnd);
                 if (a.SpeedKnown && !double.IsNaN(swimFrom) && speedTo - swimFrom > 2)
                 {
                     double sum = 0;

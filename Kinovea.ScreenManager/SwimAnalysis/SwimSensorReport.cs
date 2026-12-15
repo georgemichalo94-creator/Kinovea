@@ -109,7 +109,9 @@ namespace Kinovea.ScreenManager
                 // the speed known to the last click when there is no touch, the clicks as the times of their distances.
                 double swimTo = !double.IsNaN(a.SwimTo) ? a.SwimTo : (!double.IsNaN(a.Touch) ? a.Touch : a.T[a.T.Length - 1]);
                 double swimFrom = a.SwimStart;
-                double speedTo = a.SpeedKnown && double.IsNaN(a.Touch) && !double.IsNaN(a.KnownTo) ? Math.Min(swimTo, a.KnownTo + 0.3) : swimTo;
+                // (2.56.16) The speed as before (SwimOn); the strokes and the cycles to the last distance clicked (swimTo).
+                double swimOn = !double.IsNaN(a.SwimOn) ? a.SwimOn : swimTo;
+                double speedTo = a.SpeedKnown && double.IsNaN(a.Touch) && !double.IsNaN(a.KnownTo) ? Math.Min(swimOn, a.KnownTo + 0.3) : swimOn;
                 if (!double.IsNaN(swimFrom))
                     at.Strokes = a.Strokes.Count(s => s >= swimFrom - 0.05 && s <= swimTo);
 

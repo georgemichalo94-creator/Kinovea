@@ -98,6 +98,13 @@ namespace Kinovea.ScreenManager
         public double SwimStart = double.NaN;
 
         /// <summary>
+        /// (2.56.16) The swim to its end as before 2.56.16 (no later than the end of the swim): the speed of the swim goes to it (a little
+        /// after the last distance clicked). SwimTo: of an attempt without a touch, no later than its last distance clicked (a start of
+        /// 15 m: its strokes, cycles, rate and roll to the 15 m, not the ones the swimmer makes after it before stopping).
+        /// </summary>
+        public double SwimOn = double.NaN;
+
+        /// <summary>
         /// (2.56.11) The marks of Strokes in a cycle: 2, the turns of the roll (freestyle, backstroke); 1, the rise of the body in each
         /// cycle (breaststroke, butterfly).
         /// </summary>
@@ -501,6 +508,11 @@ namespace Kinovea.ScreenManager
             // last stroke to it).
             a.End = !double.IsNaN(a.Touch) ? a.Touch : (double.IsNaN(lastMark) ? a.SwimEnd : Math.Max(a.SwimEnd, lastMark));
             a.SwimTo = Math.Min(a.SwimEnd, a.End);
+            a.SwimOn = a.SwimTo;
+            // (2.56.16) An attempt without a touch, measured by the distances clicked on the video (a start of 15 m): its swim to the last
+            // of them for its strokes, its cycles, the rate and the roll (the swimmer goes on some metres and stops, 15.12.2026).
+            if (double.IsNaN(a.Touch) && !double.IsNaN(lastMark))
+                a.SwimTo = Math.Min(a.SwimOn, lastMark);
             a.FindKicks();
             a.Hips(upAcc, leftAcc, backUp, backLeft);
             // (2.55.0) The path of the hips on the gyroscope alone from the still before the start, each step turned by the mean of
@@ -888,7 +900,8 @@ namespace Kinovea.ScreenManager
             SwayAtSensor = Filled(n, double.NaN);
             double from = !double.IsNaN(Entry) ? Entry + 0.3 : Motion + 0.5;
             // (2.56.11) To the end of the swim (before: to the end of the log, its strokes standing in the water and getting out of it).
-            double to = SwimTo;
+            // (2.56.16) As before 2.56.16 (SwimOn).
+            double to = SwimOn;
             if (double.IsNaN(from) || double.IsNaN(to) || to <= from)
                 return;
 
@@ -954,7 +967,7 @@ namespace Kinovea.ScreenManager
             if (double.IsNaN(start) || double.IsNaN(swimStart) || double.IsNaN(End) || swimStart <= start)
                 return;
 
-            double w0 = swimStart + 0.5, w1 = Math.Min(swimStart + 3.5, Math.Min(End, SwimTo) - 0.4);
+            double w0 = swimStart + 0.5, w1 = Math.Min(swimStart + 3.5, Math.Min(End, SwimOn) - 0.4);
             if (w1 - w0 < 1.0)
                 return;
 
@@ -1050,10 +1063,10 @@ namespace Kinovea.ScreenManager
         private double[] BiasFree(double[] upAcc, double[][] q)
         {
             int n = T.Length;
-            if (q == null || q.Length != n || double.IsNaN(Rest) || double.IsNaN(SwimStart) || double.IsNaN(SwimTo))
+            if (q == null || q.Length != n || double.IsNaN(Rest) || double.IsNaN(SwimStart) || double.IsNaN(SwimOn))
                 return upAcc;
 
-            List<double> strokes = Strokes.Where(s => s >= SwimStart + 1.0 && s <= SwimTo - 0.4).ToList();
+            List<double> strokes = Strokes.Where(s => s >= SwimStart + 1.0 && s <= SwimOn - 0.4).ToList();
             if (strokes.Count < 3)
                 return upAcc;
 
@@ -1572,7 +1585,10 @@ namespace Kinovea.ScreenManager
             // (2.56.11) To the end of the swim (before: the end of the log, standing in the water and getting out of it included); the
             // speed no later than the last distance of the video when the attempt has no touch (beyond it it is not known).
             double end = !double.IsNaN(SwimTo) ? SwimTo : (!double.IsNaN(Touch) ? Touch : T[n - 1]);
-            double speedTo = end;
+            // (2.56.16) The speed of the swim as before: to the end of the swim, no later than a little after the last distance clicked
+            // (the strokes, the rate and the roll to the last distance: end).
+            double swimOn = !double.IsNaN(SwimOn) ? SwimOn : end;
+            double speedTo = swimOn;
             double farthest = Anchors.Count > 0 ? Anchors.Max(s => s.Value) : 0;
             double cleanFrom;
             if (Anchors.Count >= 3 && (!double.IsNaN(Touch) || farthest >= 20))
@@ -1586,7 +1602,7 @@ namespace Kinovea.ScreenManager
                 double start = !double.IsNaN(SwimStart) ? SwimStart : Motion;
                 cleanFrom = Anchors.Count > 0 ? start + 1.0 : start + 0.6 * (end - start);
                 if (SpeedKnown && double.IsNaN(Touch) && !double.IsNaN(KnownTo))
-                    speedTo = Math.Min(end, KnownTo + 0.3);
+                    speedTo = Math.Min(swimOn, KnownTo + 0.3);
             }
 
             CleanFrom = cleanFrom;

@@ -681,6 +681,24 @@ public static class SynthSwim
         return SwimImuAnalysis.Analyze(rec, "fs", s.Signal, splits, double.NaN);
     }
 
+    /// <summary>
+    /// (2.56.16) A start of 15 m: its strokes from the breakout to the 15 m (not the ones after it, before the swimmer stops), the speed of
+    /// the swim as before (to a little after the 15 m).
+    /// </summary>
+    public static bool Strokes15(SynthAttempt s, out string said)
+    {
+        System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
+        SwimImuAnalysis a = Run15(s);
+        SwimSensorReport.Attempt at = SwimSensorReport.Attempt.Of(a, s.Signal, 1, new DateTime(2026, 12, 15, 11, 0, 0));
+        int before = a.Strokes.Count(t => t >= a.SwimStart - 0.05 && t <= a.KnownTo);
+        int all = a.Strokes.Count(t => t >= a.SwimStart - 0.05 && t <= a.SwimOn);
+        bool speedAsBefore = Math.Abs(a.SpeedTo - Math.Min(a.SwimOn, a.KnownTo + 0.3)) < 1e-6;
+        said = "strokes " + at.Strokes + " (to the 15 m " + before + ", to the end of the swim " + all + "), the swim to " + a.SwimTo.ToString("0.00", ci) +
+            " s (15 m at " + a.KnownTo.ToString("0.00", ci) + " s, the end of the swim " + a.SwimOn.ToString("0.00", ci) + " s), the speed to " + a.SpeedTo.ToString("0.00", ci) +
+            " s, rate " + a.StrokeRate.ToString("0.0", ci) + ", cycles " + at.Cycles.Count;
+        return at.Strokes == before && before < all && a.SwimTo <= a.KnownTo + 1e-6 && speedAsBefore && at.Cycles.All(c => c[1] <= a.KnownTo + 1e-6);
+    }
+
     /// <summary>(2.56.15) The PDF of a day of starts of 15 m (no touch: no PDF before, 14.12.2026), the current one of them; what each was measured by.</summary>
     public static string ReportHtml15(SynthAttempt[] day, int current, out string said)
     {
@@ -1421,6 +1439,14 @@ public static class SynthSwim
         $(if ($pr15.Ok) { [string]$pr15.Pages + ' pages' } else { $pr15.Error }) + ', its 15 m large ' + $big15 + ', a touch said ' + $touch15 + ', rows of 5 m ' + $rows15 +
         ', the day by its 15 m ' + $col15 + ', the clicked 5 m without ≈ ' + $exact15 + ' · ' + $said15)
     } catch { Check $false ('the PDF of a start of 15 m: ' + (Cause $_.Exception)) }
+
+    # ---- (2.56.16) A start of 15 m: its strokes, cycles, rate and roll to the 15 m (the swimmer goes on and stops after it, 15.12.2026);
+    # the speed of the swim as before.
+    try {
+      $said16 = ''
+      $ok16 = [SynthSwim]::Strokes15($dayP[2], [ref]$said16)
+      Check $ok16 ('a start of 15 m: its strokes and cycles to the 15 m, the speed as before: ' + $said16)
+    } catch { Check $false ('a start of 15 m, its strokes: ' + (Cause $_.Exception)) }
   }
 
   # (The gyroscope as the checks before the path of the hips were made with, from here on.)
