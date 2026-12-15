@@ -1565,6 +1565,33 @@ public static class SynthSwim
       (R2 $meanC) + ' (as given ' + (R2 $rawC) + '); the position at the signal ' + $okSet)
   } catch { Check $false ('2.56.19 the analysis of 15.12.2026: ' + (Cause $_.Exception)) }
 
+  # ---- (2.56.20) The bias of the gyroscope from the calm moments of the 30 s before the signal (the median of their means), not the
+  # stillness alone: a stillness turning slowly (4 °/s: a start from the water, 15.12.2026) put its bias 4 °/s off.
+  try {
+    $ana = $a.GetType('Kinovea.ScreenManager.SwimImuAnalysis', $true)
+    $recT = $a.GetType('Kinovea.ScreenManager.SwimImuRecording', $true)
+    $fsB = 100.0; $nB = [int](35.0 * $fsB)
+    $tB = New-Object 'double[]' $nB; $gB = New-Object 'float[]' (3 * $nB); $aB = New-Object 'float[]' (3 * $nB)
+    $true0 = @(-0.1, -1.0, 0.5)
+    for ($i = 0; $i -lt $nB; $i++) {
+      $x = $i / $fsB; $tB[$i] = $x
+      $wob = [math]::Sin(2 * [math]::PI * 5.0 * $x)
+      $g = @($true0[0] + $wob, $true0[1] - $wob, $true0[2] + 0.5 * $wob)
+      if ($x -ge 10.0 -and $x -lt 12.0) { $g = @($g[0] - 4.0, $g[1] + 4.0, $g[2]) }
+      elseif ($x -ge 12.0 -and $x -lt 25.0) { $g = @($g[0] + 40.0 * [math]::Sin(2 * [math]::PI * 0.8 * $x), $g[1] + 30.0, $g[2]) }
+      for ($k = 0; $k -lt 3; $k++) { $gB[3 * $i + $k] = [float]$g[$k] }
+      $aB[3 * $i + 2] = [float]9.80665
+    }
+    $recB = [Activator]::CreateInstance($recT)
+    $recB.Time = $tB; $recB.Gyro = $gB; $recB.Acc = $aB
+    $bias = $ana::CalmGyroBias($recB, 30.0, 30.0, $fsB)
+    $few = $ana::CalmGyroBias($recB, 0.5, 30.0, $fsB)
+    $offB = if ($null -ne $bias) { [math]::Sqrt([math]::Pow($bias[0] - $true0[0], 2) + [math]::Pow($bias[1] - $true0[1], 2) + [math]::Pow($bias[2] - $true0[2], 2)) } else { [double]::NaN }
+    Check ($null -ne $bias -and $offB -lt 0.2 -and $null -eq $few) ('2.56.20 the bias of the gyroscope from the calm moments before the signal: ' +
+      $(if ($null -ne $bias) { (R2 $bias[0]) + ' ' + (R2 $bias[1]) + ' ' + (R2 $bias[2]) + ' °/s, ' + (R2 $offB) + ' off the true one (a slow turn of 4 °/s among them)' } else { 'none' }) +
+      '; with under three calm moments none: ' + ($null -eq $few))
+  } catch { Check $false ('2.56.20 the bias of the gyroscope: ' + (Cause $_.Exception)) }
+
   # ---- (2.55.0) Two horns in a recording (a false start, the horn again): each beep a camera heard paired with its own horn on the
   # sensor (the spacing of the horns is the one of their beeps; one beep: the clocks of the cameras, else the last with the last).
   try {

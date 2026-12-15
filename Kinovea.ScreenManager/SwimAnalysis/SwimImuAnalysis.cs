@@ -226,6 +226,15 @@ namespace Kinovea.ScreenManager
                 bias[k] /= count;
                 acc0[k] /= count;
             }
+
+            // (2.56.20) The bias of the gyroscope: the median of its calm moments (under CalmGyro for 0.4 s) of the 30 s before the signal
+            // (before the stillness without one), not the mean of the stillness alone. A stillness can be a slow turn: 15.12.2026, a start
+            // from the water, the stillness 11.5 s before the horn turning 4 °/s, the bias that far off; the hips tilted 60 – 80° by the
+            // end, the gravity +7 to +10 m/s² in the forward acceleration (the speed bent between the distances clicked, up to 3.3 m/s
+            // after a push of 2.7), the roll 16° / 14° (53° / 29° with the median; the dives of that day as before, within 1 m/s²).
+            double[] calm = CalmGyroBias(rec, !double.IsNaN(signal) ? signal : rec.Time[still], 30.0, rate);
+            if (calm != null)
+                bias = calm;
             a.GyroBias = bias;
 
             // ---- Orientation (Madgwick, 6 axes): q turns the sensor into the pool (z up).
@@ -733,6 +742,70 @@ namespace Kinovea.ScreenManager
             }
 
             return d;
+        }
+
+        /// <summary>(2.56.20) The gyroscope of a calm moment (°/s, every sample of 0.4 s under it): see CalmGyroBias.</summary>
+        public const double CalmGyro = 8;
+
+        /// <summary>
+        /// (2.56.20) The bias of the gyroscope (°/s): the median, axis by axis, of the means of its calm moments (0.4 s each, none
+        /// overlapping, every sample under CalmGyro) in the `span` s before `until`; null with fewer than three.
+        /// </summary>
+        public static double[] CalmGyroBias(SwimImuRecording rec, double until, double span, double rate)
+        {
+            int n = rec.Count;
+            if (n == 0 || rec.Gyro.Length < 3 * n || double.IsNaN(until))
+                return null;
+
+            int w = Math.Max(5, (int)(0.4 * rate));
+            int end = Array.BinarySearch(rec.Time, until);
+            if (end < 0)
+                end = ~end;
+            end = Math.Min(n, end);
+            int from = Array.BinarySearch(rec.Time, until - span);
+            if (from < 0)
+                from = ~from;
+
+            List<double>[] means = { new List<double>(), new List<double>(), new List<double>() };
+            int i = Math.Max(w, from + w);
+            while (i <= end)
+            {
+                bool calm = true;
+                for (int k = i - w; k < i && calm; k++)
+                {
+                    double x = rec.Gyro[3 * k], y = rec.Gyro[3 * k + 1], z = rec.Gyro[3 * k + 2];
+                    calm = x * x + y * y + z * z < CalmGyro * CalmGyro;
+                }
+
+                if (!calm)
+                {
+                    i += 5;
+                    continue;
+                }
+
+                for (int a = 0; a < 3; a++)
+                {
+                    double s = 0;
+                    for (int k = i - w; k < i; k++)
+                        s += rec.Gyro[3 * k + a];
+                    means[a].Add(s / w);
+                }
+
+                i += w;
+            }
+
+            if (means[0].Count < 3)
+                return null;
+
+            double[] bias = new double[3];
+            for (int a = 0; a < 3; a++)
+            {
+                List<double> m = means[a].OrderBy(x => x).ToList();
+                int c = m.Count;
+                bias[a] = c % 2 == 1 ? m[c / 2] : 0.5 * (m[c / 2 - 1] + m[c / 2]);
+            }
+
+            return bias;
         }
 
         /// <summary>(2.56.19) The turn of the hips (°/s, over 0.1 s) of a swimmer still swimming or kicking: see FindSwimEnd.</summary>
