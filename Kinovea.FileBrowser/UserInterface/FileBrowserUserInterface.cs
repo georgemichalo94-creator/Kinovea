@@ -64,6 +64,8 @@ namespace Kinovea.FileBrowser
         private string lastOpenedDirectory;
         private BrowserContentType activeTab;
         private FileSystemWatcher fileWatcher = new FileSystemWatcher();
+        // (Swim 2.56.19) A refresh asked by the watcher while the pane had no window (RefreshFromWatcher).
+        private volatile bool refreshWhenHandle;
         private Stopwatch stopwatch = new Stopwatch();
 
         #region Menu
@@ -1458,22 +1460,69 @@ namespace Kinovea.FileBrowser
         
         private void fileWatcher_Renamed(object sender, RenamedEventArgs e)
         {
-            this.BeginInvoke((MethodInvoker)delegate { DoRefreshFileList(true); });
+            RefreshFromWatcher();
         }
 
         private void fileWatcher_Deleted(object sender, FileSystemEventArgs e)
         {
-            this.BeginInvoke((MethodInvoker)delegate { DoRefreshFileList(true); });
+            RefreshFromWatcher();
         }
 
         private void fileWatcher_Created(object sender, FileSystemEventArgs e)
         {
-            this.BeginInvoke((MethodInvoker)delegate { DoRefreshFileList(true); });
+            RefreshFromWatcher();
         }
 
         private void fileWatcher_Changed(object sender, FileSystemEventArgs e)
         {
-            this.BeginInvoke((MethodInvoker)delegate { DoRefreshFileList(true); });
+            RefreshFromWatcher();
+        }
+
+        /// <summary>
+        /// (Swim 2.56.19) The list refreshed from the thread of the watcher only while this pane has its window: a file made in the
+        /// folder of the list while the pane had none (Kinovea closing, or the window being made again) closed Kinovea (15.12.2026: a
+        /// log of the motion sensor saved in that folder by the other Kinovea). Without its window, the list is refreshed when it has
+        /// one again (OnHandleCreated).
+        /// </summary>
+        private void RefreshFromWatcher()
+        {
+            if (IsDisposed || Disposing)
+                return;
+
+            if (!IsHandleCreated)
+            {
+                refreshWhenHandle = true;
+                return;
+            }
+
+            try
+            {
+                BeginInvoke((MethodInvoker)delegate { DoRefreshFileList(true); });
+            }
+            catch (InvalidOperationException)
+            {
+                refreshWhenHandle = true;
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
+        /// <summary>(Swim 2.56.19) The refresh the watcher asked for while the pane had no window.</summary>
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (!refreshWhenHandle)
+                return;
+
+            refreshWhenHandle = false;
+            try
+            {
+                BeginInvoke((MethodInvoker)delegate { DoRefreshFileList(true); });
+            }
+            catch (InvalidOperationException)
+            {
+            }
         }
         #endregion
 

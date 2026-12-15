@@ -1479,6 +1479,86 @@ public static class SynthSwim
       '), the strokes shown «' + $txtBr + '» «' + $txtFs + '» «' + $txt0 + '»')
   } catch { Check $false ('2.56.18 the rate and the strokes of a breaststroke: ' + (Cause $_.Exception)) }
 
+  # ---- (2.56.19) The attempts of 15.12.2026 (afternoon): a butterfly dive whose body went in bit by bit (the hips hit the water 0.17 s
+  # after the flight: no entry, so no underwater part, no strokes, a rate from a top under the water), a backstroke whose kicks on the
+  # back turned the hips under 150 °/s (its swim taken for ended at 2.1 s: no strokes, no breakout), the leading turn of the roll a
+  # drift (the breakout 0.8 – 0.9 s early), the change of the speed with the gravity of a tilt in it (+5 to +15 m/s² all the way), the
+  # first movement of a start from the water read at the signal (0.00 s).
+  try {
+    $ana = $a.GetType('Kinovea.ScreenManager.SwimImuAnalysis', $true)
+    $recT = $a.GetType('Kinovea.ScreenManager.SwimImuRecording', $true)
+    $nan = [double]::NaN
+    # The first cycle of a butterfly of 15 m (a top under the water, two strokes), of two strokes, of one alone and one.
+    $fc3 = $ana::FirstCycle([double[]]@(4.26, 7.11, 8.12)); $fc2 = $ana::FirstCycle([double[]]@(7.11, 8.12))
+    $fcAlone = $ana::FirstCycle([double[]]@(4.26, 7.11)); $fcBr = $ana::FirstCycle([double[]]@(3.40, 5.84, 8.24, 9.63)); $fc1 = $ana::FirstCycle([double[]]@(1.0))
+    $okFc = ([math]::Abs($fc3 - 7.11) -lt 1e-9 -and [math]::Abs($fc2 - 7.11) -lt 1e-9 -and [math]::Abs($fcAlone - 7.11) -lt 1e-9 -and [math]::Abs($fcBr - 3.40) -lt 1e-9 -and [double]::IsNaN($fc1))
+
+    # The roll drifting 7.1 s up to 35°, then strokes every 0.65 s: the first turn dropped (before: kept).
+    $fs = 208.0; $nR = [int](10.0 * $fs)
+    $tR = New-Object 'double[]' $nR; $rR = New-Object 'double[]' $nR
+    for ($i = 0; $i -lt $nR; $i++) {
+      $x = $i / $fs; $tR[$i] = $x
+      $rR[$i] = if ($x -lt 7.1) { 35.0 * $x / 7.1 } else { 35.0 * [math]::Cos([math]::PI * ($x - 7.1) / 0.65) }
+    }
+    $turns = $ana::RollTurns($tR, $rR, 0, 10.0, $ana::FirstTurnWithin)
+    $turnsOld = $ana::RollTurns($tR, $rR, 0, 10.0, 1e9)
+    $okTurns = ($turns.Count -eq 4 -and [math]::Abs($turns[0] - 7.75) -lt 0.01 -and $turnsOld.Count -eq 5 -and [math]::Abs($turnsOld[0] - 7.1) -lt 0.01)
+
+    # A dive: 1 g to 0.8 s, the flight 0.2 g to 1.0 s, the body braking 1.7 g to 1.15 s, the hips 3 g to 1.3 s; and one hitting at once.
+    $nE = [int](3.0 * $fs)
+    $tE = New-Object 'double[]' $nE; $late = New-Object 'double[]' $nE; $flat = New-Object 'double[]' $nE
+    for ($i = 0; $i -lt $nE; $i++) {
+      $x = $i / $fs; $tE[$i] = $x
+      $g1 = if ($x -lt 0.8) { 1.0 } elseif ($x -lt 1.0) { 0.2 } elseif ($x -lt 1.15) { 1.7 } elseif ($x -lt 1.3) { 3.0 } else { 1.0 }
+      $g2 = if ($x -lt 0.8) { 1.0 } elseif ($x -lt 1.0) { 0.2 } elseif ($x -lt 1.15) { 3.0 } else { 1.0 }
+      $late[$i] = 9.80665 * $g1; $flat[$i] = 9.80665 * $g2
+    }
+    $eLate = $ana::EntryIndex($tE, $late, $fs, 0); $eFlat = $ana::EntryIndex($tE, $flat, $fs, 0)
+    $tLate = if ($eLate -ge 0) { $tE[$eLate] } else { $nan }; $tFlat = if ($eFlat -ge 0) { $tE[$eFlat] } else { $nan }
+    $okEntry = ([math]::Abs($tLate - 1.0) -lt 0.03 -and [math]::Abs($tFlat - 1.0) -lt 0.03)
+
+    # A backstroke of 15 m: the dive 300 °/s to 2 s, its kicks on the back 130 °/s to 7.5 s, its strokes 250 °/s to 10.3 s, standing 50 °/s.
+    $nS = [int](20.0 * $fs)
+    $tS = New-Object 'double[]' $nS; $gS = New-Object 'double[]' $nS
+    for ($i = 0; $i -lt $nS; $i++) {
+      $x = $i / $fs; $tS[$i] = $x
+      $gS[$i] = if ($x -lt 2.0) { 300.0 } elseif ($x -lt 7.5) { 130.0 } elseif ($x -lt 10.3) { 250.0 } else { 50.0 }
+    }
+    $endS = $ana::SwimEndOf($tS, $gS, $fs, 1.5)
+    $okEnd = ([math]::Abs($endS - 10.8) -lt 0.05)
+
+    # The change of the speed less the bias the speed took out (8 m/s² of a tilt around a cycle of ±3 m/s²).
+    $an = [Activator]::CreateInstance($ana)
+    $nC = 400
+    $tC = New-Object 'double[]' $nC; $fC = New-Object 'double[]' $nC; $bC = New-Object 'double[]' $nC
+    for ($i = 0; $i -lt $nC; $i++) { $tC[$i] = $i / 100.0; $fC[$i] = 8.0 + 3.0 * [math]::Sin(2 * [math]::PI * $tC[$i]); $bC[$i] = 8.0 }
+    $an.T = $tC; $an.Forward = $fC; $an.ForwardBias = $bC
+    $sumC = 0.0; $cntC = 0
+    for ($x = 0.5; $x -le 3.5; $x += 0.01) { $sumC += $an.ChangeAt($x); $cntC++ }
+    $meanC = $sumC / $cntC
+    $an.ForwardBias = New-Object 'double[]' 0
+    $rawC = $an.ChangeAt(1.0)
+    $okChange = ([math]::Abs($meanC) -lt 0.2 -and $rawC -gt 7.0)
+
+    # The position at the signal: the mean of the 0.3 s before it, the moves from it.
+    $rec = [Activator]::CreateInstance($recT)
+    $nP = 300
+    $tP = New-Object 'double[]' $nP; $aP = New-Object 'float[]' (3 * $nP)
+    for ($i = 0; $i -lt $nP; $i++) {
+      $tP[$i] = $i / 100.0
+      $aP[3 * $i] = [float]0.3; $aP[3 * $i + 1] = [float]0.5; $aP[3 * $i + 2] = [float]$(if ($tP[$i] -lt 2.2) { 9.7 } else { 11.2 })
+    }
+    $rec.Time = $tP; $rec.Acc = $aP
+    $dev = $ana::DeviationFrom($rec, 1.65, 1.95, 100.0)
+    $okSet = ($null -ne $dev -and $dev[180] -lt 1e-4 -and [math]::Abs($dev[250] - 1.5) -lt 1e-3 -and $null -eq $ana::DeviationFrom($rec, 5.0, 6.0, 100.0))
+
+    Check ($okFc -and $okTurns -and $okEntry -and $okEnd -and $okChange -and $okSet) ('2.56.19 the first cycle of a butterfly of 15 m ' + (R2 $fc3) + ' (two ' + (R2 $fc2) + ', a top alone ' +
+      (R2 $fcAlone) + ', regular ' + (R2 $fcBr) + ', one ' + (R2 $fc1) + '); the roll drifting before the first stroke: ' + $turns.Count + ' strokes from ' +
+      $(if ($turns.Count) { R2 $turns[0] } else { '–' }) + ' (before ' + $turnsOld.Count + ' from ' + $(if ($turnsOld.Count) { R2 $turnsOld[0] } else { '–' }) + '); the entry of a dive going in bit by bit ' +
+      (R2 $tLate) + ' s, at once ' + (R2 $tFlat) + ' s; the end of a backstroke kicking on its back ' + (R2 $endS) + ' s; the change of the speed less its bias ' +
+      (R2 $meanC) + ' (as given ' + (R2 $rawC) + '); the position at the signal ' + $okSet)
+  } catch { Check $false ('2.56.19 the analysis of 15.12.2026: ' + (Cause $_.Exception)) }
+
   # ---- (2.55.0) Two horns in a recording (a false start, the horn again): each beep a camera heard paired with its own horn on the
   # sensor (the spacing of the horns is the one of their beeps; one beep: the clocks of the cameras, else the last with the last).
   try {

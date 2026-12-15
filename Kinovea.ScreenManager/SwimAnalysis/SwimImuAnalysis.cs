@@ -39,6 +39,12 @@ namespace Kinovea.ScreenManager
         // Per sample (the times of the recording, seconds on the clock of the sensor).
         public double[] T = new double[0];
         public double[] Forward = new double[0];
+
+        /// <summary>
+        /// (2.56.19) The bias of the forward acceleration the speed took out of it (Smooth: what a tilt error or the zero of the
+        /// accelerometer leaves in it), m/s² at each sample; 0 before the first movement and without a distance of the video.
+        /// </summary>
+        public double[] ForwardBias = new double[0];
         public double[] Speed = new double[0];
         public double[] Distance = new double[0];
         public double[] Roll = new double[0];
@@ -291,13 +297,19 @@ namespace Kinovea.ScreenManager
                 fromSignal = Math.Max(still, Math.Min(n - 1, atSignal));
             }
 
+            // (2.56.19) After the signal, the movement from the position of the swimmer at it (the mean of its last 0.3 s before it), not
+            // from the stillness: a start from the water (a backstroke holding the block, a push from the wall) is still long before the
+            // signal only out of the water, and from that every small change read as moving at the signal (15.12.2026: reactions of
+            // 0.00 s; the first movement 0.20 s and 0.16 s after the horn).
+            double[] setDeviation = afterSignal && !double.IsNaN(signal) && fromSignal > still ? DeviationFrom(rec, signal - 0.35, signal - 0.05, rate) : null;
             foreach (int searchFrom in fromSignal > still ? new[] { fromSignal, still } : new[] { still })
             {
+                double[] dev = searchFrom == fromSignal && fromSignal > still && setDeviation != null ? setDeviation : deviation;
                 for (int i = searchFrom; i < n - (int)(0.05 * rate); i++)
                 {
                     bool moving = true;
                     for (int k = i; k < i + Math.Max(2, (int)(0.05 * rate)); k++)
-                        moving &= gyroNorm[k] > 25 || deviation[k] > 0.08 * G;
+                        moving &= gyroNorm[k] > 25 || dev[k] > 0.08 * G;
                     if (moving)
                     {
                         motion = i;
@@ -457,6 +469,17 @@ namespace Kinovea.ScreenManager
                 a.FindStrokes(swimFrom);
             }
 
+            // (2.56.19) The swim goes on at least to the last distance clicked on the video (15.12.2026, a backstroke: its kicks on the back
+            // turned the hips under 150 °/s for 5 s, its swim taken for ended at 2.1 s and its strokes to the 15 m dropped).
+            if (splits != null)
+            {
+                foreach (KeyValuePair<double, double> mk in splits)
+                {
+                    if (mk.Key > rec.Time[motion] && mk.Key <= rec.Time[n - 1] && !(mk.Key <= a.SwimEnd))
+                        a.SwimEnd = mk.Key;
+                }
+            }
+
             a.Strokes = a.Strokes.Where(s => s <= a.SwimEnd).ToList();
             if (a.PerCycle == 2)
             {
@@ -480,6 +503,10 @@ namespace Kinovea.ScreenManager
                 // The breakout of a breaststroke or a butterfly not taken from the sensor (its pull-out is a cycle too): the swim from the
                 // first of its regular cycles.
                 a.SwimStart = a.RegularStart();
+                // (2.56.19) A start of 15 m has too few cycles to be regular (15.12.2026, a butterfly: a top under the water at 4.3 s and its
+                // two strokes at 7.1 and 8.1 s; no swim, its strokes «–», its rate 35 from the top under the water): the first top not alone.
+                if (double.IsNaN(a.SwimStart))
+                    a.SwimStart = FirstCycle(a.Strokes);
                 // (2.56.18) The rise of the body at the end of the underwater part makes a top of its own before the first stroke, as
                 // regular in time as the cycles (15.12.2026, attempt 6: counted as a fourth stroke to the 15 m of three); no stroke.
                 List<double> tops = a.Strokes.Select(t => Interp(a.T, a.Elevation, t)).ToList();
@@ -612,6 +639,9 @@ namespace Kinovea.ScreenManager
         /// back foot from the block is one before it); the release: back from that stretch to the end of the push (the acceleration
         /// last over 1.5 g). On 14.12.2026 the entries 1.07 – 1.23 s after the horn, one of them 1.06 s in its video; the stretch went
         /// under 0.65 g in each (in the water the body floats at 1 g: a push from the wall has none). -1 when none.
+        /// (2.56.19) The impact up to LateImpact after the stretch: a dive whose body goes in bit by bit (15.12.2026, a butterfly: the hands
+        /// in at 1.03 s, the hips at 1.20 s, the 2.2 g 0.17 s after the flight: no entry, no underwater part, no strokes); the entry then
+        /// where the body begins to brake (past 1.5 g), as its video shows it, not the hips.
         /// </summary>
         private void FindEntry(int motion, double[] accNorm, double rate, out int release, out int entry)
         {
@@ -652,22 +682,90 @@ namespace Kinovea.ScreenManager
                     continue;
                 }
 
-                if (lowEnd >= 0 && s[i] >= 2.2 * G && s[i - 1] < 2.2 * G && T[i] - T[lowEnd] <= 0.12)
+                if (lowEnd >= 0 && s[i] >= 2.2 * G && s[i - 1] < 2.2 * G && T[i] - T[lowEnd] <= LateImpact)
                 {
                     int r = lowStart;
                     while (r > motion && s[r] < 1.5 * G)
                         r--;
                     release = r;
                     entry = i;
+                    if (T[i] - T[lowEnd] > 0.12)
+                    {
+                        int k = lowEnd + 1;
+                        while (k < i && s[k] < 1.5 * G)
+                            k++;
+                        entry = k;
+                    }
+
                     lowEnd = -1;
                 }
             }
         }
 
         /// <summary>
+        /// (2.56.19) How far the acceleration of each sample is from its mean from `from` to `to` (s, sensor time; m/s²): the position of
+        /// the swimmer then. Null when that span has under a tenth of a second of samples.
+        /// </summary>
+        public static double[] DeviationFrom(SwimImuRecording rec, double from, double to, double rate)
+        {
+            int n = rec.Count;
+            double[] mean = new double[3];
+            int count = 0;
+            for (int i = 0; i < n; i++)
+            {
+                if (rec.Time[i] < from || rec.Time[i] > to)
+                    continue;
+                for (int k = 0; k < 3; k++)
+                    mean[k] += rec.Acc[3 * i + k];
+                count++;
+            }
+
+            if (count < Math.Max(5, (int)(0.1 * rate)))
+                return null;
+
+            for (int k = 0; k < 3; k++)
+                mean[k] /= count;
+            double[] d = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                double x = rec.Acc[3 * i] - mean[0], y = rec.Acc[3 * i + 1] - mean[1], z = rec.Acc[3 * i + 2] - mean[2];
+                d[i] = Math.Sqrt(x * x + y * y + z * z);
+            }
+
+            return d;
+        }
+
+        /// <summary>(2.56.19) The turn of the hips (°/s, over 0.1 s) of a swimmer still swimming or kicking: see FindSwimEnd.</summary>
+        public const double SwimBusy = 120;
+
+        /// <summary>(2.56.19) The end of the swim in the turn of the hips (°/s, its norm) from `swimFrom`: as Analyze finds it (FindSwimEnd).</summary>
+        public static double SwimEndOf(double[] t, double[] gyroNorm, double rate, double swimFrom)
+        {
+            SwimImuAnalysis a = new SwimImuAnalysis { T = t };
+            return a.FindSwimEnd(gyroNorm, rate, swimFrom);
+        }
+
+        /// <summary>(2.56.19) How late after the flight of a dive the hips may hit the water (s): see FindEntry.</summary>
+        public const double LateImpact = 0.30;
+
+        /// <summary>
+        /// (2.56.19) The entry of a dive in an acceleration (m/s², its norm) from the first movement `motion`: as Analyze finds it when the
+        /// accelerometer does not read near 0 g in the flight (FindEntry); -1 when none.
+        /// </summary>
+        public static int EntryIndex(double[] t, double[] accNorm, double rate, int motion)
+        {
+            SwimImuAnalysis a = new SwimImuAnalysis { T = t };
+            int release, entry;
+            a.FindEntry(motion, accNorm, rate, out release, out entry);
+            return entry;
+        }
+
+        /// <summary>
         /// (2.56.11) The end of the swim: the last moment of a stroke, a kick or a push (the gyroscope over 150 °/s over 0.1 s) with 4 s
         /// or more of none after it, and half a second (the end of that stroke); the end of the recording when none. A breaststroke
         /// glides up to some 2.5 s between its strokes; standing in the water after a start of 15 m (14.12.2026) the hips hardly turn.
+        /// (2.56.19) Over SwimBusy (120 °/s; 150 before): the kicks on the back under the water of a backstroke turn the hips 115 – 145 °/s,
+        /// standing in the water after it under 90 (15.12.2026; its swim taken for ended at 2.1 s, its kicks for nothing).
         /// </summary>
         private double FindSwimEnd(double[] gyroNorm, double rate, double swimFrom)
         {
@@ -686,7 +784,7 @@ namespace Kinovea.ScreenManager
                     continue;
 
                 int lo = Math.Max(0, i - w), hi = Math.Min(n - 1, i + w);
-                if ((sum[hi + 1] - sum[lo]) / (hi - lo + 1) <= 150)
+                if ((sum[hi + 1] - sum[lo]) / (hi - lo + 1) <= SwimBusy)
                     continue;
 
                 if (last >= 0 && T[i] - T[last] >= 4.0)
@@ -771,6 +869,28 @@ namespace Kinovea.ScreenManager
             return double.NaN;
         }
 
+        /// <summary>
+        /// (2.56.19) The first cycle of a breaststroke or a butterfly whose cycles are too few to be regular (a start of 15 m): the first
+        /// top not alone, a top being alone when the next comes over 2.5 s after it (longer than the glide of a breaststroke) or over 1.6
+        /// times the span after that next one (a top under the water before the strokes); the last top when all are alone; NaN with fewer
+        /// than two.
+        /// </summary>
+        public static double FirstCycle(IList<double> tops)
+        {
+            if (tops == null || tops.Count < 2)
+                return double.NaN;
+
+            for (int k = 0; k + 1 < tops.Count; k++)
+            {
+                double span = tops[k + 1] - tops[k];
+                bool alone = span > 2.5 || (k + 2 < tops.Count && span > 1.6 * (tops[k + 2] - tops[k + 1]));
+                if (!alone)
+                    return tops[k];
+            }
+
+            return tops[tops.Count - 1];
+        }
+
         private void FindStrokes(double swimFrom)
         {
             int n = T.Length;
@@ -801,8 +921,29 @@ namespace Kinovea.ScreenManager
                 start = ~start;
             if (start >= n)
                 return;
-            const double swing = 10;
-            int dirn = 0, maxAt = start, minAt = start;
+            Strokes.AddRange(RollTurns(T, r, start, 10, FirstTurnWithin));
+            Strokes = Strokes.Distinct().OrderBy(t => t).ToList();
+        }
+
+        /// <summary>
+        /// (2.56.19) The first stroke of a freestyle or a backstroke: a turn of the roll this long at most after the turn before it (half a
+        /// cycle: 0.5 – 0.9 s). One later is the roll drifting under the water (15.12.2026: the backstroke at 7.05 s, 4.4 s after the turn
+        /// before it, its breakout 0.9 s early; the freestyle at 3.25 s, 1.9 s after: 0.8 s early).
+        /// </summary>
+        public const double FirstTurnWithin = 1.5;
+
+        /// <summary>
+        /// The turns of the (smoothed) roll from `start`: each a top or a bottom the roll then leaves by `swing` degrees or more; (2.56.19)
+        /// the first kept only when it comes `within` s or less after the turn before it (the leading ones a drift).
+        /// </summary>
+        public static List<double> RollTurns(double[] t, double[] r, int start, double swing, double within)
+        {
+            List<double> turns = new List<double>();
+            int n = Math.Min(t.Length, r.Length);
+            if (start < 0 || start >= n)
+                return turns;
+
+            int dirn = 0, maxAt = start, minAt = start, prev = start;
             double max = r[start], min = r[start];
             for (int i = start + 1; i < n; i++)
             {
@@ -812,16 +953,24 @@ namespace Kinovea.ScreenManager
                     if (v > max) { max = v; maxAt = i; }
                     if (v < min) { min = v; minAt = i; }
                     if (v - min > swing)
+                    {
                         dirn = 1;
+                        prev = minAt;
+                    }
                     else if (max - v > swing)
+                    {
                         dirn = -1;
+                        prev = maxAt;
+                    }
                 }
                 else if (dirn == 1)
                 {
                     if (v > max) { max = v; maxAt = i; }
                     else if (max - v > swing)
                     {
-                        Strokes.Add(T[maxAt]);
+                        if (turns.Count > 0 || t[maxAt] - t[prev] <= within)
+                            turns.Add(t[maxAt]);
+                        prev = maxAt;
                         dirn = -1;
                         min = v;
                         minAt = i;
@@ -832,7 +981,9 @@ namespace Kinovea.ScreenManager
                     if (v < min) { min = v; minAt = i; }
                     else if (v - min > swing)
                     {
-                        Strokes.Add(T[minAt]);
+                        if (turns.Count > 0 || t[minAt] - t[prev] <= within)
+                            turns.Add(t[minAt]);
+                        prev = minAt;
                         dirn = 1;
                         max = v;
                         maxAt = i;
@@ -840,7 +991,7 @@ namespace Kinovea.ScreenManager
                 }
             }
 
-            Strokes = Strokes.Distinct().OrderBy(t => t).ToList();
+            return turns;
         }
 
         /// <summary>The touch: the strongest braking within 2.5 s after the last stroke.</summary>
@@ -1253,6 +1404,7 @@ namespace Kinovea.ScreenManager
             Speed = new double[n];
             Distance = new double[n];
             SpeedSigma = new double[n];
+            ForwardBias = new double[n];
             if (m < 2)
                 return;
 
@@ -1451,6 +1603,7 @@ namespace Kinovea.ScreenManager
             Distance[i] = x[0];
             Speed[i] = x[1];
             SpeedSigma[i] = Math.Sqrt(Math.Max(0, p[5]));
+            ForwardBias[i] = x[2];
         }
 
         /// <summary>The transition of the state over dt: p += v dt − b dt²/2, v −= b dt (the acceleration itself is the input).</summary>
@@ -1630,7 +1783,9 @@ namespace Kinovea.ScreenManager
             }
 
             // (2.56.18) With fewer than three strokes in the clean swim, the ones right after it (RateStrokes): a value always.
-            List<double> inClean = RateStrokes(Strokes, !double.IsNaN(SwimStart) ? SwimStart : Motion, cleanFrom, end, swimOn);
+            // (2.56.19) From the swim only: without its start none (15.12.2026, a butterfly with no first cycle: its strokes «–», its rate 35
+            // and its cycle 2.88 m from a top of the body under the water).
+            List<double> inClean = !double.IsNaN(SwimStart) ? RateStrokes(Strokes, SwimStart, cleanFrom, end, swimOn) : new List<double>();
             if (inClean.Count >= 2)
             {
                 // Two strokes a cycle (freestyle, backstroke), one (breaststroke, butterfly: PerCycle).
@@ -1764,12 +1919,16 @@ namespace Kinovea.ScreenManager
         /// <summary>
         /// (2.55.7) How the speed changes at a time (m/s², along the swim: + it gains, − it loses): the forward acceleration, the mean of
         /// ChangeSmooth around it (the shake of the sensor on its strap out). NaN out of the recording.
+        /// (2.56.19) Less the bias the speed took out of it (ForwardBias): the slope of the speed shown. Before, the acceleration as the
+        /// sensor gave it, with the gravity a tilt of the sensor leaves in it (15.12.2026, a freestyle: +5 to +15 m/s² all the way, its
+        /// speed even).
         /// </summary>
         public double ChangeAt(double t)
         {
             if (T.Length == 0 || Forward.Length != T.Length || t < T[0] || t > T[T.Length - 1])
                 return double.NaN;
 
+            bool biased = ForwardBias.Length == T.Length;
             int i = Array.BinarySearch(T, t - ChangeSmooth / 2);
             if (i < 0)
                 i = ~i;
@@ -1777,11 +1936,11 @@ namespace Kinovea.ScreenManager
             int count = 0;
             for (; i < T.Length && T[i] <= t + ChangeSmooth / 2; i++)
             {
-                sum += Forward[i];
+                sum += Forward[i] - (biased ? ForwardBias[i] : 0);
                 count++;
             }
 
-            return count > 0 ? sum / count : Interp(T, Forward, t);
+            return count > 0 ? sum / count : Interp(T, Forward, t) - (biased ? Interp(T, ForwardBias, t) : 0);
         }
 
         /// <summary>(2.55.7) The span the change of the speed is averaged over (s): a twentieth of a second, the frame of a video at 50.</summary>
