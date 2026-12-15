@@ -1576,9 +1576,9 @@ public static class SynthSwim
     for ($i = 0; $i -lt $nB; $i++) {
       $x = $i / $fsB; $tB[$i] = $x
       $wob = [math]::Sin(2 * [math]::PI * 5.0 * $x)
-      $g = @($true0[0] + $wob, $true0[1] - $wob, $true0[2] + 0.5 * $wob)
-      if ($x -ge 10.0 -and $x -lt 12.0) { $g = @($g[0] - 4.0, $g[1] + 4.0, $g[2]) }
-      elseif ($x -ge 12.0 -and $x -lt 25.0) { $g = @($g[0] + 40.0 * [math]::Sin(2 * [math]::PI * 0.8 * $x), $g[1] + 30.0, $g[2]) }
+      $g = @(($true0[0] + $wob), ($true0[1] - $wob), ($true0[2] + 0.5 * $wob))
+      if ($x -ge 10.0 -and $x -lt 12.0) { $g = @(($g[0] - 4.0), ($g[1] + 4.0), $g[2]) }
+      elseif ($x -ge 12.0 -and $x -lt 25.0) { $g = @(($g[0] + 40.0 * [math]::Sin(2 * [math]::PI * 0.8 * $x)), ($g[1] + 30.0), $g[2]) }
       for ($k = 0; $k -lt 3; $k++) { $gB[3 * $i + $k] = [float]$g[$k] }
       $aB[3 * $i + 2] = [float]9.80665
     }
