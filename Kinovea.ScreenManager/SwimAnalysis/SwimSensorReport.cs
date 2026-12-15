@@ -654,7 +654,7 @@ namespace Kinovea.ScreenManager
                 .Append(Kv(SwimLang.T("Ταχύτητα"), Num(at.SwimSpeed, "0.00"), "m/s"))
                 .Append(Kv(SwimLang.T("Συχνότητα"), Num(a.StrokeRate, "0.0"), SwimLang.T("κύκλοι/λεπτό")))
                 .Append(Kv(SwimLang.T("Μήκος κύκλου"), Num(a.CycleLength, "0.00"), "m", true))
-                .Append(Kv(SwimLang.T("Χεριές"), at.Strokes > 0 ? at.Strokes.ToString(ci) : "–"))
+                .Append(Kv(SwimLang.T("Χεριές"), at.Strokes > 0 ? at.Strokes.ToString(ci) : "–", null, a.PerCycle == 1))
                 .Append(Kv(SwimLang.T("Διακύμανση"), Num(a.SpeedVariation, "0"), "%", false, SwimLang.T("μέσα στον κύκλο")))
                 .Append("</div><div>").Append(Sec(SwimLang.T("Σώμα"), SwimLang.T("αισθητήρας στη λεκάνη")))
                 .Append(Kv(SwimLang.T("Ρολάρισμα αριστερά"), Num(a.RollLeft, "0"), "°"))
@@ -1220,7 +1220,7 @@ namespace Kinovea.ScreenManager
                     rate = 60.0 / (Math.Max(1, a.PerCycle) * (strokes[strokes.Count - 1] - strokes[0]) / (strokes.Count - 1));
                 string approx = exact ? "" : "≈ ";
                 b.Append("<tr><td>").Append(E(segment)).Append("</td><td>").Append(E(approx + Num(end, "0.00"))).Append("</td><td>").Append(E((both ? "" : "≈ ") + Num(split, "0.00")))
-                    .Append("</td><td>").Append(E(Num(speed, "0.00"))).Append("</td><td>").Append(strokes.Count > 0 ? strokes.Count.ToString(ci) : "–")
+                    .Append("</td><td>").Append(E(Num(speed, "0.00"))).Append("</td><td>").Append(E(SwimImuAnalysis.StrokesText(strokes.Count, a.PerCycle)))
                     .Append("</td><td>").Append(E(Num(rate, "0.0"))).Append("</td><td>").Append(E(double.IsNaN(rate) ? "–" : "≈ " + Num(speed / (rate / 60), "0.00"))).Append("</td></tr>");
             }
 

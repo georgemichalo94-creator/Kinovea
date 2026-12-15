@@ -480,6 +480,15 @@ namespace Kinovea.ScreenManager
                 // The breakout of a breaststroke or a butterfly not taken from the sensor (its pull-out is a cycle too): the swim from the
                 // first of its regular cycles.
                 a.SwimStart = a.RegularStart();
+                // (2.56.18) The rise of the body at the end of the underwater part makes a top of its own before the first stroke, as
+                // regular in time as the cycles (15.12.2026, attempt 6: counted as a fourth stroke to the 15 m of three); no stroke.
+                List<double> tops = a.Strokes.Select(t => Interp(a.T, a.Elevation, t)).ToList();
+                int rise = RiseTopIndex(a.Strokes, tops, a.SwimStart);
+                if (rise >= 0)
+                {
+                    a.RiseTop = a.Strokes[rise];
+                    a.Strokes.RemoveAt(rise);
+                }
             }
 
             // (2.56.11) The touch: of the video; none when the clicks of the video stop short of the wall (a start of 15 m: before, the
@@ -1620,8 +1629,9 @@ namespace Kinovea.ScreenManager
                 SpeedVariation = mean > 0 ? sd / mean * 100 : double.NaN;
             }
 
-            List<double> inClean = Strokes.Where(t => t >= cleanFrom && t <= end).ToList();
-            if (inClean.Count >= 3)
+            // (2.56.18) With fewer than three strokes in the clean swim, the ones right after it (RateStrokes): a value always.
+            List<double> inClean = RateStrokes(Strokes, !double.IsNaN(SwimStart) ? SwimStart : Motion, cleanFrom, end, swimOn);
+            if (inClean.Count >= 2)
             {
                 // Two strokes a cycle (freestyle, backstroke), one (breaststroke, butterfly: PerCycle).
                 double span = inClean[inClean.Count - 1] - inClean[0];
@@ -1656,6 +1666,81 @@ namespace Kinovea.ScreenManager
 
         /// <summary>(2.56.11) Where the values of the clean swim were taken from, and the speed in them to (sensor time).</summary>
         public double CleanFrom = double.NaN, SpeedTo = double.NaN;
+
+        /// <summary>(2.56.18) The top dropped as the rise of the body at the end of the underwater part (sensor time; NaN: none).</summary>
+        public double RiseTop = double.NaN;
+
+        /// <summary>
+        /// (2.56.18) The strokes the rate and the length of a cycle are taken from: those from `from` to `to` (the clean swim; a start of
+        /// 15 m: to the 15 m). With fewer than three (under two spans; 15.12.2026, a breaststroke with a single cycle from a second after
+        /// its first regular one to the 15 m: no rate), the ones right after `to` up to the end of the swim `until`, until three; if still
+        /// fewer than two, the ones before `from` back to `start`. Two make a rate.
+        /// </summary>
+        public static List<double> RateStrokes(IList<double> strokes, double start, double from, double to, double until)
+        {
+            List<double> s = strokes.Where(t => t >= from && t <= to).ToList();
+            if (s.Count < 3)
+            {
+                foreach (double t in strokes.Where(x => x > to && x <= until))
+                {
+                    if (s.Count >= 3)
+                        break;
+                    s.Add(t);
+                }
+            }
+
+            if (s.Count < 2 && !double.IsNaN(start))
+            {
+                foreach (double t in strokes.Where(x => x >= start - 0.05 && x < from).Reverse())
+                {
+                    if (s.Count >= 2)
+                        break;
+                    s.Insert(0, t);
+                }
+            }
+
+            return s;
+        }
+
+        /// <summary>
+        /// (2.56.18) Of a breaststroke or a butterfly: the index of the first top from the start of the swim when it is the rise of the
+        /// body at the end of the underwater part, else -1. The rise tops lower than the cycles: under 0.6 of the median of the (up to)
+        /// three tops after it (15.12.2026: attempt 6, 22° against 37–48°, dropped; attempt 5, 35° against 35–42°, kept).
+        /// </summary>
+        public static int RiseTopIndex(IList<double> strokes, IList<double> tops, double swimStart)
+        {
+            if (double.IsNaN(swimStart) || strokes == null || tops == null || strokes.Count != tops.Count)
+                return -1;
+
+            int k0 = -1;
+            for (int k = 0; k < strokes.Count; k++)
+            {
+                if (strokes[k] >= swimStart - 0.05)
+                {
+                    k0 = k;
+                    break;
+                }
+            }
+
+            if (k0 < 0 || k0 + 2 >= strokes.Count)
+                return -1;
+
+            List<double> next = new List<double>();
+            for (int k = k0 + 1; k < strokes.Count && next.Count < 3; k++)
+                next.Add(tops[k]);
+            next.Sort();
+            double median = next[next.Count / 2];
+            return tops[k0] < 0.6 * median ? k0 : -1;
+        }
+
+        /// <summary>
+        /// (2.56.18) The strokes as shown: of a breaststroke or a butterfly with «≈» (a top of the body a cycle: ±1, a stroke begun before
+        /// a distance can top after it); «–» for none.
+        /// </summary>
+        public static string StrokesText(int count, int perCycle)
+        {
+            return count > 0 ? (perCycle == 1 ? "≈ " : "") + count.ToString(System.Globalization.CultureInfo.InvariantCulture) : "–";
+        }
 
         /// <summary>The time the hips reach a distance (from their start), NaN when they do not.</summary>
         public double TimeAtDistance(double metres)

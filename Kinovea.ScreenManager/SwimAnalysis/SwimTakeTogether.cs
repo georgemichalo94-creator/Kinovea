@@ -2484,7 +2484,7 @@ namespace Kinovea.ScreenManager
             {
                 new[] { SwimLang.T("Αντίδραση"), fromHorn ? Num(a.Motion - zero, "0.00") : "–", "s" },
                 new[] { SwimLang.T("Έξοδος"), Num(a.Breakout - zero, "0.00"), "s" },
-                new[] { SwimLang.T("Χεριές"), strokes > 0 ? strokes.ToString("0", CultureInfo.InvariantCulture) : "–", "" },
+                new[] { SwimLang.T("Χεριές"), SwimImuAnalysis.StrokesText((int)strokes, a.PerCycle), "" },
                 new[] { SwimLang.T("Συχνότητα"), Num(a.StrokeRate, "0.0"), SwimLang.T("κ/λ") },
                 new[] { SwimLang.T("Μήκος κύκλου"), Num(a.CycleLength, "0.00"), "m" },
                 new[] { SwimLang.T("Διακύμ. ταχ."), Num(a.SpeedVariation, "0"), "%" }

@@ -1457,6 +1457,28 @@ public static class SynthSwim
   # (The gyroscope as the checks before the path of the hips were made with, from here on.)
   [SynthSwim]::RateOfTheMoment = $false
 
+  # ---- (2.56.18) The rate of a start of 15 m with fewer than three strokes to the 15 m (attempt 5 of 15.12.2026, a breaststroke: a
+  # single cycle from a second after its first regular one to the 15 m, no rate): the ones right after the 15 m until three, a value
+  # always. The rise of the body at the end of the underwater part (attempt 6: its top 22° against 37–48°) is no stroke (attempt 5: 35°
+  # against 35–42°, a stroke). The strokes of a breaststroke or a butterfly shown with ≈ (±1), of a freestyle as before.
+  try {
+    $ana = $a.GetType('Kinovea.ScreenManager.SwimImuAnalysis', $true)
+    $p5 = [double[]]@(3.40, 5.84, 8.24, 9.63, 11.04, 12.47)
+    $rs = $ana::RateStrokes($p5, 8.24, 9.24, 10.30, 13.09)
+    $rate5 = if ($rs.Count -ge 2) { ($rs.Count - 1) / ($rs[$rs.Count - 1] - $rs[0]) * 60 } else { [double]::NaN }
+    $rsFew = $ana::RateStrokes([double[]]@(8.24, 9.63), 8.24, 9.24, 10.30, 10.40)
+    $rsMany = $ana::RateStrokes([double[]]@(9.3, 9.9, 10.2, 11.0), 8.0, 9.0, 10.3, 12.0)
+    $rise6 = $ana::RiseTopIndex([double[]]@(3.08, 4.96, 6.36, 7.76, 9.18, 10.31), [double[]]@(18.5, 21.7, 46.7, 36.6, 48.2, 30.8), 4.96)
+    $rise5 = $ana::RiseTopIndex($p5, [double[]]@(16.8, 7.3, 35.2, 34.6, 42.4, 39.0), 8.24)
+    $txtBr = $ana::StrokesText(3, 1); $txtFs = $ana::StrokesText(7, 2); $txt0 = $ana::StrokesText(0, 1)
+    $ok18 = ($rs.Count -eq 3 -and [math]::Abs($rs[0] - 9.63) -lt 1e-9 -and [math]::Abs($rate5 - 42.25) -lt 0.1 -and $rsFew.Count -eq 2 -and
+             [math]::Abs($rsFew[0] - 8.24) -lt 1e-9 -and $rsMany.Count -eq 3 -and $rise6 -eq 1 -and $rise5 -eq -1 -and $txtBr -eq '≈ 3' -and
+             $txtFs -eq '7' -and $txt0 -eq '–')
+    Check $ok18 ('2.56.18 the rate from at least two strokes (to the 15 m ' + $rs.Count + ' strokes, rate ' + ([math]::Round($rate5, 2)) + '; two cycles, the one before ' +
+      $rsFew.Count + '; enough to the 15 m ' + $rsMany.Count + '), the rise at the end of the underwater part (attempt 6 index ' + $rise6 + ', attempt 5 ' + $rise5 +
+      '), the strokes shown «' + $txtBr + '» «' + $txtFs + '» «' + $txt0 + '»')
+  } catch { Check $false ('2.56.18 the rate and the strokes of a breaststroke: ' + (Cause $_.Exception)) }
+
   # ---- (2.55.0) Two horns in a recording (a false start, the horn again): each beep a camera heard paired with its own horn on the
   # sensor (the spacing of the horns is the one of their beeps; one beep: the clocks of the cameras, else the last with the last).
   try {

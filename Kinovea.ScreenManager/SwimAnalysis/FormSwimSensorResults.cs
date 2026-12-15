@@ -850,7 +850,7 @@ namespace Kinovea.ScreenManager
                 new[] { Num(a.MaxSpeed, "0.00"), "m/s" },
                 new[] { Num(x.SwimSpeed, "0.00"), "m/s" },
                 new[] { Num(a.StrokeRate, "0.0"), SwimLang.T("κ/λ") },
-                new[] { x.Strokes > 0 ? x.Strokes.ToString(CultureInfo.InvariantCulture) : "–", "" },
+                new[] { SwimImuAnalysis.StrokesText(x.Strokes, a.PerCycle), "" },
                 new[] { Num(a.CycleLength, "0.00"), "m" },
                 new[] { Num(a.SpeedVariation, "0"), "%" },
                 new[] { Num(x.Under, "0.00"), under },
