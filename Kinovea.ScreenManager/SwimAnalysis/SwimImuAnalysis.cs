@@ -128,6 +128,21 @@ namespace Kinovea.ScreenManager
         public double MaxSpeed = double.NaN;
 
         /// <summary>
+        /// (2.56.22) The speed shown: the smoother's speed through a light filter (6 Hz, both ways: no lag), as the charts of the laboratory
+        /// (the wave of each stroke and kick kept, the jolts of the sensor on its strap out: 5.2 tops a second unfiltered on the 15.12.2026
+        /// attempts, some 4 in the laboratory), never under 0 (the body does not go backwards; in a breaststroke the hips stop for an instant,
+        /// that stays), each part between two clicks keeping its distance (the times at the clicks the same). RawSpeed: the smoother's own.
+        /// MeanSpeed: the mean from the first movement to the end of the speed shown; MinSpeed: the lowest after the highest (after the
+        /// push of the start or of the turn); MaxSpeedTime, MinSpeedTime: when (sensor time).
+        /// </summary>
+        public double[] RawSpeed = new double[0];
+        public double MeanSpeed = double.NaN;
+        public double MinSpeed = double.NaN;
+        public double MaxSpeedTime = double.NaN;
+        public double MinSpeedTime = double.NaN;
+        public const double DisplayCut = 6.0;
+
+        /// <summary>
         /// (2.55.0) The hips in a cycle of the swim (two strokes), up-down and sideways, and up-down in a kick under the water (m: the
         /// mean span of the cycles, of the kicks).
         /// </summary>
@@ -589,6 +604,7 @@ namespace Kinovea.ScreenManager
 
             // ---- Tied to the distances of the video (or to the 25 m alone): the Kalman smoother.
             a.Smooth(splits, motion, rec.Calibrated);
+            a.ForDisplay(motion);
 
             // ---- Values of the clean swim (from the 15 m of the head to the end; without the video, the last 40 % of the swim).
             a.Values();
@@ -1694,6 +1710,146 @@ namespace Kinovea.ScreenManager
             SpeedError = band.Count > 0 ? band[band.Count / 2] : double.NaN;
         }
 
+        /// <summary>
+        /// (2.56.22) The speed shown (see RawSpeed): from the first movement on, the smoother's speed through DisplayCut both ways and kept
+        /// at 0 or over; then each part from the first movement to a click and from a click to the next keeps the distance the smoother
+        /// gave it: its speeds times 1 + c·w, w a bump 0 at its two ends (no step at a click), c from the distance (a few tenths of a percent;
+        /// more where the floor at 0 added some). The distance again from the speed to the last click (equal at each click); after the last
+        /// click as it was (no distance to keep there). Without a distance of the video nothing changes (its speed is not shown).
+        /// </summary>
+        private void ForDisplay(int motion)
+        {
+            int n = T.Length;
+            RawSpeed = (double[])Speed.Clone();
+            if (!SpeedKnown || n - motion < 8 || Distance.Length != n)
+                return;
+
+            double[] shown = LowPass(T, Speed, motion, DisplayCut);
+            for (int i = motion; i < n; i++)
+                shown[i] = Math.Max(0, shown[i]);
+
+            // The clicks at their nearest sample (as the smoother took them).
+            List<int> cuts = new List<int> { motion };
+            foreach (KeyValuePair<double, double> s in Anchors)
+            {
+                int i = Array.BinarySearch(T, s.Key);
+                if (i < 0)
+                {
+                    i = ~i;
+                    if (i > 0 && (i >= n || Math.Abs(T[i - 1] - s.Key) < Math.Abs(T[i] - s.Key)))
+                        i--;
+                }
+
+                i = Math.Max(motion + 1, Math.Min(n - 1, i));
+                if (i > cuts[cuts.Count - 1])
+                    cuts.Add(i);
+            }
+
+            for (int k = 0; k + 1 < cuts.Count; k++)
+            {
+                int p = cuts[k], q = cuts[k + 1];
+                if (q - p < 3)
+                    continue;
+
+                double want = Distance[q] - Distance[p], have = 0, weighted = 0, span = T[q] - T[p];
+                for (int i = p + 1; i <= q; i++)
+                {
+                    double dt = T[i] - T[i - 1];
+                    double w0 = Bump(T[i - 1] - T[p], span), w1 = Bump(T[i] - T[p], span);
+                    have += 0.5 * (shown[i] + shown[i - 1]) * dt;
+                    weighted += 0.5 * (shown[i] * w1 + shown[i - 1] * w0) * dt;
+                }
+
+                double c = weighted > 1e-9 ? (want - have) / weighted : 0;
+                // Never so far that a speed would turn under 0 (a part of almost no movement).
+                c = Math.Max(-0.9, c);
+                for (int i = p + 1; i < q; i++)
+                    shown[i] *= 1 + c * Bump(T[i] - T[p], span);
+            }
+
+            for (int i = motion; i < n; i++)
+                Speed[i] = shown[i];
+            int last = cuts[cuts.Count - 1];
+            for (int i = motion + 1; i <= last; i++)
+                Distance[i] = Distance[i - 1] + 0.5 * (Speed[i] + Speed[i - 1]) * (T[i] - T[i - 1]);
+        }
+
+        /// <summary>(2.56.22) sin² of the place in a span: 0 at its two ends, 1 in its middle.</summary>
+        private static double Bump(double at, double span)
+        {
+            if (span <= 0)
+                return 0;
+            double s = Math.Sin(Math.PI * Math.Max(0, Math.Min(1, at / span)));
+            return s * s;
+        }
+
+        /// <summary>
+        /// (2.56.22) A copy of y with the samples from `from` on through a 4th order Butterworth low-pass of `cut` Hz, both ways (no lag):
+        /// two sections of the bilinear transform with the frequency prewarped (as scipy.signal.butter and filtfilt, its 15 samples mirrored
+        /// at each end, each section started where a constant would leave it). The rate from the median step. Fewer than 8 samples: as they are.
+        /// </summary>
+        public static double[] LowPass(double[] t, double[] y, int from, double cut)
+        {
+            double[] r = (double[])y.Clone();
+            int n = y.Length - Math.Max(0, from);
+            if (from < 0 || n < 8 || t.Length != y.Length)
+                return r;
+
+            double[] steps = new double[n - 1];
+            for (int i = 0; i < n - 1; i++)
+                steps[i] = t[from + i + 1] - t[from + i];
+            Array.Sort(steps);
+            double dtm = steps[steps.Length / 2];
+            if (dtm <= 0)
+                return r;
+            double fs = 1 / dtm;
+            if (cut >= 0.45 * fs)
+                return r;
+
+            int pad = Math.Min(15, n - 1);
+            double[] x = new double[n + 2 * pad];
+            for (int i = 0; i < pad; i++)
+                x[i] = 2 * y[from] - y[from + pad - i];
+            for (int i = 0; i < n; i++)
+                x[pad + i] = y[from + i];
+            for (int i = 0; i < pad; i++)
+                x[pad + n + i] = 2 * y[from + n - 1] - y[from + n - 2 - i];
+
+            double[][] sections = new double[2][];
+            double[] qs = { 0.54119610014619701, 1.3065629648763764 };
+            double w = 2 * Math.PI * cut / fs, cw = Math.Cos(w), sw = Math.Sin(w);
+            for (int k = 0; k < 2; k++)
+            {
+                double al = sw / (2 * qs[k]), a0 = 1 + al;
+                sections[k] = new[] { (1 - cw) / 2 / a0, (1 - cw) / a0, (1 - cw) / 2 / a0, -2 * cw / a0, (1 - al) / a0 };
+            }
+
+            Filter(x, sections);
+            Array.Reverse(x);
+            Filter(x, sections);
+            Array.Reverse(x);
+            for (int i = 0; i < n; i++)
+                r[from + i] = x[pad + i];
+            return r;
+        }
+
+        /// <summary>(2.56.22) The sections one after the other in place (transposed direct form II), each started at the steady state of its first value.</summary>
+        private static void Filter(double[] x, double[][] sections)
+        {
+            foreach (double[] s in sections)
+            {
+                double b0 = s[0], b1 = s[1], b2 = s[2], a1 = s[3], a2 = s[4];
+                double z2 = (b2 - a2) * x[0], z1 = (b1 - a1) * x[0] + z2;
+                for (int i = 0; i < x.Length; i++)
+                {
+                    double xi = x[i], yi = b0 * xi + z1;
+                    z1 = b1 * xi - a1 * yi + z2;
+                    z2 = b2 * xi - a2 * yi;
+                    x[i] = yi;
+                }
+            }
+        }
+
         private void Store(int i, double[] x, double[] p)
         {
             Distance[i] = x[0];
@@ -1907,12 +2063,48 @@ namespace Kinovea.ScreenManager
                 RollRight = right.Average();
 
             double max = 0;
+            int top = -1;
             for (int i = 0; i < n; i++)
             {
                 if (T[i] <= speedTo && Speed[i] > max)
+                {
                     max = Speed[i];
+                    top = i;
+                }
             }
             MaxSpeed = SpeedKnown ? max : double.NaN;
+
+            // (2.56.22) The mean from the first movement and the lowest after the highest, both to the end of the speed shown (no later than
+            // the last click).
+            if (SpeedKnown && top >= 0)
+            {
+                double shownTo = !double.IsNaN(KnownTo) ? Math.Min(speedTo, KnownTo) : speedTo;
+                MaxSpeedTime = T[top];
+                double sum = 0, span = 0, low = double.MaxValue;
+                int lowAt = -1;
+                for (int i = 1; i < n; i++)
+                {
+                    if (T[i - 1] >= Motion && T[i] <= shownTo)
+                    {
+                        double dt = T[i] - T[i - 1];
+                        sum += 0.5 * (Speed[i] + Speed[i - 1]) * dt;
+                        span += dt;
+                    }
+
+                    if (i > top && T[i] <= shownTo && Speed[i] < low)
+                    {
+                        low = Speed[i];
+                        lowAt = i;
+                    }
+                }
+
+                MeanSpeed = span > 0 ? sum / span : double.NaN;
+                if (lowAt >= 0)
+                {
+                    MinSpeed = low;
+                    MinSpeedTime = T[lowAt];
+                }
+            }
         }
 
         /// <summary>(2.56.11) Where the values of the clean swim were taken from, and the speed in them to (sensor time).</summary>

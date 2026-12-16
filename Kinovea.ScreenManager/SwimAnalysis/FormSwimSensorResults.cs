@@ -1215,19 +1215,18 @@ namespace Kinovea.ScreenManager
 
             string strokes = "| " + SwimLang.T("χεριές");
             Say(g, strokes, Px(14), SwimTheme.Amber, p.Area.Right - 8 - Width(g, strokes, Px(14)), p.Area.Top + 21);
-            int top1 = -1;
-            for (int i = 0; i < a.T.Length; i++)
-            {
-                if (a.T[i] <= m.SpeedEnd && (top1 < 0 || a.Speed[i] > a.Speed[top1]))
-                    top1 = i;
-            }
 
-            if (top1 >= 0)
+            // (2.56.22) The highest, the mean and the lowest on the axis (as the charts of the laboratory), a ring where the highest and the
+            // lowest are (the values of the analysis: the same in the table, on «όλα μαζί» and in the PDF).
+            AxisValues(g, p, a.MaxSpeed, a.MeanSpeed, a.MinSpeed, true, Color.FromArgb(9, 17, 29));
+            foreach (double[] ring in new[] { new[] { a.MaxSpeedTime, a.MaxSpeed }, new[] { a.MinSpeedTime, a.MinSpeed } })
             {
-                float x = p.X(a.T[top1] - m.Origin), y = p.Y(a.Speed[top1]);
-                using (Pen ring = new Pen(SwimTheme.Amber, 2))
-                    g.DrawEllipse(ring, x - 6, y - 6, 12, 12);
-                Say(g, SwimLang.T("μέγιστη") + " " + a.Speed[top1].ToString("0.00", CultureInfo.InvariantCulture), Px(16, FontStyle.Bold), SwimTheme.Amber, x + 14, y + 8);
+                if (double.IsNaN(ring[0]) || double.IsNaN(ring[1]) || ring[0] - m.Origin < p.T0)
+                    continue;
+
+                float x = p.X(ring[0] - m.Origin), y = p.Y(ring[1]);
+                using (Pen pen = new Pen(SwimTheme.Amber, 2))
+                    g.DrawEllipse(pen, x - 6, y - 6, 12, 12);
             }
 
             // The speed of the swim (its mean; 2.56.13: no «≈»).

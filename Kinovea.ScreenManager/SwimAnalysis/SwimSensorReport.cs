@@ -962,19 +962,16 @@ namespace Kinovea.ScreenManager
                 s.Text(x, p.B - 15, (at.Clicked[k] ? "" : "≈ ") + ((k + 1) * 5).ToString(ci) + " m", 7.5, 600, Amb, "middle");
             }
 
-            int top1 = -1;
-            for (int i = 0; i < a.T.Length; i++)
+            // (2.56.22) The highest, the mean and the lowest on the axis (as the charts of the laboratory; the values of the analysis, the
+            // same in the window and on «όλα μαζί»), a ring where the highest and the lowest are.
+            AxisValues(s, p, a.MaxSpeed, a.MeanSpeed, a.MinSpeed);
+            foreach (double[] ring in new[] { new[] { a.MaxSpeedTime, a.MaxSpeed }, new[] { a.MinSpeedTime, a.MinSpeed } })
             {
-                double t = a.T[i] - at.Zero;
-                if (t >= 0 && t <= end && (top1 < 0 || a.Speed[i] > a.Speed[top1]))
-                    top1 = i;
-            }
+                double t = ring[0] - at.Zero;
+                if (double.IsNaN(t) || double.IsNaN(ring[1]) || t < 0 || t > end)
+                    continue;
 
-            if (top1 >= 0)
-            {
-                double x = p.X(a.T[top1] - at.Zero), y = p.Y(a.Speed[top1]);
-                s.Circle(x, y, 3.5, "none", Amb, 1.6);
-                s.Text(x + 7, y + 3, SwimLang.T("μέγιστη") + " " + Num(a.Speed[top1], "0.00"), 8.5, 600, Amb);
+                s.Circle(p.X(t), p.Y(ring[1]), 3.5, "none", Amb, 1.6);
             }
 
             // (2.56.15) Above the highest of the cycles of the swim (it was written over them).
@@ -985,6 +982,49 @@ namespace Kinovea.ScreenManager
             }
             p.XTicks(Steps(0, p.X1, 2), v => Num(v, "0"), " s");
             return s.ToString();
+        }
+
+        /// <summary>
+        /// (2.56.22) The highest, the mean and the lowest speed on the axis: each value bold in the margin at its height (the number of the
+        /// axis under it covered), its name small inside the chart over it, the mean a dashed line across; values closer than a line apart
+        /// pushed apart (their places kept by a short tick). NaN: not shown.
+        /// </summary>
+        private static void AxisValues(Svg s, Plot p, double max, double mean, double min)
+        {
+            List<KeyValuePair<string, double>> shown = new List<KeyValuePair<string, double>>
+            {
+                new KeyValuePair<string, double>(SwimLang.T("μέγιστη"), max),
+                new KeyValuePair<string, double>(SwimLang.T("μέση"), mean),
+                new KeyValuePair<string, double>(SwimLang.T("ελάχιστη"), min)
+            }.Where(v => !double.IsNaN(v.Value)).ToList();
+            if (shown.Count == 0)
+                return;
+
+            if (!double.IsNaN(mean))
+                s.Line(p.L, p.Y(Math.Min(p.Y1, mean)), p.R, p.Y(Math.Min(p.Y1, mean)), Ink2, 0.8, "2 2.5");
+
+            const double line = 10.5;
+            double[] at = shown.Select(v => p.Y(Math.Max(p.Y0, Math.Min(p.Y1, v.Value)))).ToArray();
+            double[] y = (double[])at.Clone();
+            for (int k = 1; k < y.Length; k++)
+                y[k] = Math.Max(y[k], y[k - 1] + line);
+            double over = y[y.Length - 1] - (p.B + 4);
+            if (over > 0)
+            {
+                for (int k = 0; k < y.Length; k++)
+                    y[k] -= over;
+                for (int k = y.Length - 2; k >= 0; k--)
+                    y[k] = Math.Min(y[k], y[k + 1] - line);
+            }
+
+            for (int k = 0; k < shown.Count; k++)
+            {
+                s.Rect(p.L - 30, y[k] - 5.5, 28, 11, "#ffffff");
+                s.Text(p.L - 5, y[k] + 3, Num(shown[k].Value, "0.00"), 8, 700, Ink, "end");
+                s.Line(p.L - 3, at[k], p.L, at[k], Ink, 0.9);
+                bool under = at[k] - 9 < p.T;
+                s.Text(p.L + 3, under ? at[k] + 8 : at[k] - 2.5, shown[k].Key, 6.5, 400, Muted);
+            }
         }
 
         private static void Event(Svg s, Plot p, double t, string label, bool right)

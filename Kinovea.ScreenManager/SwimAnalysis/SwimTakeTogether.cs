@@ -2630,6 +2630,8 @@ namespace Kinovea.ScreenManager
 
             Curve(g, curve, others.Count > 0 ? SwimTheme.Accent : SwimTheme.AccentPale, big ? 3.5f : 2, true, speed.Area.Bottom);
             Strokes(g, speed, big, end);
+            // (2.56.22) The highest, the mean and the lowest on the axis, as in the window of the sensor and in the PDF.
+            AxisValues(g, speed, a.MaxSpeed, a.MeanSpeed, a.MinSpeed, big, Color.FromArgb(9, 17, 29));
         }
 
         /// <summary>
@@ -3103,9 +3105,10 @@ namespace Kinovea.ScreenManager
                     Say(g, items[k][2], Px(15), SwimTheme.Dim, x, hud.Y + 104);
             }
 
-            // A line at the moment on each chart, the value of the speed (or of its change) beside it.
+            // A line at the moment on each chart, the value of the speed (or of its change) beside it. (2.56.22) The dot of the speed says
+            // its time too (from the signal, else from the first movement).
             if (known)
-                Cursor(g, speed, t, over ? double.NaN : moving ? Math.Max(0, v) : 0, true, large);
+                Cursor(g, speed, t, over ? double.NaN : moving ? Math.Max(0, v) : 0, true, large, "0.00", (s - zero).ToString("0.00", CultureInfo.InvariantCulture) + " s");
             else
                 Cursor(g, speed, t, change0, true, large, "+0.0;-0.0;0.0");
             Cursor(g, roll, t, r, false, large);
@@ -3136,7 +3139,7 @@ namespace Kinovea.ScreenManager
 
         /// <summary>A line at the moment on a chart, a dot at its value; label: the value beside it. (2.55.6) big: thicker, the dot with a halo,
         /// the value larger in a box.</summary>
-        private void Cursor(Graphics g, SwimPlot p, double t, double value, bool label, bool big = false, string format = "0.00")
+        private void Cursor(Graphics g, SwimPlot p, double t, double value, bool label, bool big = false, string format = "0.00", string when = null)
         {
             if (p == null || t < 0 || t > length)
                 return;
@@ -3167,18 +3170,27 @@ namespace Kinovea.ScreenManager
             string s = value.ToString(format, CultureInfo.InvariantCulture);
             Font f = Light(big ? 48 : 34);
             float sw = Width(g, s, f);
+            // (2.56.22) Its time under the value, smaller (the dot of the speed).
+            Font wf = Px(big ? 19 : 15, FontStyle.Bold);
+            float ww = string.IsNullOrEmpty(when) ? 0 : Width(g, when, wf);
             if (!big)
             {
-                float lx = x + 10 + sw > p.Area.Right ? x - 10 - sw : x + 10;
-                Say(g, s, f, SwimTheme.Text, lx, Math.Max(p.Area.Top, y - 46));
+                float lw = Math.Max(sw, ww);
+                float lx = x + 10 + lw > p.Area.Right ? x - 10 - lw : x + 10;
+                float ly = Math.Max(p.Area.Top, y - 46 - (ww > 0 ? 18 : 0));
+                Say(g, s, f, SwimTheme.Text, lx, ly);
+                if (ww > 0)
+                    Say(g, when, wf, SwimTheme.Dim, lx, ly + 40);
                 return;
             }
 
-            float bw = sw + 24, bh = 64;
+            float bw = Math.Max(sw, ww) + 24, bh = ww > 0 ? 88 : 64;
             float bx = x + 16 + bw > p.Area.Right ? x - 16 - bw : x + 16;
             float by = Math.Max(p.Area.Top, y - bh - 14);
             Card(g, new RectangleF(bx, by, bw, bh), Color.FromArgb(235, 3, 14, 23), SwimTheme.Accent, 1.5f);
             Say(g, s, f, SwimTheme.Text, bx + 12, by + 4);
+            if (ww > 0)
+                Say(g, when, wf, SwimTheme.Dim, bx + 12, by + 60);
         }
         #endregion
     }

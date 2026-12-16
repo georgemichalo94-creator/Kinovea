@@ -1592,6 +1592,43 @@ public static class SynthSwim
       '; with under three calm moments none: ' + ($null -eq $few))
   } catch { Check $false ('2.56.20 the bias of the gyroscope: ' + (Cause $_.Exception)) }
 
+  # ---- (2.56.22) The speed shown through 6 Hz both ways: the wave of a stroke kept (1 Hz within 1 %), a jolt of the sensor out (20 Hz
+  # under 3 %), no lag (a step crosses its half where it was); never under 0; each part between two clicks its distance; the highest,
+  # the mean and the lowest.
+  try {
+    $ana = $a.GetType('Kinovea.ScreenManager.SwimImuAnalysis', $true)
+    $fsL = 200.0; $nL = [int](10.0 * $fsL)
+    $tL = New-Object 'double[]' $nL; $yS = New-Object 'double[]' $nL; $yJ = New-Object 'double[]' $nL; $yStep = New-Object 'double[]' $nL
+    for ($i = 0; $i -lt $nL; $i++) {
+      $x = $i / $fsL; $tL[$i] = $x
+      $yS[$i] = [math]::Sin(2 * [math]::PI * 1.0 * $x)
+      $yJ[$i] = 0.5 * [math]::Sin(2 * [math]::PI * 20.0 * $x)
+      $yStep[$i] = $(if ($x -ge 5.0) { 1.0 } else { 0.0 })
+    }
+    $fS = $ana::LowPass($tL, $yS, 0, 6.0); $fJ = $ana::LowPass($tL, $yJ, 0, 6.0); $fStep = $ana::LowPass($tL, $yStep, 0, 6.0)
+    $ampS = 0.0; $ampJ = 0.0
+    for ($i = 400; $i -lt 1600; $i++) { $ampS = [math]::Max($ampS, [math]::Abs($fS[$i])); $ampJ = [math]::Max($ampJ, [math]::Abs($fJ[$i])) }
+    $half = -1
+    for ($i = 1; $i -lt $nL; $i++) { if ($fStep[$i - 1] -lt 0.5 -and $fStep[$i] -ge 0.5) { $half = $tL[$i]; break } }
+    $okF = [math]::Abs($ampS - 1.0) -lt 0.01 -and $ampJ -lt 0.5 * 0.03 -and [math]::Abs($half - 5.0) -le 0.006
+
+    $sD = [SynthSwim]::Make($false, 4, 0.7, [double[]]@(0.0, 0.0, 0.0))
+    $anD = [SynthSwim]::Run($sD, $true)
+    $low = [double]::MaxValue; $sameRaw = $anD.RawSpeed.Length -eq $anD.Speed.Length
+    for ($i = 0; $i -lt $anD.T.Length; $i++) { if ($anD.T[$i] -ge $anD.Motion) { $low = [math]::Min($low, $anD.Speed[$i]) } }
+    $worstPart = 0.0
+    $anchors = @($anD.Anchors)
+    for ($k = 1; $k -lt $anchors.Count; $k++) {
+      $d0 = $ana::Interp($anD.T, $anD.Distance, $anchors[$k - 1].Key); $d1 = $ana::Interp($anD.T, $anD.Distance, $anchors[$k].Key)
+      $worstPart = [math]::Max($worstPart, [math]::Abs(($d1 - $d0) - ($anchors[$k].Value - $anchors[$k - 1].Value)))
+    }
+    $okV = -not [double]::IsNaN($anD.MeanSpeed) -and -not [double]::IsNaN($anD.MinSpeed) -and $anD.MaxSpeed -ge $anD.MeanSpeed -and $anD.MeanSpeed -ge $anD.MinSpeed -and
+      $anD.MinSpeed -ge 0 -and $anD.MaxSpeedTime -lt $anD.MinSpeedTime
+    Check ($okF -and $sameRaw -and $low -ge 0 -and $worstPart -lt 0.15 -and $okV) ('2.56.22 the speed through 6 Hz: a wave of 1 Hz ' + (R2 $ampS) + ' of 1, a jolt of 20 Hz ' +
+      (R2 ($ampJ / 0.5 * 100)) + ' % left, a step at its half at ' + (R2 $half) + ' s (5.00); a dive: never under 0 (' + (R2 $low) + '), each part between the clicks within ' +
+      (R2 $worstPart) + ' m of its metres; highest ' + (R2 $anD.MaxSpeed) + ', mean ' + (R2 $anD.MeanSpeed) + ', lowest ' + (R2 $anD.MinSpeed) + ' m/s')
+  } catch { Check $false ('2.56.22 the speed through 6 Hz: ' + (Cause $_.Exception)) }
+
   # ---- (2.55.0) Two horns in a recording (a false start, the horn again): each beep a camera heard paired with its own horn on the
   # sensor (the spacing of the horns is the one of their beeps; one beep: the clocks of the cameras, else the last with the last).
   try {

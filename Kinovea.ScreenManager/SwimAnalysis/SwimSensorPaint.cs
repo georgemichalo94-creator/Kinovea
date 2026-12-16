@@ -90,6 +90,67 @@ namespace Kinovea.ScreenManager
                 g.DrawLine(p, x, y0, x, y1);
         }
 
+        /// <summary>
+        /// (2.56.22) The highest, the mean and the lowest speed on the axis of a chart of the speed, as the charts of the laboratory: each
+        /// value bold in the margin at its height (the numbers of the axis under it covered with `back`), its name small inside the chart
+        /// over it, the mean a dashed line across. Values closer than a line apart pushed apart in the margin (their places on the axis kept by
+        /// a short tick). NaN: not shown.
+        /// </summary>
+        internal static void AxisValues(Graphics g, SwimPlot p, double max, double mean, double min, bool big, Color back)
+        {
+            if (p == null)
+                return;
+
+            float size = big ? 17f : 15f, line = big ? 24f : 21f;
+            Font vf = Px(size, FontStyle.Bold), nf = Px(big ? 13.5f : 12.5f);
+            List<KeyValuePair<string, double>> all = new List<KeyValuePair<string, double>>
+            {
+                new KeyValuePair<string, double>(SwimLang.T("μέγιστη"), max),
+                new KeyValuePair<string, double>(SwimLang.T("μέση"), mean),
+                new KeyValuePair<string, double>(SwimLang.T("ελάχιστη"), min)
+            };
+            List<KeyValuePair<string, double>> shown = all.Where(v => !double.IsNaN(v.Value)).ToList();
+            if (shown.Count == 0)
+                return;
+
+            if (!double.IsNaN(mean))
+            {
+                using (Pen dash = new Pen(Color.FromArgb(170, 201, 214, 223), big ? 1.6f : 1.3f) { DashPattern = new[] { 3f, 4f } })
+                    g.DrawLine(dash, p.Area.Left, p.Y(mean), p.Area.Right, p.Y(mean));
+            }
+
+            // Their places in the margin, top to bottom, at least a line apart, inside the chart.
+            float[] at = shown.Select(v => p.Y(v.Value)).ToArray();
+            float[] y = (float[])at.Clone();
+            for (int k = 1; k < y.Length; k++)
+                y[k] = Math.Max(y[k], y[k - 1] + line);
+            float over = y[y.Length - 1] - (p.Area.Bottom + line * 0.4f);
+            if (over > 0)
+            {
+                for (int k = 0; k < y.Length; k++)
+                    y[k] -= over;
+                for (int k = y.Length - 2; k >= 0; k--)
+                    y[k] = Math.Min(y[k], y[k + 1] - line);
+            }
+
+            float right = p.Area.Left - 8;
+            using (SolidBrush cover = new SolidBrush(back))
+            using (Pen tick = new Pen(SwimTheme.Text, 1.5f))
+            {
+                for (int k = 0; k < shown.Count; k++)
+                {
+                    string s = shown[k].Value.ToString("0.00", CultureInfo.InvariantCulture);
+                    float w = Width(g, s, vf);
+                    g.FillRectangle(cover, right - w - 6, y[k] - line / 2, w + 10, line);
+                    Say(g, s, vf, SwimTheme.Text, right - w, y[k] - size * 0.68f);
+                    g.DrawLine(tick, p.Area.Left - 5, at[k], p.Area.Left, at[k]);
+                    // The name inside the chart over its place (the lowest under it where it sits on the bottom).
+                    bool under = at[k] - nf.Size * 1.5f < p.Area.Top;
+                    Say(g, shown[k].Key, nf, SwimTheme.Faint, p.Area.Left + 6, under ? at[k] + 3 : at[k] - nf.Size * 1.45f);
+                }
+            }
+        }
+
         internal static void Band(Graphics g, List<PointF> hi, List<PointF> lo, Color color)
         {
             List<PointF> poly = new List<PointF>(hi);
