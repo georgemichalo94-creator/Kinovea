@@ -523,6 +523,12 @@ public static class SynthSwim
         return new SwimImuRecording { Time = t.ToArray(), Acc = acc.ToArray(), Gyro = gyro.ToArray(), Stream = "MeasIMU6" };
     }
 
+    /// <summary>(2.56.23) Where the head of an analysis was at a time (m): the hips and the length to the head.</summary>
+    public static double HeadAt(SwimImuAnalysis a, double t)
+    {
+        return SwimImuAnalysis.Interp(a.T, a.Distance, t) + a.HeadOffset;
+    }
+
     /// <summary>The root of the mean square of the speed against the truth, from the entry (the push) to the touch.</summary>
     public static double SpeedRms(SynthAttempt s, SwimImuAnalysis a)
     {
@@ -1628,6 +1634,33 @@ public static class SynthSwim
       (R2 ($ampJ / 0.5 * 100)) + ' % left, a step at its half at ' + (R2 $half) + ' s (5.00); a dive: never under 0 (' + (R2 $low) + '), each part between the clicks within ' +
       (R2 $worstPart) + ' m of its metres; highest ' + (R2 $anD.MaxSpeed) + ', mean ' + (R2 $anD.MeanSpeed) + ', lowest ' + (R2 $anD.MinSpeed) + ' m/s')
   } catch { Check $false ('2.56.22 the speed through 6 Hz: ' + (Cause $_.Exception)) }
+
+  # ---- (2.56.23) The phases of a dive one after the other (the block, the flight, the glide, each kick, the swim), the kicks from the
+  # wave of the speed (as many as the truth, a rate of kicks a second), its four parts; against another attempt what each part gained
+  # or lost, their sum the difference at the touch; against itself nothing.
+  try {
+    $sA = [SynthSwim]::Make($false, 4, 0.7, [double[]]@(0.0, 0.0, 0.0))
+    $sB = [SynthSwim]::Make($false, 9, -2.0, [double[]]@(0.3, -0.3, 0.3))
+    $anA = [SynthSwim]::Run($sA, $true); $anB = [SynthSwim]::Run($sB, $true)
+    $kinds = @($anA.Phases | ForEach-Object { $_.Kind })
+    $order = ($kinds -join ' ')
+    $inOrder = $true
+    for ($k = 1; $k -lt $anA.Phases.Count; $k++) { if ([math]::Abs($anA.Phases[$k].From - $anA.Phases[$k - 1].To) -gt 0.02) { $inOrder = $false } }
+    $nK = @($kinds | Where-Object { $_ -eq 'kick' }).Count
+    $parts = @($anA.Parts() | ForEach-Object { $_.Kind })
+    $means = @($anA.Phases | Where-Object { -not [double]::IsNaN($_.Mean) -and $_.Mean -ge 0 }).Count -eq $anA.Phases.Count
+    $gains = @($anA.GainsOver($sA.Signal, $anA.HeadOffset, $anB, $sB.Signal, $anB.HeadOffset))
+    $sum = 0.0; foreach ($g in $gains) { $sum += $g.Value }
+    $endA = $anA.ShownTo - $sA.Signal; $endB = $anB.TimeAtHead([SynthSwim]::HeadAt($anA, $anA.ShownTo), $anB.HeadOffset) - $sB.Signal
+    $self = @($anA.GainsOver($sA.Signal, $anA.HeadOffset, $anA, $sA.Signal, $anA.HeadOffset))
+    $selfMax = 0.0; foreach ($g in $self) { $selfMax = [math]::Max($selfMax, [math]::Abs($g.Value)) }
+    $okP = $kinds.Count -gt 0 -and $kinds[0] -eq 'block' -and $kinds[1] -eq 'flight' -and $kinds[2] -eq 'glide' -and $kinds[$kinds.Count - 1] -eq 'swim' -and $inOrder -and
+      $nK -ge 4 -and $nK -le 6 -and $anA.Kicks.Count -eq $nK -and $anA.KickRate -gt 1.0 -and $anA.KickRate -lt 4.0 -and ($parts -join ' ') -eq 'start glide under swim' -and $means
+    $okG = $gains.Count -eq 4 -and [math]::Abs($sum - ($endA - $endB)) -lt 0.02 -and $selfMax -lt 0.005
+    Check ($okP -and $okG) ('2.56.23 the phases of a dive: ' + $order + '; ' + $nK + ' kicks (truth 5) at ' + (R2 $anA.KickRate) + ' Hz, upkick/downkick ' + (R2 $anA.KickRatio) +
+      '; parts ' + ($parts -join ' ') + '; against another: ' + (($gains | ForEach-Object { (R2 $_.Value) }) -join ' ') + ' s, their sum ' + (R2 $sum) + ' (at the touch ' + (R2 ($endA - $endB)) +
+      '); against itself at most ' + (R2 $selfMax) + ' s')
+  } catch { Check $false ('2.56.23 the phases of a dive: ' + (Cause $_.Exception)) }
 
   # ---- (2.55.0) Two horns in a recording (a false start, the horn again): each beep a camera heard paired with its own horn on the
   # sensor (the spacing of the horns is the one of their beeps; one beep: the clocks of the cameras, else the last with the last).

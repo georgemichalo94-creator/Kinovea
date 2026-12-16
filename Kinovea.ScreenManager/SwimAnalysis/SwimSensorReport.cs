@@ -557,15 +557,19 @@ namespace Kinovea.ScreenManager
         public static string Html(Report r)
         {
             int pictures = PicturePages(r), days = r.Day.Count > 1 ? (r.Day.Count > 6 ? 2 : 1) : 0;
-            int pages = 2 + pictures + days;
+            // (2.56.23) The phases on a page of their own (after the numbers), when the speed is known.
+            int phases = r.Current != null && r.Current.A != null && r.Current.A.Phases.Count > 0 ? 1 : 0;
+            int pages = 2 + phases + pictures + days;
             StringBuilder b = new StringBuilder();
             b.Append("<!DOCTYPE html><html lang=\"el\"><head><meta charset=\"utf-8\"><title>").Append(E(SwimLang.T("Αναφορά προσπάθειας"))).Append("</title><style>")
                 .Append(Css).Append("</style></head><body>");
             b.Append(PageAttempt(r, pages));
             b.Append(PageNumbers(r, pages));
-            b.Append(PagesPictures(r, 3, pages));
+            if (phases > 0)
+                b.Append(PagePhases(r, 3, pages));
+            b.Append(PagesPictures(r, 3 + phases, pages));
             if (days > 0)
-                b.Append(PageDay(r, 3 + pictures, pages, days == 2));
+                b.Append(PageDay(r, 3 + phases + pictures, pages, days == 2));
             b.Append("</body></html>");
             return b.ToString();
         }
@@ -696,6 +700,154 @@ namespace Kinovea.ScreenManager
                 b.Append("<b>").Append(E(SwimLang.T("Βίντεο:"))).Append("</b><span>").Append(E(r.Video + "  ·  " + SwimLang.T("το «όλα μαζί» στον φάκελο της προσπάθειας."))).Append("</span>");
             b.Append("</div></div>");
             b.Append(Foot(r));
+            return b.ToString();
+        }
+
+        /// <summary>
+        /// (2.56.23) Page 3: the phases. Against the best other attempt of the day of the same style and distance (else none): how much
+        /// faster or slower at its end, and where, in four parts (the start, the glide, under the water, the swim), what each gained or
+        /// lost at the same distance of the head (their sum: the difference at the end). Then each phase: its time, its mean, its speed at
+        /// its end, its change from the one before; each kick against the swim; the kicks a second and the upkick against the downkick;
+        /// a breaststroke the legs and the arms of its cycles.
+        /// </summary>
+        private static string PagePhases(Report r, int page, int pages)
+        {
+            Attempt at = r.Current;
+            SwimImuAnalysis a = at.A;
+            StringBuilder b = new StringBuilder();
+            b.Append(Head(page, pages, r.Who, Subtitle(r, at, true), null, null));
+            Attempt rival = Rival(r);
+            if (rival != null)
+            {
+                b.Append("<div class=\"block\" style=\"margin-top:6px\">")
+                    .Append(Sec(string.Format(ci, SwimLang.T("Σύγκριση με την προσπάθεια {0}"), rival.Number), SwimLang.T("η καλύτερη άλλη της μέρας")))
+                    .Append(GainsChart(at, rival, 532)).Append("</div>");
+            }
+
+            b.Append("<div class=\"block\"").Append(rival == null ? " style=\"margin-top:6px\"" : "").Append(">")
+                .Append(Sec(SwimLang.T("Οι φάσεις"), at.FromHorn ? SwimLang.T("χρόνοι σε s από το σήμα · ταχύτητες σε m/s") : SwimLang.T("χρόνοι σε s από την πρώτη κίνηση · ταχύτητες σε m/s")))
+                .Append(PhasesTable(at)).Append("</div>");
+            b.Append(Foot(r));
+            return b.ToString();
+        }
+
+        /// <summary>(2.56.23) The best other attempt of the day of the same style and distance with its speed (its main time the lowest); null when none.</summary>
+        private static Attempt Rival(Report r)
+        {
+            Attempt at = r.Current;
+            if (at == null || at.A == null || double.IsNaN(at.Main))
+                return null;
+
+            return r.Day.Where(x => x != null && x != at && x.Number != at.Number && x.A != null && x.A.SpeedKnown && x.A.Phases.Count > 0 &&
+                    x.A.Style == at.A.Style && x.EndMetres == at.EndMetres && x.Touched == at.Touched && !double.IsNaN(x.Main))
+                .OrderBy(x => x.Main).FirstOrDefault();
+        }
+
+        /// <summary>
+        /// (2.56.23) The comparison drawn: the difference at the end large (green: faster, red: slower), the difference at each 5 m under
+        /// it, then each part a line: its name, «κερδίζει» or «χάνει» and how much, a bar from the middle (right: gains, left: loses), its
+        /// mean and the other's.
+        /// </summary>
+        private static string GainsChart(Attempt at, Attempt rival, double w)
+        {
+            SwimImuAnalysis a = at.A;
+            List<KeyValuePair<SwimImuAnalysis.Part, double>> gains = a.GainsOver(at.Zero, at.HeadOffset, rival.A, rival.Zero, rival.HeadOffset);
+            List<SwimImuAnalysis.Part> theirs = rival.A.Parts();
+            double diff = at.Main - rival.Main;
+            const double row = 34;
+            double h = 62 + row * gains.Count + 6;
+            Svg s = new Svg(w, h);
+            bool faster = diff < 0;
+            string ink = faster ? GainInk : "#c0392b";
+            s.Rect(0, 0, w, 52, faster ? "#e8f7f0" : "#fbecea", 6, ink);
+            s.Text(14, 36, Num(Math.Abs(diff), "0.00") + " s", 26, 700, ink);
+            string words = (faster ? SwimLang.T("πιο γρήγορη") : SwimLang.T("πιο αργή")) + " " + string.Format(ci, SwimLang.T("στα {0} μ."), at.Touched ? 25 : at.EndMetres);
+            s.Text(118, 25, words, 12, 700, Ink);
+            List<string> fives = new List<string>();
+            for (int k = 0; k < 5; k++)
+            {
+                if (double.IsNaN(at.Splits[k]) || double.IsNaN(rival.Splits[k]))
+                    continue;
+                double d = at.Splits[k] - rival.Splits[k];
+                fives.Add(string.Format(ci, SwimLang.T("{0} μ."), (k + 1) * 5) + " " + (d <= 0 ? "−" : "+") + Num(Math.Abs(d), "0.00"));
+            }
+
+            s.Text(118, 42, string.Join("  ·  ", fives) + "  s", 9, 400, Ink2);
+            double left = 150, right = w - 70, mid = (left + right) / 2, top = 0.05;
+            foreach (KeyValuePair<SwimImuAnalysis.Part, double> g in gains)
+                if (!double.IsNaN(g.Value))
+                    top = Math.Max(top, Math.Abs(g.Value));
+            double scale = (right - mid) / (top * 1.1);
+            for (int k = 0; k < gains.Count; k++)
+            {
+                SwimImuAnalysis.Part p = gains[k].Key;
+                double g = gains[k].Value, y = 62 + k * row;
+                SwimImuAnalysis.Part other = theirs.FirstOrDefault(x => x.Kind == p.Kind);
+                s.Text(0, y + 12, p.Name, 10.5, 700, Ink);
+                s.Text(0, y + 25, SwimLang.T("μέση") + " " + Num(p.Mean, "0.00") + (other != null ? "  ·  " + string.Format(ci, SwimLang.T("Π{0}"), rival.Number) + " " + Num(other.Mean, "0.00") : "") + " m/s", 7.5, 400, Muted);
+                s.Rect(left, y + 6, right - left, 10, "#eef2f5", 5);
+                s.Line(mid, y + 2, mid, y + 20, "#9fb1bf", 1);
+                if (double.IsNaN(g))
+                {
+                    s.Text(w, y + 15, "–", 10, 700, Muted, "end");
+                    continue;
+                }
+
+                bool gain = g < 0;
+                double len = Math.Abs(g) * scale;
+                string col = gain ? GainInk : "#c0392b";
+                s.Rect(gain ? mid : mid - len, y + 6, Math.Max(1.5, len), 10, col, 5);
+                s.Text(w, y + 15, (gain ? SwimLang.T("κερδίζει") : SwimLang.T("χάνει")) + " " + Num(Math.Abs(g), "0.00") + " s", 9.5, 700, col, "end");
+            }
+
+            return s.ToString();
+        }
+
+        /// <summary>(2.56.23) Each phase a line; a kick against the mean of the swim; under them the kicks a second and the upkick against the downkick, or the legs and the arms of a breaststroke.</summary>
+        private static string PhasesTable(Attempt at)
+        {
+            SwimImuAnalysis a = at.A;
+            SwimImuAnalysis.Phase swim = a.Phases.FirstOrDefault(p => p.Kind == "swim");
+            bool kicks = a.Phases.Any(p => p.Kind == "kick");
+            StringBuilder b = new StringBuilder("<table><tr>");
+            List<string> heads = new List<string> { SwimLang.T("Φάση"), SwimLang.T("Από → ως"), SwimLang.T("Διάρκεια"), SwimLang.T("Μέση"), SwimLang.T("Στο τέλος"), SwimLang.T("Μεταβολή") };
+            if (kicks && swim != null)
+                heads.Add(string.Format(ci, SwimLang.T("Με την κολύμβηση ({0})"), Num(swim.Mean, "0.00")));
+            foreach (string head in heads)
+                b.Append("<th>").Append(E(SwimLang.Upper(head))).Append("</th>");
+            b.Append("</tr>");
+            double previous = double.NaN;
+            foreach (SwimImuAnalysis.Phase p in a.Phases)
+            {
+                string change = double.IsNaN(previous) || double.IsNaN(p.Mean) || previous <= 0 ? "–" : ((p.Mean - previous) / previous * 100).ToString("+0;−0;0", ci) + " %";
+                b.Append("<tr><td>").Append(E(p.Name)).Append("</td><td>").Append(E(Num(p.From - at.Zero, "0.00") + " → " + Num(p.To - at.Zero, "0.00")))
+                    .Append("</td><td>").Append(E(Num(p.To - p.From, "0.00"))).Append("</td><td><b>").Append(E(Num(p.Mean, "0.00"))).Append("</b></td><td>")
+                    .Append(E(Num(p.End, "0.00"))).Append("</td><td>").Append(E(change)).Append("</td>");
+                if (kicks && swim != null)
+                {
+                    string versus = p.Kind != "kick" || double.IsNaN(p.Mean) ? "" : (p.Mean >= swim.Mean ? SwimLang.T("πιο γρήγορα") : SwimLang.T("πιο αργά"));
+                    b.Append("<td>").Append(E(versus)).Append("</td>");
+                }
+
+                b.Append("</tr>");
+                previous = p.Mean;
+            }
+
+            b.Append("</table><div class=\"foot\">");
+            List<string> notes = new List<string>();
+            int count = a.Phases.Count(p => p.Kind == "kick");
+            if (count > 0)
+            {
+                notes.Add(string.Format(ci, SwimLang.T("{0} δελφινισμοί"), count) + "  ·  " + Num(a.KickRate, "0.0") + " Hz");
+                if (!double.IsNaN(a.KickRatio))
+                    notes.Add(SwimLang.T("upkick / downkick") + " " + Num(a.KickRatio, "0.00") + " (" + SwimLang.T("η ταχύτητα που κέρδισαν: κοντά στο 1 σπρώχνει και το upkick") + ")");
+            }
+
+            List<SwimImuAnalysis.Phase> legs = a.Phases.Where(p => p.Kind == "legs" && !double.IsNaN(p.Mean)).ToList(), arms = a.Phases.Where(p => p.Kind == "arms" && !double.IsNaN(p.Mean)).ToList();
+            if (legs.Count > 0 && arms.Count > 0)
+                notes.Add(SwimLang.T("ποδιά") + " " + Num(legs.Average(p => p.Mean), "0.00") + "  ·  " + SwimLang.T("χεριά") + " " + Num(arms.Average(p => p.Mean), "0.00") + " m/s " + SwimLang.T("(μέσος όρος των κύκλων)"));
+            notes.Add(SwimLang.T("μεταβολή: η μέση της φάσης δίπλα στην προηγούμενη"));
+            b.Append(E(string.Join("  ·  ", notes))).Append("</div>");
             return b.ToString();
         }
 

@@ -136,6 +136,7 @@ namespace Kinovea.ScreenManager
         /// push of the start or of the turn); MaxSpeedTime, MinSpeedTime: when (sensor time).
         /// </summary>
         public double[] RawSpeed = new double[0];
+        public double ShownTo = double.NaN;
         public double MeanSpeed = double.NaN;
         public double MinSpeed = double.NaN;
         public double MaxSpeedTime = double.NaN;
@@ -2079,6 +2080,7 @@ namespace Kinovea.ScreenManager
             if (SpeedKnown && top >= 0)
             {
                 double shownTo = !double.IsNaN(KnownTo) ? Math.Min(speedTo, KnownTo) : speedTo;
+                ShownTo = shownTo;
                 MaxSpeedTime = T[top];
                 double sum = 0, span = 0, low = double.MaxValue;
                 int lowAt = -1;
@@ -2105,7 +2107,534 @@ namespace Kinovea.ScreenManager
                     MinSpeedTime = T[lowAt];
                 }
             }
+
+            FindPhases();
         }
+
+        #region The phases (2.56.23)
+        /// <summary>
+        /// (2.56.23) A phase of the attempt and its speed: what it is (Kind: block, flight, push, glide, kick, pulldown, recovery, legs,
+        /// arms, swim), its number (a kick, a cycle of a breaststroke; 0 the others), from when to when (sensor time), its mean, its speed
+        /// at its end and its highest (m/s, the speed shown). A kick: the speed it gained in its downkick and in its upkick (m/s).
+        /// </summary>
+        public sealed class Phase
+        {
+            public string Kind = "";
+            public int Number;
+            public double From = double.NaN, To = double.NaN, Mean = double.NaN, End = double.NaN, Max = double.NaN;
+            public double DownGain = double.NaN, UpGain = double.NaN;
+
+            /// <summary>Its name in the language of the analysis.</summary>
+            public string Name
+            {
+                get
+                {
+                    switch (Kind)
+                    {
+                        case "block": return SwimLang.T("Βατήρας");
+                        case "flight": return SwimLang.T("Πτήση");
+                        case "push": return SwimLang.T("Ώθηση");
+                        case "glide": return SwimLang.T("Γλίστρημα");
+                        case "kick": return SwimLang.T("Δελφινισμός") + " " + Number;
+                        case "pulldown": return SwimLang.T("Χεριά κάτω από το νερό");
+                        case "recovery": return SwimLang.T("Επαναφορά");
+                        case "legs": return SwimLang.T("Ποδιά") + " " + Number;
+                        case "arms": return SwimLang.T("Χεριά") + " " + Number;
+                        case "swim": return SwimLang.T("Κολύμβηση");
+                        default: return Kind;
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// (2.56.23) The phases, one after the other from the first movement to the end of the speed shown (empty without the speed: no
+        /// distance of the video). A dive: the block (to the feet off it), the flight (to the entry); else the push (to the feet off the
+        /// wall, else to the highest speed of the push). Then a freestyle, a butterfly, a backstroke: the glide, each kick, the swim from
+        /// the breakout; a breaststroke: the glide, its arms under the water (its pull-down), the glide with the arms at the thighs, the
+        /// recovery (the fast slowing to the low before the kick), then each cycle its legs and its arms.
+        /// KickRate: the kicks a second (Hz, the median of their cycles); KickRatio: the speed the upkicks gained over the speed the
+        /// downkicks gained (the downkick: the half of the kick, by the turn of the pitch, that gains more over the attempt).
+        /// </summary>
+        public List<Phase> Phases = new List<Phase>();
+        public double KickRate = double.NaN;
+        public double KickRatio = double.NaN;
+
+        private void FindPhases()
+        {
+            Phases = new List<Phase>();
+            KickRate = double.NaN;
+            KickRatio = double.NaN;
+            int n = T.Length;
+            double end = ShownTo;
+            if (!SpeedKnown || n < 10 || Speed.Length != n || double.IsNaN(Motion) || double.IsNaN(end) || end <= Motion + 0.3)
+                return;
+
+            double u0;
+            bool dive = !double.IsNaN(Release) && !double.IsNaN(Entry) && Entry > Release && Release > Motion;
+            if (dive)
+            {
+                AddPhase("block", 0, Motion, Release);
+                AddPhase("flight", 0, Release, Entry);
+                u0 = Entry;
+            }
+            else
+            {
+                u0 = !double.IsNaN(Release) && Release > Motion + 0.05 ? Release : TopOf(Motion, Math.Min(end, Motion + 1.2));
+                AddPhase("push", 0, Motion, u0);
+            }
+
+            if (u0 >= end - 0.1)
+                return;
+
+            if (Style == "br")
+            {
+                BreaststrokePhases(u0, end);
+                return;
+            }
+
+            double u1 = !double.IsNaN(Breakout) && Breakout > u0 ? Breakout : (!double.IsNaN(SwimStart) && SwimStart > u0 ? SwimStart : end);
+            u1 = Math.Min(u1, end);
+            KickPhases(u0, u1);
+            if (end - u1 > 0.3)
+                AddPhase("swim", 0, u1, end);
+        }
+
+        /// <summary>
+        /// (2.56.23) The kicks under the water from the wave of the speed: a kick from a low of the speed to the next (lows deep enough
+        /// for the wave: 0.06 m/s and a third of the typical one), one a period of the wave (its autocorrelation, 0.25–0.9 s) back from
+        /// the breakout; the glide before the first. Fewer than two that way: the kicks of the pitch. A kick of the speed is at the top of
+        /// its wave (Kicks: one each; the count everywhere).
+        /// </summary>
+        private void KickPhases(double u0, double u1)
+        {
+            double period = KickPeriod(u0 + 0.3, u1);
+            List<int> lows = double.IsNaN(period) ? new List<int>() : Lows(u0 + 0.15, u1 - 0.05);
+            List<int> chain = new List<int>();
+            if (lows.Count > 0)
+            {
+                chain.Add(lows[lows.Count - 1]);
+                for (int k = lows.Count - 2; k >= 0; k--)
+                {
+                    double gap = T[chain[0]] - T[lows[k]];
+                    if (gap < 0.55 * period)
+                        continue;
+                    if (gap > 1.6 * period)
+                        break;
+                    chain.Insert(0, lows[k]);
+                }
+            }
+
+            List<double[]> cycles = new List<double[]>();
+            for (int k = 0; k + 1 < chain.Count; k++)
+                cycles.Add(new[] { T[chain[k]], T[chain[k + 1]] });
+            if (chain.Count > 0 && u1 - T[chain[chain.Count - 1]] >= 0.5 * period)
+                cycles.Add(new[] { T[chain[chain.Count - 1]], u1 });
+
+            bool fromSpeed = cycles.Count >= 2;
+            if (!fromSpeed)
+            {
+                cycles.Clear();
+                List<double> pitch = Kicks.Where(k => k >= u0 && k <= u1).ToList();
+                for (int k = 0; k + 1 < pitch.Count; k++)
+                {
+                    if (pitch[k + 1] - pitch[k] <= 0.8)
+                        cycles.Add(new[] { pitch[k], pitch[k + 1] });
+                }
+            }
+
+            AddPhase("glide", 0, u0, cycles.Count > 0 ? cycles[0][0] : u1);
+            if (cycles.Count == 0)
+                return;
+
+            // The two halves of each kick by the turn of the pitch: the speed each gained.
+            double gainPos = 0, gainNeg = 0;
+            List<double[]> gains = new List<double[]>();
+            foreach (double[] c in cycles)
+            {
+                double pos = 0, neg = 0;
+                for (int i = IndexAt(c[0]) + 1; i < T.Length && T[i] <= c[1]; i++)
+                {
+                    double dv = Speed[i] - Speed[i - 1];
+                    if (dv <= 0)
+                        continue;
+                    if (PitchRate.Length == T.Length && PitchRate[i] > 0)
+                        pos += dv;
+                    else
+                        neg += dv;
+                }
+
+                gains.Add(new[] { pos, neg });
+                gainPos += pos;
+                gainNeg += neg;
+            }
+
+            bool downPositive = gainPos >= gainNeg;
+            List<double> spans = new List<double>();
+            List<double> tops = new List<double>();
+            for (int k = 0; k < cycles.Count; k++)
+            {
+                Phase p = AddPhase("kick", k + 1, cycles[k][0], cycles[k][1]);
+                if (p != null)
+                {
+                    p.DownGain = downPositive ? gains[k][0] : gains[k][1];
+                    p.UpGain = downPositive ? gains[k][1] : gains[k][0];
+                }
+
+                spans.Add(cycles[k][1] - cycles[k][0]);
+                tops.Add(TopOf(cycles[k][0], cycles[k][1]));
+            }
+
+            spans.Sort();
+            KickRate = spans.Count > 0 && spans[spans.Count / 2] > 0 ? 1 / spans[spans.Count / 2] : double.NaN;
+            double down = Math.Max(gainPos, gainNeg), up = Math.Min(gainPos, gainNeg);
+            KickRatio = down > 0 ? up / down : double.NaN;
+            if (fromSpeed)
+                Kicks = tops;
+        }
+
+        /// <summary>(2.56.23) The period of the wave of the speed from `a` to `b` (s): the first top of its autocorrelation over 0.15 from 0.25 to 0.9 s; NaN: none.</summary>
+        private double KickPeriod(double a, double b)
+        {
+            int i0 = IndexAt(a), i1 = IndexAt(b);
+            int m = i1 - i0;
+            if (m < 40)
+                return double.NaN;
+
+            double mean = 0;
+            for (int i = i0; i < i1; i++)
+                mean += Speed[i];
+            mean /= m;
+            double dt = (T[i1 - 1] - T[i0]) / Math.Max(1, m - 1);
+            if (dt <= 0)
+                return double.NaN;
+
+            int lo = Math.Max(1, (int)(0.25 / dt)), hi = Math.Min(m - 2, (int)(0.9 / dt) + 1);
+            if (hi <= lo + 1)
+                return double.NaN;
+
+            double zero = 0;
+            for (int i = i0; i < i1; i++)
+                zero += (Speed[i] - mean) * (Speed[i] - mean);
+            if (zero <= 0)
+                return double.NaN;
+
+            double[] ac = new double[hi + 2];
+            for (int lag = lo - 1; lag <= hi + 1 && lag < m; lag++)
+            {
+                double s = 0;
+                for (int i = i0; i + lag < i1; i++)
+                    s += (Speed[i] - mean) * (Speed[i + lag] - mean);
+                ac[lag] = s / zero;
+            }
+
+            for (int lag = lo; lag <= hi && lag + 1 < ac.Length; lag++)
+            {
+                if (ac[lag] > 0.15 && ac[lag] >= ac[lag - 1] && ac[lag] > ac[lag + 1])
+                    return lag * dt;
+            }
+
+            return double.NaN;
+        }
+
+        /// <summary>(2.56.23) The lows of the speed from `a` to `b` deep enough for a kick: under the highest within 0.35 s on both sides by 0.06 m/s and a third of the typical depth.</summary>
+        private List<int> Lows(double a, double b)
+        {
+            List<int> found = new List<int>();
+            List<double> depths = new List<double>();
+            for (int i = Math.Max(1, IndexAt(a)); i < T.Length - 1 && T[i] < b; i++)
+            {
+                if (!(Speed[i] <= Speed[i - 1] && Speed[i] < Speed[i + 1]))
+                    continue;
+
+                double left = Speed[i], right = Speed[i];
+                for (int k = i - 1; k >= 0 && T[k] >= T[i] - 0.35; k--)
+                    left = Math.Max(left, Speed[k]);
+                for (int k = i + 1; k < T.Length && T[k] <= T[i] + 0.35; k++)
+                    right = Math.Max(right, Speed[k]);
+                double depth = Math.Min(left, right) - Speed[i];
+                if (depth >= 0.06)
+                {
+                    found.Add(i);
+                    depths.Add(depth);
+                }
+            }
+
+            if (depths.Count == 0)
+                return found;
+
+            List<double> sorted = depths.OrderBy(d => d).ToList();
+            double typical = sorted[sorted.Count / 2];
+            return found.Where((i, k) => depths[k] >= 0.35 * typical).ToList();
+        }
+
+        /// <summary>
+        /// (2.56.23) The phases of a breaststroke after the push or the entry: its strokes are its kicks (the jolt of the legs), the first of
+        /// them its arms under the water (the pull-down). Each kick from the low before it; its legs to the low before the rise of its arms,
+        /// its arms from there to the next kick (or to the end).
+        /// </summary>
+        private void BreaststrokePhases(double u0, double end)
+        {
+            List<double> marks = Strokes.Where(s => s > u0 + 0.5 && s <= end).ToList();
+            if (marks.Count == 0)
+            {
+                AddPhase("glide", 0, u0, end);
+                return;
+            }
+
+            double pull = marks[0];
+            double pullFrom = LowOf(Math.Max(u0, pull - 0.6), Math.Min(end, pull + 0.05));
+            double pullTo = TopOf(Math.Max(pullFrom, pull - 0.1), Math.Min(end, pull + 0.6));
+            AddPhase("glide", 0, u0, pullFrom);
+            AddPhase("pulldown", 0, pullFrom, pullTo);
+            if (marks.Count < 2)
+            {
+                AddPhase("glide", 0, pullTo, end);
+                return;
+            }
+
+            List<double> starts = new List<double>();
+            double last = pullTo;
+            for (int j = 1; j < marks.Count; j++)
+            {
+                double s = LowOf(Math.Max(last, marks[j] - 0.6), Math.Min(end, marks[j] + 0.05));
+                if (s <= last + 0.05)
+                    continue;
+                starts.Add(s);
+                last = s;
+            }
+
+            if (starts.Count == 0)
+            {
+                AddPhase("glide", 0, pullTo, end);
+                return;
+            }
+
+            double recovery = RecoveryFrom(pullTo, starts[0]);
+            AddPhase("glide", 0, pullTo, recovery);
+            AddPhase("recovery", 0, recovery, starts[0]);
+            for (int j = 0; j < starts.Count; j++)
+            {
+                double from = starts[j], to = j + 1 < starts.Count ? starts[j + 1] : end;
+                if (to - from < 0.1)
+                    continue;
+
+                double kickTop = TopOf(from, Math.Min(to, from + 0.7));
+                double armsFrom = double.NaN;
+                if (to - 0.1 - (kickTop + 0.3) >= 0.15)
+                {
+                    double bump = TopOf(kickTop + 0.3, to - 0.1);
+                    armsFrom = LastLowBefore(kickTop, bump);
+                }
+
+                if (double.IsNaN(armsFrom) || armsFrom <= from + 0.1 || armsFrom >= to - 0.05)
+                {
+                    AddPhase("legs", j + 1, from, to);
+                    continue;
+                }
+
+                AddPhase("legs", j + 1, from, armsFrom);
+                AddPhase("arms", j + 1, armsFrom, to);
+            }
+        }
+
+        /// <summary>
+        /// (2.56.23) The recovery before a kick of a breaststroke: back from the low past its round bottom (within 2 cm/s, 0.15 s at most),
+        /// then back while the speed falls faster than 0.8 m/s²; none under 0.1 s.
+        /// </summary>
+        private double RecoveryFrom(double a, double low)
+        {
+            int i0 = IndexAt(a), il = IndexAt(low), i = il;
+            while (i - 1 > i0 && T[i - 1] >= T[il] - 0.15 && Speed[i - 1] - Speed[il] < 0.02)
+                i--;
+            while (i - 1 > i0 && (Speed[i] - Speed[i - 1]) / Math.Max(1e-6, T[i] - T[i - 1]) < -0.8)
+                i--;
+            return low - T[i] < 0.1 ? low : T[i];
+        }
+
+        /// <summary>(2.56.23) The last low of the speed before `b` back to `a` (else the lowest between them).</summary>
+        private double LastLowBefore(double a, double b)
+        {
+            int i0 = IndexAt(a);
+            for (int i = IndexAt(b) - 1; i > i0 && i + 1 < T.Length; i--)
+            {
+                if (Speed[i] <= Speed[i - 1] && Speed[i] <= Speed[i + 1])
+                    return T[i];
+            }
+
+            return LowOf(a, b);
+        }
+
+        private double TopOf(double a, double b)
+        {
+            int i0 = IndexAt(a), i1 = IndexAt(b), best = i0;
+            for (int i = i0; i <= i1 && i < T.Length; i++)
+            {
+                if (Speed[i] > Speed[best])
+                    best = i;
+            }
+
+            return T[best];
+        }
+
+        private double LowOf(double a, double b)
+        {
+            int i0 = IndexAt(a), i1 = IndexAt(b), best = i0;
+            for (int i = i0; i <= i1 && i < T.Length; i++)
+            {
+                if (Speed[i] < Speed[best])
+                    best = i;
+            }
+
+            return T[best];
+        }
+
+        /// <summary>
+        /// (2.56.23) The four parts of the attempt as a coach reads them: the start (the block and the flight, or the push), the glide (the
+        /// first after it), under the water (the kicks; a breaststroke its arms under the water, its glide, its recovery and its first kick),
+        /// the swim (a breaststroke from its first arms). Each from its first phase to its last, its mean over their time.
+        /// </summary>
+        public sealed class Part
+        {
+            public string Kind = "";
+            public double From = double.NaN, To = double.NaN, Mean = double.NaN;
+
+            public string Name
+            {
+                get
+                {
+                    switch (Kind)
+                    {
+                        case "start": return SwimLang.T("Εκκίνηση");
+                        case "glide": return SwimLang.T("Γλίστρημα");
+                        case "under": return SwimLang.T("Υποβρύχια");
+                        case "swim": return SwimLang.T("Κολύμβηση");
+                        default: return Kind;
+                    }
+                }
+            }
+        }
+
+        public List<Part> Parts()
+        {
+            List<Part> parts = new List<Part>();
+            bool glided = false, swimming = false;
+            Dictionary<Part, double> weight = new Dictionary<Part, double>();
+            foreach (Phase p in Phases)
+            {
+                string kind;
+                if (p.Kind == "block" || p.Kind == "flight" || p.Kind == "push")
+                    kind = "start";
+                else if (p.Kind == "glide" && !glided && !swimming && parts.All(x => x.Kind == "start"))
+                    kind = "glide";
+                else if (p.Kind == "swim" || (p.Kind == "arms" && p.Number >= 1) || (p.Kind == "legs" && p.Number >= 2) || swimming)
+                    kind = "swim";
+                else
+                    kind = "under";
+
+                if (kind == "glide")
+                    glided = true;
+                if (kind == "swim")
+                    swimming = true;
+
+                Part last = parts.Count > 0 ? parts[parts.Count - 1] : null;
+                if (last == null || last.Kind != kind)
+                {
+                    last = new Part { Kind = kind, From = p.From, To = p.To, Mean = 0 };
+                    parts.Add(last);
+                    weight[last] = 0;
+                }
+
+                double span = Math.Max(0, p.To - p.From);
+                last.To = p.To;
+                if (!double.IsNaN(p.Mean))
+                {
+                    last.Mean += p.Mean * span;
+                    weight[last] += span;
+                }
+            }
+
+            foreach (Part p in parts)
+                p.Mean = weight[p] > 0 ? p.Mean / weight[p] : double.NaN;
+            return parts;
+        }
+
+        /// <summary>(2.56.23) When the head was at `metres` (sensor time): the hips' distance and the length to the head; the first movement before its start; NaN when it never got there.</summary>
+        public double TimeAtHead(double metres, double head)
+        {
+            if (T.Length == 0 || Distance.Length != T.Length || double.IsNaN(Motion))
+                return double.NaN;
+
+            int i0 = IndexAt(Motion);
+            if (Distance[i0] + head >= metres)
+                return Motion;
+            for (int i = i0 + 1; i < T.Length; i++)
+            {
+                double h0 = Distance[i - 1] + head, h1 = Distance[i] + head;
+                if (h1 >= metres && h0 < metres)
+                    return T[i - 1] + (metres - h0) / Math.Max(1e-9, h1 - h0) * (T[i] - T[i - 1]);
+            }
+
+            return double.NaN;
+        }
+
+        /// <summary>
+        /// (2.56.23) What this attempt gained (−) or lost (+) against another in each of its parts (s): how far the gap between them, at
+        /// the same distance of the head, opened or closed across the part (their times from their own zero: the signal, else the first
+        /// movement; the gap 0 there). Their sum is the difference at the end of the last part (its last click). NaN where the other never
+        /// got that far.
+        /// </summary>
+        public List<KeyValuePair<Part, double>> GainsOver(double zero, double head, SwimImuAnalysis other, double otherZero, double otherHead)
+        {
+            List<KeyValuePair<Part, double>> gains = new List<KeyValuePair<Part, double>>();
+            if (other == null || !other.SpeedKnown || !SpeedKnown)
+                return gains;
+
+            double before = 0;
+            foreach (Part p in Parts())
+            {
+                double metres = Interp(T, Distance, p.To) + head;
+                double mine = p.To - zero, theirs = other.TimeAtHead(metres, otherHead) - otherZero;
+                double gap = mine - theirs;
+                gains.Add(new KeyValuePair<Part, double>(p, double.IsNaN(gap) ? double.NaN : gap - before));
+                if (!double.IsNaN(gap))
+                    before = gap;
+            }
+
+            return gains;
+        }
+
+        /// <summary>(2.56.23) A phase from `from` to `to` with its mean (the speed shown over its time), its speed at its end and its highest; none under 0.02 s.</summary>
+        private Phase AddPhase(string kind, int number, double from, double to)
+        {
+            if (double.IsNaN(from) || double.IsNaN(to) || to - from < 0.02)
+                return null;
+
+            double sum = 0, span = 0, top = double.MinValue;
+            for (int i = IndexAt(from) + 1; i < T.Length && T[i] <= to; i++)
+            {
+                if (T[i - 1] < from)
+                    continue;
+                double dt = T[i] - T[i - 1];
+                sum += 0.5 * (Speed[i] + Speed[i - 1]) * dt;
+                span += dt;
+                top = Math.Max(top, Speed[i]);
+            }
+
+            Phase p = new Phase
+            {
+                Kind = kind,
+                Number = number,
+                From = from,
+                To = to,
+                Mean = span > 0 ? sum / span : Interp(T, Speed, 0.5 * (from + to)),
+                End = Interp(T, Speed, to),
+                Max = top > double.MinValue ? top : Interp(T, Speed, to)
+            };
+            Phases.Add(p);
+            return p;
+        }
+        #endregion
 
         /// <summary>(2.56.11) Where the values of the clean swim were taken from, and the speed in them to (sensor time).</summary>
         public double CleanFrom = double.NaN, SpeedTo = double.NaN;
