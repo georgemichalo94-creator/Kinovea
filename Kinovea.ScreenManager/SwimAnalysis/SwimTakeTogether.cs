@@ -1882,7 +1882,7 @@ namespace Kinovea.ScreenManager
 
         // (2.56.24) The phases in the place of the change of the speed and of the roll: their four parts and where each is drawn (the one
         // the video is in lit as it plays).
-        private List<SwimImuAnalysis.Part> parts = new List<SwimImuAnalysis.Part>();
+        private List<SwimImuAnalysis.Part> phaseParts = new List<SwimImuAnalysis.Part>();
         private readonly List<RectangleF> partRows = new List<RectangleF>();
         private SwimSensorClicks turnClicks;
 
@@ -2431,7 +2431,7 @@ namespace Kinovea.ScreenManager
                 // (2.56.24) With the phases (the speed tied to the clicks): no card of what the numbers are (said under the panel), the speed
                 // in its place, the phases where the change of the speed and the roll were.
                 bool phased = known && a.Phases.Count > 0;
-                parts = new List<SwimImuAnalysis.Part>();
+                phaseParts = new List<SwimImuAnalysis.Part>();
                 partRows.Clear();
                 if (phased)
                 {
@@ -2529,7 +2529,7 @@ namespace Kinovea.ScreenManager
             change = null;
             hips = null;
             path = null;
-            parts = new List<SwimImuAnalysis.Part>();
+            phaseParts = new List<SwimImuAnalysis.Part>();
             partRows.Clear();
             if (known && a.Phases.Count > 0)
             {
@@ -2593,7 +2593,7 @@ namespace Kinovea.ScreenManager
         private void DrawPhases(Graphics g, RectangleF box, bool big)
         {
             Card(g, box, Color.FromArgb(9, 17, 29), Color.FromArgb(30, 60, 80));
-            parts = a.Parts();
+            phaseParts = a.Parts();
             partRows.Clear();
             SwimSensorOther rival = others.Where(o => o.A != null && o.A.SpeedKnown && o.A.Phases.Count > 0 && o.A.Style == a.Style && !double.IsNaN(o.Zero))
                 .OrderBy(o => { double h = o.A.TimeAtHead(15, !double.IsNaN(o.A.HeadOffset) ? o.A.HeadOffset : 1.0); return double.IsNaN(h) ? double.MaxValue : h - o.Zero; })
@@ -2601,7 +2601,7 @@ namespace Kinovea.ScreenManager
             List<KeyValuePair<SwimImuAnalysis.Part, double>> gains = rival != null
                 ? a.GainsOver(zero, headOffset, rival.A, rival.Zero, !double.IsNaN(rival.A.HeadOffset) ? rival.A.HeadOffset : 1.0)
                 : new List<KeyValuePair<SwimImuAnalysis.Part, double>>();
-            bool compare = gains.Count == parts.Count && gains.Count > 0 && gains.All(x => !double.IsNaN(x.Value));
+            bool compare = gains.Count == phaseParts.Count && gains.Count > 0 && gains.All(x => !double.IsNaN(x.Value));
 
             Font tf = Px(big ? 22 : 19, FontStyle.Bold);
             string caps = SwimLang.Upper(SwimLang.T("Φάσεις"));
@@ -2630,14 +2630,14 @@ namespace Kinovea.ScreenManager
             }
 
             float top = box.Y + (big ? 48 : 46), bottom = box.Bottom - (big ? 30 : 32);
-            float rowH = Math.Min(big ? 36 : 56, (bottom - top) / Math.Max(1, parts.Count));
+            float rowH = Math.Min(big ? 36 : 56, (bottom - top) / Math.Max(1, phaseParts.Count));
             float nameW = big ? 180 : 170, valueW = big ? 200 : 190;
             float barL = box.X + 16 + nameW, barR = box.Right - 16 - valueW;
-            double most = compare ? Math.Max(0.05, gains.Max(x => Math.Abs(x.Value))) : Math.Max(0.5, parts.Where(p => !double.IsNaN(p.Mean)).Select(p => p.Mean).DefaultIfEmpty(1).Max());
+            double most = compare ? Math.Max(0.05, gains.Max(x => Math.Abs(x.Value))) : Math.Max(0.5, phaseParts.Where(p => !double.IsNaN(p.Mean)).Select(p => p.Mean).DefaultIfEmpty(1).Max());
             Font nf = Px(big ? 18 : 17, FontStyle.Bold), rf = Px(big ? 18 : 17, FontStyle.Bold);
-            for (int k = 0; k < parts.Count; k++)
+            for (int k = 0; k < phaseParts.Count; k++)
             {
-                SwimImuAnalysis.Part p = parts[k];
+                SwimImuAnalysis.Part p = phaseParts[k];
                 float y = top + k * rowH, cy = y + rowH / 2;
                 partRows.Add(new RectangleF(box.X + 6, y + 1, box.Width - 12, rowH - 2));
                 Say(g, p.Name, nf, SwimTheme.Text, box.X + 16, cy - 12);
@@ -3196,9 +3196,9 @@ namespace Kinovea.ScreenManager
 
             // (2.56.24) With the phases: the phase of the moment and its mean in the place of the roll.
             bool phased = known && a.Phases.Count > 0;
-            SwimImuAnalysis.Phase now = phased ? a.Phases.LastOrDefault(p => p.From <= s) : null;
-            if (now != null && s > now.To + 0.05)
-                now = null;
+            SwimImuAnalysis.Phase phaseNow = phased ? a.Phases.LastOrDefault(p => p.From <= s) : null;
+            if (phaseNow != null && s > phaseNow.To + 0.05)
+                phaseNow = null;
 
             // (2.56.14) No value of the hips (their path is not shown).
             // The values of the moment over the first camera.
@@ -3225,7 +3225,7 @@ namespace Kinovea.ScreenManager
                     // (2.56.24) The phase: its name (smaller where it would run past its column), its mean under it.
                     using (SolidBrush dim = new SolidBrush(SwimTheme.Dim))
                         SwimTheme.Tracked(g, SwimLang.T("ΦΑΣΗ"), Px(large ? 16 : 15, FontStyle.Bold), dim, x, hud.Y + 12, 0.12f);
-                    string name = now != null ? now.Name : "–";
+                    string name = phaseNow != null ? phaseNow.Name : "–";
                     float size = large ? 34 : 28;
                     Font pf = Px(size, FontStyle.Bold);
                     float room = Math.Max(60, hud.Right - 12 - x);
@@ -3236,8 +3236,8 @@ namespace Kinovea.ScreenManager
                     }
 
                     Say(g, name, pf, SwimTheme.Text, x, hud.Y + (large ? 44 : 38));
-                    if (now != null && !double.IsNaN(now.Mean))
-                        Say(g, SwimLang.T("μέση") + " " + now.Mean.ToString("0.00", CultureInfo.InvariantCulture) + " m/s", Px(large ? 17 : 15), SwimTheme.Dim, x, hud.Y + (large ? 92 : 78));
+                    if (phaseNow != null && !double.IsNaN(phaseNow.Mean))
+                        Say(g, SwimLang.T("μέση") + " " + phaseNow.Mean.ToString("0.00", CultureInfo.InvariantCulture) + " m/s", Px(large ? 17 : 15), SwimTheme.Dim, x, hud.Y + (large ? 92 : 78));
                     continue;
                 }
 
@@ -3279,12 +3279,12 @@ namespace Kinovea.ScreenManager
             }
 
             // (2.56.24) The part of the phases the moment is in, lit.
-            if (phased && partRows.Count == parts.Count)
+            if (phased && partRows.Count == phaseParts.Count)
             {
                 int lit = -1;
-                for (int k = 0; k < parts.Count; k++)
+                for (int k = 0; k < phaseParts.Count; k++)
                 {
-                    if (s >= parts[k].From && s < parts[k].To + (k == parts.Count - 1 ? 0.05 : 0))
+                    if (s >= phaseParts[k].From && s < phaseParts[k].To + (k == phaseParts.Count - 1 ? 0.05 : 0))
                         lit = k;
                 }
 
