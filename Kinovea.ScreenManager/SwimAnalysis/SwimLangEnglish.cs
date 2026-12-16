@@ -4046,6 +4046,13 @@ namespace Kinovea.ScreenManager
             { "ποδιά", "legs" },
             { "(μέσος όρος των κύκλων)", "(the mean of the cycles)" },
             { "μεταβολή: η μέση της φάσης δίπλα στην προηγούμενη", "change: the mean of the phase beside the one before" },
+            { "Φάσεις", "Phases" },
+            { "πιο γρήγορη από την", "faster than" },
+            { "πιο αργή από την", "slower than" },
+            { "μέση ταχύτητα (m/s)", "mean speed (m/s)" },
+            // (2.56.24) The phases on «όλα μαζί».
+            { "φάσεις, χεριές: αισθητήρας", "phases, strokes: sensor" },
+            { "σε σύγκριση με την", "against" },
         };
     }
 }

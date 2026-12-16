@@ -1879,6 +1879,11 @@ namespace Kinovea.ScreenManager
         private SwimPlot speed, roll, hips, path;
         // (2.56.14) The change of the speed under the speed (none when it is the main chart), the clicks of a turn (null: not a turn).
         private SwimPlot change;
+
+        // (2.56.24) The phases in the place of the change of the speed and of the roll: their four parts and where each is drawn (the one
+        // the video is in lit as it plays).
+        private List<SwimImuAnalysis.Part> parts = new List<SwimImuAnalysis.Part>();
+        private readonly List<RectangleF> partRows = new List<RectangleF>();
         private SwimSensorClicks turnClicks;
 
         // (2.56.8) The other attempts of the athlete that day shown in the window of the data (their analyses, numbers and zeros), and
@@ -2423,6 +2428,24 @@ namespace Kinovea.ScreenManager
             {
                 DrawAttemptsLine(g, P.X + 22, P.Y + 102, P.Right - 22);
 
+                // (2.56.24) With the phases (the speed tied to the clicks): no card of what the numbers are (said under the panel), the speed
+                // in its place, the phases where the change of the speed and the roll were.
+                bool phased = known && a.Phases.Count > 0;
+                parts = new List<SwimImuAnalysis.Part>();
+                partRows.Clear();
+                if (phased)
+                {
+                    change = null;
+                    hips = null;
+                    path = null;
+                    roll = null;
+                    DrawSpeed(g, new RectangleF(P.X + 22, P.Y + 280, P.Width - 44, 406), true);
+                    DrawPhases(g, new RectangleF(P.X + 22, P.Y + 698, P.Width - 44, 196), true);
+                    SayWithin(g, string.Format(CultureInfo.InvariantCulture, SwimLang.T("Ταχύτητα, απόσταση: αισθητήρας δεμένος στα κλικ {0} μ."), marksText) + "  ·  " +
+                        SwimLang.T("φάσεις, χεριές: αισθητήρας") + rate, 15, 12, SwimTheme.Faint, P.X + 22, P.Y + 1004, P.Width - 44);
+                    return;
+                }
+
                 // (2.55.7) What the numbers are: tied to the clicks (green), or not yet (the change of the speed).
                 RectangleF note = new RectangleF(P.X + 22, P.Y + 280, P.Width - 44, 62);
                 if (known)
@@ -2506,7 +2529,18 @@ namespace Kinovea.ScreenManager
             change = null;
             hips = null;
             path = null;
-            if (known)
+            parts = new List<SwimImuAnalysis.Part>();
+            partRows.Clear();
+            if (known && a.Phases.Count > 0)
+            {
+                // (2.56.24) The phases where the roll and the change of the speed were.
+                RectangleF chart = new RectangleF(P.X + 22, top + 122, P.Width - 44, P.Y + 518 - (top + 122));
+                DrawSpeed(g, chart, false);
+                roll = null;
+                change = null;
+                DrawPhases(g, new RectangleF(P.X + 22, P.Y + 530, P.Width - 44, 312), false);
+            }
+            else if (known)
             {
                 RectangleF chart = new RectangleF(P.X + 22, top + 122, P.Width - 44, P.Y + 518 - (top + 122));
                 DrawSpeed(g, chart, false);
@@ -2547,6 +2581,118 @@ namespace Kinovea.ScreenManager
 
             SayWithin(g, (known ? SwimLang.T("Ταχύτητα, απόσταση: αισθητήρας δεμένος στα κλικ") + "  ·  " : "") + SwimLang.T("Ταχύτητα, ρολάρισμα, ισχίο, χεριές: αισθητήρας") + rate,
                 15, 12, SwimTheme.Faint, P.X + 22, P.Y + 964, P.Width - 44);
+        }
+
+        /// <summary>
+        /// (2.56.24) The phases: the four parts of the attempt (the start, the glide, under the water, the swim). Against the fastest other
+        /// attempt of the day on the charts of the same style: how much faster or slower at its last click, and each part «κερδίζει» or
+        /// «χάνει» how much, a bar from the middle (right: gains, left: loses; at the same distance of the head, their sum the difference).
+        /// Alone: each part its mean as a bar. Under them the kicks, or the legs and the arms of a breaststroke. The row of each part kept
+        /// (the one the video is in is lit as it plays).
+        /// </summary>
+        private void DrawPhases(Graphics g, RectangleF box, bool big)
+        {
+            Card(g, box, Color.FromArgb(9, 17, 29), Color.FromArgb(30, 60, 80));
+            parts = a.Parts();
+            partRows.Clear();
+            SwimSensorOther rival = others.Where(o => o.A != null && o.A.SpeedKnown && o.A.Phases.Count > 0 && o.A.Style == a.Style && !double.IsNaN(o.Zero))
+                .OrderBy(o => { double h = o.A.TimeAtHead(15, !double.IsNaN(o.A.HeadOffset) ? o.A.HeadOffset : 1.0); return double.IsNaN(h) ? double.MaxValue : h - o.Zero; })
+                .FirstOrDefault();
+            List<KeyValuePair<SwimImuAnalysis.Part, double>> gains = rival != null
+                ? a.GainsOver(zero, headOffset, rival.A, rival.Zero, !double.IsNaN(rival.A.HeadOffset) ? rival.A.HeadOffset : 1.0)
+                : new List<KeyValuePair<SwimImuAnalysis.Part, double>>();
+            bool compare = gains.Count == parts.Count && gains.Count > 0 && gains.All(x => !double.IsNaN(x.Value));
+
+            Font tf = Px(big ? 22 : 19, FontStyle.Bold);
+            string caps = SwimLang.Upper(SwimLang.T("Φάσεις"));
+            using (SolidBrush amber = new SolidBrush(SwimTheme.Amber))
+                SwimTheme.Tracked(g, caps, tf, amber, box.X + 16, box.Y + 10, 0.12f);
+            float tx = box.X + 16 + SwimTheme.TrackedWidth(g, caps, tf, 0.12f) + 14;
+            if (compare)
+            {
+                Font sf = Px(big ? 16 : 15);
+                string with = SwimLang.T("σε σύγκριση με την");
+                Say(g, with, sf, SwimTheme.Dim, tx, box.Y + 14);
+                float dx = tx + Width(g, with, sf) + 8;
+                using (SolidBrush dot = new SolidBrush(rival.Color))
+                    g.FillEllipse(dot, dx, box.Y + 18, 12, 12);
+                Say(g, SwimSensorDay.Name(rival.Number).ToLowerInvariant(), Px(big ? 16 : 15, FontStyle.Bold), rival.Color, dx + 18, box.Y + 14);
+                double sum = gains.Sum(x => x.Value);
+                string metres = (startKind ? 15 : 25).ToString(CultureInfo.InvariantCulture);
+                string verdict = Math.Abs(sum).ToString("0.00", CultureInfo.InvariantCulture) + " s " + (sum <= 0 ? SwimLang.T("πιο γρήγορη") : SwimLang.T("πιο αργή")) + " " +
+                    string.Format(CultureInfo.InvariantCulture, SwimLang.T("στα {0} μ."), metres);
+                Font vf = Px(big ? 25 : 21, FontStyle.Bold);
+                Say(g, verdict, vf, sum <= 0 ? SwimTheme.Green : SwimTheme.Red, box.Right - 16 - Width(g, verdict, vf), box.Y + 8);
+            }
+            else
+            {
+                Say(g, SwimLang.T("μέση ταχύτητα (m/s)"), Px(big ? 16 : 15), SwimTheme.Dim, tx, box.Y + 14);
+            }
+
+            float top = box.Y + (big ? 48 : 46), bottom = box.Bottom - (big ? 30 : 32);
+            float rowH = Math.Min(big ? 36 : 56, (bottom - top) / Math.Max(1, parts.Count));
+            float nameW = big ? 180 : 170, valueW = big ? 200 : 190;
+            float barL = box.X + 16 + nameW, barR = box.Right - 16 - valueW;
+            double most = compare ? Math.Max(0.05, gains.Max(x => Math.Abs(x.Value))) : Math.Max(0.5, parts.Where(p => !double.IsNaN(p.Mean)).Select(p => p.Mean).DefaultIfEmpty(1).Max());
+            Font nf = Px(big ? 18 : 17, FontStyle.Bold), rf = Px(big ? 18 : 17, FontStyle.Bold);
+            for (int k = 0; k < parts.Count; k++)
+            {
+                SwimImuAnalysis.Part p = parts[k];
+                float y = top + k * rowH, cy = y + rowH / 2;
+                partRows.Add(new RectangleF(box.X + 6, y + 1, box.Width - 12, rowH - 2));
+                Say(g, p.Name, nf, SwimTheme.Text, box.X + 16, cy - 12);
+                RectangleF track = new RectangleF(barL, cy - 7, barR - barL, 14);
+                using (GraphicsPath tp = SwimTheme.Rounded(track, 7))
+                using (SolidBrush tb = new SolidBrush(Color.FromArgb(13, 42, 56)))
+                    g.FillPath(tb, tp);
+                string right;
+                Color rc;
+                if (compare)
+                {
+                    double v = gains[k].Value;
+                    bool gain = v <= 0;
+                    float mid = (barL + barR) / 2, len = (float)(Math.Abs(v) / most * (barR - barL) / 2 * 0.95);
+                    rc = gain ? SwimTheme.Green : SwimTheme.Red;
+                    RectangleF bar = new RectangleF(gain ? mid : mid - len, track.Y, Math.Max(3, len), track.Height);
+                    using (GraphicsPath bp = SwimTheme.Rounded(bar, 7))
+                    using (SolidBrush bb = new SolidBrush(rc))
+                        g.FillPath(bb, bp);
+                    using (Pen line = new Pen(SwimTheme.Dim, 2))
+                        g.DrawLine(line, mid, track.Y - 5, mid, track.Bottom + 5);
+                    right = (gain ? SwimLang.T("κερδίζει") : SwimLang.T("χάνει")) + " " + Math.Abs(v).ToString("0.00", CultureInfo.InvariantCulture) + " s";
+                }
+                else
+                {
+                    rc = SwimTheme.Text;
+                    if (!double.IsNaN(p.Mean))
+                    {
+                        RectangleF bar = new RectangleF(track.X, track.Y, Math.Max(3, (float)(p.Mean / most * track.Width)), track.Height);
+                        using (GraphicsPath bp = SwimTheme.Rounded(bar, 7))
+                        using (SolidBrush bb = new SolidBrush(SwimTheme.Accent))
+                            g.FillPath(bb, bp);
+                    }
+
+                    right = double.IsNaN(p.Mean) ? "–" : p.Mean.ToString("0.00", CultureInfo.InvariantCulture) + " m/s";
+                }
+
+                Say(g, right, rf, rc, box.Right - 16 - Width(g, right, rf), cy - 12);
+            }
+
+            List<string> notes = new List<string>();
+            int kicks = a.Phases.Count(p => p.Kind == "kick");
+            if (kicks > 0)
+            {
+                notes.Add(string.Format(CultureInfo.InvariantCulture, SwimLang.T("{0} δελφινισμοί"), kicks) + " · " + (double.IsNaN(a.KickRate) ? "–" : a.KickRate.ToString("0.0", CultureInfo.InvariantCulture)) + " Hz");
+                if (!double.IsNaN(a.KickRatio))
+                    notes.Add(SwimLang.T("upkick / downkick") + " " + a.KickRatio.ToString("0.00", CultureInfo.InvariantCulture));
+            }
+
+            List<SwimImuAnalysis.Phase> legs = a.Phases.Where(p => p.Kind == "legs" && !double.IsNaN(p.Mean)).ToList(), arms = a.Phases.Where(p => p.Kind == "arms" && !double.IsNaN(p.Mean)).ToList();
+            if (legs.Count > 0 && arms.Count > 0)
+                notes.Add(SwimLang.T("ποδιά") + " " + legs.Average(p => p.Mean).ToString("0.00", CultureInfo.InvariantCulture) + " · " + SwimLang.T("χεριά") + " " +
+                    arms.Average(p => p.Mean).ToString("0.00", CultureInfo.InvariantCulture) + " m/s");
+            if (notes.Count > 0)
+                SayWithin(g, string.Join("   ·   ", notes), big ? 15 : 14.5f, 12, SwimTheme.Dim, box.X + 16, box.Bottom - (big ? 26 : 28), box.Width - 32);
         }
 
         /// <summary>
@@ -3048,6 +3194,12 @@ namespace Kinovea.ScreenManager
             double change0 = a.ChangeAt(s);
             bool moving = s >= a.Motion;
 
+            // (2.56.24) With the phases: the phase of the moment and its mean in the place of the roll.
+            bool phased = known && a.Phases.Count > 0;
+            SwimImuAnalysis.Phase now = phased ? a.Phases.LastOrDefault(p => p.From <= s) : null;
+            if (now != null && s > now.To + 0.05)
+                now = null;
+
             // (2.56.14) No value of the hips (their path is not shown).
             // The values of the moment over the first camera.
             RectangleF hud = l.Values;
@@ -3068,6 +3220,27 @@ namespace Kinovea.ScreenManager
             for (int k = 0; k < items.Length; k++)
             {
                 float x = x0 + k * w;
+                if (phased && k == items.Length - 1)
+                {
+                    // (2.56.24) The phase: its name (smaller where it would run past its column), its mean under it.
+                    using (SolidBrush dim = new SolidBrush(SwimTheme.Dim))
+                        SwimTheme.Tracked(g, SwimLang.T("ΦΑΣΗ"), Px(large ? 16 : 15, FontStyle.Bold), dim, x, hud.Y + 12, 0.12f);
+                    string name = now != null ? now.Name : "–";
+                    float size = large ? 34 : 28;
+                    Font pf = Px(size, FontStyle.Bold);
+                    float room = Math.Max(60, hud.Right - 12 - x);
+                    while (size > 16 && Width(g, name, pf) > room)
+                    {
+                        size -= 1;
+                        pf = Px(size, FontStyle.Bold);
+                    }
+
+                    Say(g, name, pf, SwimTheme.Text, x, hud.Y + (large ? 44 : 38));
+                    if (now != null && !double.IsNaN(now.Mean))
+                        Say(g, SwimLang.T("μέση") + " " + now.Mean.ToString("0.00", CultureInfo.InvariantCulture) + " m/s", Px(large ? 17 : 15), SwimTheme.Dim, x, hud.Y + (large ? 92 : 78));
+                    continue;
+                }
+
                 using (SolidBrush dim = new SolidBrush(SwimTheme.Dim))
                     SwimTheme.Tracked(g, items[k][0], Px(large ? 16 : 15, FontStyle.Bold), dim, x, hud.Y + 12, 0.12f);
                 if (!large)
@@ -3103,6 +3276,28 @@ namespace Kinovea.ScreenManager
                     Say(g, items[k][2], uf, SwimTheme.Dim, ux, hud.Y + 74);
                 else
                     Say(g, items[k][2], Px(15), SwimTheme.Dim, x, hud.Y + 104);
+            }
+
+            // (2.56.24) The part of the phases the moment is in, lit.
+            if (phased && partRows.Count == parts.Count)
+            {
+                int lit = -1;
+                for (int k = 0; k < parts.Count; k++)
+                {
+                    if (s >= parts[k].From && s < parts[k].To + (k == parts.Count - 1 ? 0.05 : 0))
+                        lit = k;
+                }
+
+                if (lit >= 0)
+                {
+                    using (GraphicsPath rp = SwimTheme.Rounded(partRows[lit], 8))
+                    using (SolidBrush fill = new SolidBrush(Color.FromArgb(24, SwimTheme.Accent)))
+                    using (Pen ring = new Pen(SwimTheme.Accent, 2))
+                    {
+                        g.FillPath(fill, rp);
+                        g.DrawPath(ring, rp);
+                    }
+                }
             }
 
             // A line at the moment on each chart, the value of the speed (or of its change) beside it. (2.56.22) The dot of the speed says

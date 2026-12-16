@@ -448,7 +448,16 @@ namespace Kinovea.ScreenManager
                 {
                     SpeedChart(g, m, shown);
                     RollChart(g, m, shown, RollBox);
-                    ChangeChart(g, m, shown, LowBox, false);
+                    // (2.56.23) The phases beside how the speed changes: their four parts, against the best other attempt shown.
+                    if (m.A.Phases.Count > 0)
+                    {
+                        ChangeChart(g, m, shown, new RectangleF(LowBox.X, LowBox.Y, LowBox.Width - PhasesWidth - 12, LowBox.Height), false);
+                        PhasesCard(g, m, shown, new RectangleF(LowBox.Right - PhasesWidth, LowBox.Y, PhasesWidth, LowBox.Height));
+                    }
+                    else
+                    {
+                        ChangeChart(g, m, shown, LowBox, false);
+                    }
                 }
                 else
                 {
@@ -1313,6 +1322,103 @@ namespace Kinovea.ScreenManager
         /// (2.55.7) Without a distance of the video: the path of the hips in time, their height from the signal (cm: the dive, the deepest
         /// point, the breakout, the level of the swim). (2.56.8) The others as lines in their colours.
         /// </summary>
+        private const float PhasesWidth = 700;
+
+        /// <summary>
+        /// (2.56.23) The four parts of the attempt (the start, the glide, under the water, the swim). Against the best other attempt shown
+        /// of the same style (the lowest time): how much faster or slower at the end, and each part «κερδίζει» or «χάνει» how much with a bar
+        /// from the middle (right: gains, left: loses; at the same distance of the head, their sum the difference). Alone: each part its
+        /// mean as a bar. Under them the kicks (how many, a second, upkick / downkick) or the legs and the arms of a breaststroke.
+        /// </summary>
+        private void PhasesCard(Graphics g, Model m, List<Model> shown, RectangleF box)
+        {
+            SwimImuAnalysis a = m.A;
+            Card(g, box, Color.FromArgb(9, 17, 29), Color.FromArgb(30, 60, 80));
+            List<SwimImuAnalysis.Part> parts = a.Parts();
+            Model rival = shown.Where(x => x != m && x.A != null && x.A.SpeedKnown && x.A.Phases.Count > 0 && x.A.Style == a.Style && !double.IsNaN(x.Origin))
+                .OrderBy(x => x.Splits.Where(s => s.Key == 15).Select(s => s.Value).DefaultIfEmpty(double.MaxValue).First()).FirstOrDefault();
+            List<KeyValuePair<SwimImuAnalysis.Part, double>> gains = rival != null
+                ? a.GainsOver(m.Origin, !double.IsNaN(a.HeadOffset) ? a.HeadOffset : 1.0, rival.A, rival.Origin, !double.IsNaN(rival.A.HeadOffset) ? rival.A.HeadOffset : 1.0)
+                : new List<KeyValuePair<SwimImuAnalysis.Part, double>>();
+            bool compare = gains.Count == parts.Count && gains.Count > 0 && gains.All(x => !double.IsNaN(x.Value));
+
+            string title = SwimLang.Upper(SwimLang.T("Φάσεις"));
+            using (SolidBrush amber = new SolidBrush(SwimTheme.Amber))
+                SwimTheme.Tracked(g, title, TitleFont, amber, box.X + 20, box.Y + 12, 0.12f);
+            float tx = box.X + 20 + SwimTheme.TrackedWidth(g, title, TitleFont, 0.12f) + 14;
+            if (compare)
+            {
+                double sum = gains.Sum(x => x.Value);
+                bool faster = sum < 0;
+                Color c = faster ? SwimTheme.Green : SwimTheme.Red;
+                string big = Math.Abs(sum).ToString("0.00", CultureInfo.InvariantCulture) + " s";
+                string words = (faster ? SwimLang.T("πιο γρήγορη από την") : SwimLang.T("πιο αργή από την")) + " " + SwimSensorDay.Name(rival.Number).ToLowerInvariant();
+                Say(g, big, Px(19, FontStyle.Bold), c, tx, box.Y + 12);
+                Say(g, words, Px(15), SwimTheme.Dim, tx + Width(g, big, Px(19, FontStyle.Bold)) + 8, box.Y + 15);
+            }
+            else
+            {
+                Say(g, SwimLang.T("μέση ταχύτητα (m/s)"), Px(15), SwimTheme.Dim, tx, box.Y + 15);
+            }
+
+            float top = box.Y + 48, rowH = Math.Min(30, (box.Height - 48 - 30) / Math.Max(1, parts.Count));
+            float nameW = 150, valueW = 150, barL = box.X + 20 + nameW, barR = box.Right - 20 - valueW;
+            double most = compare ? Math.Max(0.05, gains.Max(x => Math.Abs(x.Value))) : Math.Max(0.5, parts.Where(p => !double.IsNaN(p.Mean)).Select(p => p.Mean).DefaultIfEmpty(1).Max());
+            for (int k = 0; k < parts.Count; k++)
+            {
+                SwimImuAnalysis.Part p = parts[k];
+                float y = top + k * rowH;
+                Say(g, p.Name, Px(15.5f, FontStyle.Bold), SwimTheme.Text, box.X + 20, y + 2);
+                RectangleF track = new RectangleF(barL, y + rowH / 2 - 5, barR - barL, 10);
+                using (GraphicsPath path = SwimTheme.Rounded(track, 5))
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(13, 42, 56)))
+                    g.FillPath(b, path);
+                if (compare)
+                {
+                    double v = gains[k].Value;
+                    bool gain = v < 0;
+                    float mid = (barL + barR) / 2, len = (float)(Math.Abs(v) / most * (barR - barL) / 2 * 0.95);
+                    Color c = gain ? SwimTheme.Green : SwimTheme.Red;
+                    RectangleF bar = new RectangleF(gain ? mid : mid - len, track.Y, Math.Max(2, len), track.Height);
+                    using (GraphicsPath path = SwimTheme.Rounded(bar, 5))
+                    using (SolidBrush b = new SolidBrush(c))
+                        g.FillPath(b, path);
+                    using (Pen line = new Pen(SwimTheme.Dim, 1.5f))
+                        g.DrawLine(line, mid, track.Y - 5, mid, track.Bottom + 5);
+                    string verdict = (gain ? SwimLang.T("κερδίζει") : SwimLang.T("χάνει")) + " " + Math.Abs(v).ToString("0.00", CultureInfo.InvariantCulture) + " s";
+                    Font vf = Px(15, FontStyle.Bold);
+                    Say(g, verdict, vf, c, box.Right - 20 - Width(g, verdict, vf), y + 2);
+                }
+                else if (!double.IsNaN(p.Mean))
+                {
+                    RectangleF bar = new RectangleF(track.X, track.Y, (float)(p.Mean / most * track.Width), track.Height);
+                    using (GraphicsPath path = SwimTheme.Rounded(bar, 5))
+                    using (SolidBrush b = new SolidBrush(SwimTheme.Accent))
+                        g.FillPath(b, path);
+                    string s = p.Mean.ToString("0.00", CultureInfo.InvariantCulture) + " m/s";
+                    Font vf = Px(15, FontStyle.Bold);
+                    Say(g, s, vf, SwimTheme.Text, box.Right - 20 - Width(g, s, vf), y + 2);
+                }
+            }
+
+            // The kicks, or the legs and the arms of a breaststroke.
+            List<string> notes = new List<string>();
+            int kicks = a.Phases.Count(p => p.Kind == "kick");
+            if (kicks > 0)
+            {
+                notes.Add(string.Format(CultureInfo.InvariantCulture, SwimLang.T("{0} δελφινισμοί"), kicks) + " · " + (double.IsNaN(a.KickRate) ? "–" : a.KickRate.ToString("0.0", CultureInfo.InvariantCulture)) + " Hz");
+                if (!double.IsNaN(a.KickRatio))
+                    notes.Add(SwimLang.T("upkick / downkick") + " " + a.KickRatio.ToString("0.00", CultureInfo.InvariantCulture));
+            }
+
+            List<SwimImuAnalysis.Phase> legs = a.Phases.Where(p => p.Kind == "legs" && !double.IsNaN(p.Mean)).ToList(), arms = a.Phases.Where(p => p.Kind == "arms" && !double.IsNaN(p.Mean)).ToList();
+            if (legs.Count > 0 && arms.Count > 0)
+                notes.Add(SwimLang.T("ποδιά") + " " + legs.Average(p => p.Mean).ToString("0.00", CultureInfo.InvariantCulture) + " · " + SwimLang.T("χεριά") + " " +
+                    arms.Average(p => p.Mean).ToString("0.00", CultureInfo.InvariantCulture) + " m/s");
+            if (notes.Count > 0)
+                Say(g, string.Join("   ·   ", notes), Px(14.5f), SwimTheme.Dim, box.X + 20, box.Bottom - 28);
+        }
+
         private void HeightChart(Graphics g, Model m, List<Model> shown)
         {
             SwimImuAnalysis a = m.A;
