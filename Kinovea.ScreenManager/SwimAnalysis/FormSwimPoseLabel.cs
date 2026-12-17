@@ -916,6 +916,12 @@ namespace Kinovea.ScreenManager
                     if (!job.Ok)
                     {
                         failed.Add("pick/" + job.ClipKey);
+                        if (job.Error == "δεν βρέθηκε το αρχείο")
+                        {
+                            // A disk not plugged in (E:): the video is tried again the next time the window is opened.
+                            break;
+                        }
+
                         c.Error = job.Error;
                         if (c.Picks == null && job.Error != "ακυρώθηκε")
                             c.Picks = new List<double>();
