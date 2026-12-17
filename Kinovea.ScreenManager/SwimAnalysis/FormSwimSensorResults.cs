@@ -29,7 +29,7 @@ namespace Kinovea.ScreenManager
     /// recording coming down by themselves (SwimTakeAutoVideos). It opens by itself after the stop (the menu of the sensor); one window,
     /// the latest log. Drawn on a page of 1920 × 1020, scaled to the window.
     /// </summary>
-    public sealed class FormSwimSensorResults : Form
+    public sealed partial class FormSwimSensorResults : Form
     {
         private const float PageWidth = 1920f;
         private const float PageHeight = 1020f;
@@ -236,6 +236,8 @@ namespace Kinovea.ScreenManager
         {
             loading = path;
             model = null;
+            // (2.57.1) Nothing chosen on the speed of another attempt.
+            ResetPicks();
             Invalidate();
             Task.Run(() => WithDay(Model.Make(path, takeId))).ContinueWith(t =>
             {
@@ -304,6 +306,10 @@ namespace Kinovea.ScreenManager
         protected override void OnMouseClick(MouseEventArgs e)
         {
             base.OnMouseClick(e);
+            // (2.57.1) A click of the speed (raised before the button up that ends it) is the speed's.
+            if (drag != 0)
+                return;
+
             PointF p = new PointF((e.X - shift.X) / scale, (e.Y - shift.Y) / scale);
             foreach (KeyValuePair<RectangleF, Action> link in links.ToList())
             {
@@ -320,7 +326,19 @@ namespace Kinovea.ScreenManager
         {
             base.OnMouseMove(e);
             PointF p = new PointF((e.X - shift.X) / scale, (e.Y - shift.Y) / scale);
-            Cursor = links.Any(l => l.Key.Contains(p)) ? Cursors.Hand : Cursors.Default;
+            // (2.57.1) A part of the speed dragged; the cursor of the speed (its ends, its part, a new part).
+            try
+            {
+                if (PickDrag(p))
+                    return;
+
+                Cursor = links.Any(l => l.Key.Contains(p)) ? Cursors.Hand : PickCursor(p);
+            }
+            catch (Exception ex)
+            {
+                drag = 0;
+                log.Error("The mouse on the speed of the window of the sensor.", ex);
+            }
         }
 
         /// <summary>A text that can be clicked (the page's place of it kept for the mouse).</summary>
@@ -419,6 +437,10 @@ namespace Kinovea.ScreenManager
             g.TranslateTransform(shift.X, shift.Y);
             g.ScaleTransform(scale, scale);
             links.Clear();
+            // (2.57.1) The speed and the parts kept as this drawing leaves them (none without the speed).
+            keptArea = RectangleF.Empty;
+            speedPlot = null;
+            speedModel = null;
 
             if (m == null)
             {
@@ -446,13 +468,23 @@ namespace Kinovea.ScreenManager
                 // roll the whole height.
                 if (m.A.SpeedKnown)
                 {
+                    KeptOf(m);
                     SpeedChart(g, m, shown);
-                    RollChart(g, m, shown, RollBox);
-                    // (2.56.23) The phases beside how the speed changes: their four parts, against the best other attempt shown.
-                    if (m.A.Phases.Count > 0)
+                    // (2.57.1) A part of the speed chosen: the mean of its peaks in the place of the roll (Esc: the roll back).
+                    if (Picking(m))
+                        PickCard(g, m, RollBox);
+                    else
+                        RollChart(g, m, shown, RollBox);
+                    // (2.56.23) The phases beside how the speed changes: their four parts, against the best other attempt shown. (2.57.1) The
+                    // parts kept of the speed in their place while one is chosen or kept.
+                    bool picks = speedModel == m && (pick != null || kept.Count > 0);
+                    if (m.A.Phases.Count > 0 || picks)
                     {
                         ChangeChart(g, m, shown, new RectangleF(LowBox.X, LowBox.Y, LowBox.Width - PhasesWidth - 12, LowBox.Height), false);
-                        PhasesCard(g, m, shown, new RectangleF(LowBox.Right - PhasesWidth, LowBox.Y, PhasesWidth, LowBox.Height));
+                        if (picks)
+                            KeptCard(g, m, new RectangleF(LowBox.Right - PhasesWidth, LowBox.Y, PhasesWidth, LowBox.Height));
+                        else
+                            PhasesCard(g, m, shown, new RectangleF(LowBox.Right - PhasesWidth, LowBox.Y, PhasesWidth, LowBox.Height));
                     }
                     else
                     {
@@ -1149,6 +1181,8 @@ namespace Kinovea.ScreenManager
         {
             SwimImuAnalysis a = m.A;
             bool me = shown.Contains(m);
+            speedPlot = null;
+            speedModel = null;
             // The others with their speed known (their clicks); the scale takes the open one always.
             List<Model> others = shown.Where(x => x != m && x.A.SpeedKnown).ToList();
             double top = Max(a.Speed, m.Origin, m.SpeedEnd);
@@ -1162,10 +1196,15 @@ namespace Kinovea.ScreenManager
             string unit = "m/s";
             if (DayOf(m).Count > 1)
                 unit += "  ·  " + SwimSensorDay.Name(m.Number).ToLowerInvariant();
+            // (2.57.1) How the peaks are chosen.
+            if (me)
+                unit += "  ·  " + SwimLang.T("σύρε πάνω στο γράφημα για να διαλέξεις κορυφές");
             SwimPlot p = Chart(g, MainBox, SwimLang.T("Ταχύτητα"), unit, null, m, EndOf(m, others), 0, top, 1, v => v.ToString("0", CultureInfo.InvariantCulture), false);
 
             if (me)
             {
+                speedPlot = p;
+                speedModel = m;
                 // ≈ The distances (the head), then the events.
                 foreach (KeyValuePair<int, double> d in m.Splits)
                 {
@@ -1197,6 +1236,8 @@ namespace Kinovea.ScreenManager
             if (!me)
                 return;
 
+            // (2.57.1) The parts kept and the part chosen under the curve.
+            PickBand(g, p, m);
             List<PointF> curve = new List<PointF>();
             for (int i = 0; i < a.T.Length; i += 2)
             {
@@ -1248,6 +1289,9 @@ namespace Kinovea.ScreenManager
                 Font f = Px(16, FontStyle.Bold);
                 Say(g, s, f, SwimTheme.Amber, (x0 + x1) / 2 - Width(g, s, f) / 2, y - 25);
             }
+
+            // (2.57.1) The peaks of the part chosen, their mean and the mean of the speed over it.
+            PickMarks(g, p, m);
         }
 
         /// <summary>

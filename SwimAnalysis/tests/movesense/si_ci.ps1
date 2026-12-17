@@ -1233,6 +1233,111 @@ public static class SynthSwim
         return camera;
     }
 }
+
+/// <summary>(2.57.1) The checks of the peaks of the speed chosen on its chart (SwimSpeedPicks, SwimSensorPicks).</summary>
+public static class PickChecks
+{
+    static string R(double v)
+    {
+        return Math.Round(v, 3).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>A curve of 2.3 peaks a second (1.80 ± 0.25 m/s) with a ripple of 0.04 m/s at 20 Hz, from 0 to 5.90 s (100 a second).</summary>
+    public static void Curve(out double[] t, out double[] v)
+    {
+        int n = 591;
+        t = new double[n];
+        v = new double[n];
+        for (int i = 0; i < n; i++)
+        {
+            t[i] = i / 100.0;
+            v[i] = 1.8 + 0.25 * Math.Sin(2 * Math.PI * 2.3 * t[i]) + 0.02 * Math.Sin(2 * Math.PI * 20 * t[i]);
+        }
+    }
+
+    /// <summary>The peaks of the curve (14 at (0.25 + k) / 2.3 s, its 13 troughs between them; the ripple no peak); of two peaks 0.08 s apart the higher.</summary>
+    public static string Peaks(out bool ok)
+    {
+        double[] t, v;
+        Curve(out t, out v);
+        List<int> peaks, troughs;
+        SwimSpeedPicks.Extrema(t, v, 0, t.Length - 1, out peaks, out troughs);
+        double worst = 0;
+        for (int k = 0; k < peaks.Count; k++)
+            worst = Math.Max(worst, Math.Abs(t[peaks[k]] - (0.25 + k) / 2.3));
+
+        double[] t2 = new double[301], v2 = new double[301];
+        for (int i = 0; i < t2.Length; i++)
+        {
+            t2[i] = i / 100.0;
+            v2[i] = 1.5 + 0.5 * Math.Exp(-Math.Pow((t2[i] - 1.0) / 0.02, 2)) + 0.4 * Math.Exp(-Math.Pow((t2[i] - 1.08) / 0.02, 2));
+        }
+
+        List<int> near, nearT;
+        SwimSpeedPicks.Extrema(t2, v2, 0, t2.Length - 1, out near, out nearT);
+        ok = peaks.Count == 14 && troughs.Count == 13 && worst < 0.03 && near.Count == 1 && Math.Abs(t2[near[0]] - 1.0) < 0.011;
+        return peaks.Count + " peaks (14), " + troughs.Count + " troughs (13), at most " + R(worst) + " s from the true ones; two peaks 0.08 s apart: " +
+            near.Count + " (1, the higher)";
+    }
+
+    /// <summary>A part of 1.0–3.0 s: its 4 peaks, 5 troughs, their means, the mean speed, the rhythm; a peak further; a peak left out and back.</summary>
+    public static string Part(out bool ok)
+    {
+        double[] t, v;
+        Curve(out t, out v);
+        List<int> peaks, troughs;
+        SwimSpeedPicks.Extrema(t, v, 0, t.Length - 1, out peaks, out troughs);
+        SwimSpeedPick pick = new SwimSpeedPick { From = 1.0, To = 3.0 };
+        SwimSpeedPickResult r = SwimSpeedPicks.Measure(t, v, peaks, troughs, pick);
+        bool okR = r.Peaks.Count == 4 && r.Kept.Count == 4 && r.Troughs.Count == 5 && Math.Abs(r.MeanPeaks - 2.05) < 0.03 && Math.Abs(r.MeanTroughs - 1.55) < 0.03 &&
+            Math.Abs(r.MeanSpeed - 1.79) < 0.02 && Math.Abs(r.Rate - 2.3) < 0.06;
+
+        SwimSpeedPick next = SwimSpeedPicks.Shift(t, peaks, pick, 1);
+        SwimSpeedPickResult rn = SwimSpeedPicks.Measure(t, v, peaks, troughs, next);
+        bool okN = !ReferenceEquals(next, pick) && rn.Peaks.Count == 4 && Math.Abs(t[rn.Peaks[0]] - 4.25 / 2.3) < 0.02 && Math.Abs(next.To - next.From - 2.0) < 0.03;
+        bool okEdge = ReferenceEquals(SwimSpeedPicks.Shift(t, peaks, pick, -4), pick) && !ReferenceEquals(SwimSpeedPicks.Shift(t, peaks, pick, -3), pick);
+
+        double second = t[r.Peaks[1]];
+        pick.Toggle(second);
+        SwimSpeedPickResult ro = SwimSpeedPicks.Measure(t, v, peaks, troughs, pick);
+        bool okOut = pick.IsOut(second) && ro.Peaks.Count == 4 && ro.Kept.Count == 3 && Math.Abs(ro.Rate - r.Rate) < 1e-9 &&
+            Math.Abs(ro.MeanPeaks - (v[r.Peaks[0]] + v[r.Peaks[2]] + v[r.Peaks[3]]) / 3) < 1e-9;
+        pick.Toggle(second + 0.03);
+        bool okBack = !pick.IsOut(second) && SwimSpeedPicks.Measure(t, v, peaks, troughs, pick).Kept.Count == 4;
+        ok = okR && okN && okEdge && okOut && okBack;
+        return "1.0–3.0 s: " + r.Peaks.Count + " peaks (4), " + r.Troughs.Count + " troughs (5), their means " + R(r.MeanPeaks) + " / " + R(r.MeanTroughs) +
+            " m/s (2.05 / 1.55), the speed " + R(r.MeanSpeed) + " (1.79), " + R(r.Rate) + " a second (2.3); a peak further from " + R(next.From) + " s, its first peak at " +
+            R(rn.Peaks.Count > 0 ? t[rn.Peaks[0]] : double.NaN) + " s (1.848) [" + okN + "]; the ends of the peaks kept [" + okEdge + "]; the 2nd left out: " + ro.Kept.Count +
+            " kept, the rhythm the same [" + okOut + "]; a click again takes it back [" + okBack + "]";
+    }
+
+    /// <summary>The parts kept of an attempt with the settings: read again as kept, then forgotten.</summary>
+    public static string Store(out bool ok)
+    {
+        string key = "ci-picks-" + Guid.NewGuid().ToString("N");
+        SwimSpeedPick a = new SwimSpeedPick { From = 1.0, To = 3.0 };
+        a.Out.Add(1.85);
+        SwimSpeedPick b = new SwimSpeedPick { From = 3.2, To = 5.0 };
+        SwimSensorPicks.Set(key, new List<SwimSpeedPick> { a, b });
+        SwimSensorPicks.Reload();
+        List<SwimSpeedPick> back = SwimSensorPicks.Of(key);
+        bool same = back.Count == 2 && back[0].Same(a) && back[0].Out.Count == 1 && back[0].IsOut(1.85) && back[1].Same(b) && back[1].Out.Count == 0;
+        back[0].From = 0.5;
+        bool copies = SwimSensorPicks.Of(key)[0].Same(a);
+        SwimSensorPicks.Set(key, new List<SwimSpeedPick>());
+        SwimSensorPicks.Reload();
+        bool gone = SwimSensorPicks.Of(key).Count == 0;
+        ok = same && copies && gone;
+        return "read again " + back.Count + " (2) as kept [" + same + "], copies given [" + copies + "], forgotten [" + gone + "]";
+    }
+
+    /// <summary>The window with two parts kept and one chosen on the speed of a fictional attempt, then without the one chosen.</summary>
+    public static string Pictures(SynthAttempt s, string file, string fileKept)
+    {
+        SwimImuRecording rec = new SwimImuRecording { Time = s.T, Acc = s.Acc, Gyro = s.Gyro, Stream = "MeasIMU6", Calibrated = true };
+        return FormSwimSensorResults.PicturePicks(rec, s.Signal, SynthSwim.MarksOf(s), "fs", "Αθλητής Δείγμα", file, fileKept);
+    }
+}
 '@
 
   # (2.56.11) The log started while the swimmer still moved (14.12.2026): the orientation from the stillness before the start; the
@@ -1409,6 +1514,37 @@ public static class SynthSwim
       $v5S = [SynthSwim]::ColourCount($f5, 183, 156, 255, 40, $speedR)
       Check ($v5T -lt 20 -and $c5T -gt 60 -and $v5S -gt 100) ('five attempts: the table of four lines without the 1st (violet ' + $v5T + ' px) with the 2nd (coral ' + $c5T + ' px); the 1st still on the speed (' + $v5S + ' px)')
     } catch { [SynthSwim]::Pace = 1.0; Check $false ('the attempts of the athlete on the window: ' + (Cause $_.Exception)) }
+  }
+
+  # ---- (2.57.1) The peaks of the speed chosen on its chart: found on a curve of known peaks (a ripple of 0.04 m/s no peak), the means
+  # of a part, the part a peak further, a peak left out and back, the parts kept with the settings; the window of a fictional dive with
+  # two parts kept and one chosen (the mean of its peaks in the place of the roll), then without the one chosen (the roll back).
+  try {
+    $okP = $false; $txtP = [PickChecks]::Peaks([ref]$okP)
+    Check $okP ('the peaks of the speed: ' + $txtP)
+    $okQ = $false; $txtQ = [PickChecks]::Part([ref]$okQ)
+    Check $okQ ('a part of the speed: ' + $txtQ)
+    $okS = $false; $txtS = [PickChecks]::Store([ref]$okS)
+    Check $okS ('the parts kept with the settings: ' + $txtS)
+  } catch { Check $false ('the peaks of the speed chosen: ' + (Cause $_.Exception)) }
+  if ($out) {
+    try {
+      $sp = [SynthSwim]::Make($false, 4, 0.7, [double[]]@(0.0, 0.0, 0.0), [double[]]@(0.03, -0.02, 0.04), 0.025, 0.02, 0.10, $true)
+      $fP = [System.IO.Path]::Combine($out, 'sensor-picks.png')
+      $fK = [System.IO.Path]::Combine($out, 'sensor-picks-kept.png')
+      $txtW = [PickChecks]::Pictures($sp, $fP, $fK)
+      $mainR = New-Object System.Drawing.Rectangle 24, 374, 1198, 390
+      $rollR = New-Object System.Drawing.Rectangle 1238, 374, 658, 390
+      $lowR = New-Object System.Drawing.Rectangle 1196, 776, 700, 198
+      $amberMP = [SynthSwim]::ColourCount($fP, 255, 190, 92, 24, $mainR)
+      $amberMK = [SynthSwim]::ColourCount($fK, 255, 190, 92, 24, $mainR)
+      $amberRP = [SynthSwim]::ColourCount($fP, 255, 190, 92, 24, $rollR)
+      $paleRP = [SynthSwim]::ColourCount($fP, 201, 251, 255, 12, $rollR)
+      $paleRK = [SynthSwim]::ColourCount($fK, 201, 251, 255, 12, $rollR)
+      $amberLK = [SynthSwim]::ColourCount($fK, 255, 190, 92, 24, $lowR)
+      $drawn = [System.IO.File]::Exists($fP) -and [System.IO.File]::Exists($fK)
+      Check ($drawn -and $txtW -match 'kept as' -and $amberMP -gt $amberMK + 1500 -and $amberRP -gt 2500 -and $paleRP -lt 150 -and $paleRK -gt 600 -and $amberLK -gt 600) ('the window with peaks chosen on the speed: ' + $txtW + '; amber on the speed ' + $amberMP + ' px (' + $amberMK + ' without the part chosen), in the place of the roll ' + $amberRP + ' px with its roll ' + $paleRP + ' px (' + $paleRK + ' without), the parts kept ' + $amberLK + ' px')
+    } catch { Check $false ('the window with peaks chosen on the speed: ' + (Cause $_.Exception)) }
   }
 
   # ---- (2.55.0) The PDF of an attempt: three fictional attempts of a day, the third the current one (a deep dive), its pages printed

@@ -1182,6 +1182,10 @@
     <Compile Include="SwimAnalysis\FormSwimSensorResults.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="SwimAnalysis\FormSwimSensorResults.Picks.cs">
+      <DependentUpon>FormSwimSensorResults.cs</DependentUpon>
+    </Compile>
+    <Compile Include="SwimAnalysis\SwimSensorPicks.cs" />
     <Compile Include="SwimAnalysis\FormSwimSensorCalibration.cs">
       <SubType>Form</SubType>
     </Compile>
