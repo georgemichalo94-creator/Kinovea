@@ -1024,6 +1024,9 @@
     <Compile Include="SwimAnalysis\FormSwimStrokeCount.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="SwimAnalysis\FormSwimPoseLabel.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="SwimAnalysis\FormSwimAnalysis.Tech.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -1203,6 +1206,7 @@
     <Compile Include="SwimAnalysis\SwimReferences.cs" />
     <Compile Include="SwimAnalysis\SwimSettings.cs" />
     <Compile Include="SwimAnalysis\SwimSkeletonPainter.cs" />
+    <Compile Include="SwimAnalysis\SwimPoseLabels.cs" />
     <Compile Include="SwimAnalysis\SwimSplitDetector.cs" />
     <Compile Include="SwimAnalysis\SwimStartLight.cs" />
     <Compile Include="SwimAnalysis\SwimStartSound.cs" />

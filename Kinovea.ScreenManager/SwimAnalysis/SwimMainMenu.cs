@@ -492,6 +492,10 @@ namespace Kinovea.ScreenManager
             needRace.Add(techAi);
             mnuTech.Name = "swimMenuTech";
             techAi.Name = "swimTechAi";
+            // (2.57.0) The marking of the skeleton on the underwater videos, for the training of a model of our own.
+            ToolStripMenuItem poseLabel = Entry("Σημάδεμα σκελετού…", null, () => FormSwimPoseLabel.ShowFor(strip.FindForm()));
+            poseLabel.Name = "swimPoseLabel";
+            Tip(poseLabel, "Τα 18 σημεία του σώματος σε καρέ των υποβρύχιων βίντεο, για να εκπαιδευτεί το δικό μας μοντέλο· όλα μένουν σε αυτόν τον υπολογιστή.");
             mnuTech.DropDownItems.AddRange(new ToolStripItem[] {
                 Named(Entry("Πίνακας τεχνικής ανάλυσης", Properties.Resources.plot_16, () => OpenAnalysis(true, null)), "swimTechPanel"),
                 Header("Σελίδες"),
@@ -500,7 +504,9 @@ namespace Kinovea.ScreenManager
                 Named(Entry("Στιγμιότυπα και γωνίες", null, () => OpenAnalysis(true, "tech-media")), "swimTechMedia"),
                 Named(Entry("Αξιολόγηση", null, () => OpenAnalysis(true, "tech-eval")), "swimTechEval"),
                 new ToolStripSeparator(),
-                techAi });
+                techAi,
+                new ToolStripSeparator(),
+                poseLabel });
             mnuTech.DropDownOpening += (s, e) => { RefreshNeedRace(); FillNow(mnuTech, techNow, true, null); };
 
             // Αναφορά: the PDF and the sending of the analysis, then the exports of Kinovea.
