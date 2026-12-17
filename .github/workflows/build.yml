@@ -1154,6 +1154,41 @@ jobs:
   # (2.22.0) The C# of the swim module read by two static analyzers (Microsoft.CodeAnalysis.NetAnalyzers and SonarAnalyzer.CSharp)
   # with the rules that find real errors (SwimAnalysis/tests/static_check): their warnings as a zip on the draft release of the
   # branch. Only in manual runs with analyze (the program is not built for a release in such a run); nothing of the build changes.
+  pose:
+    # (2.57.0) The training of our own model of the skeleton under the water (SwimAnalysis/pose_train) on a fictional dataset (drawn
+    # swimmers): a few epochs on the processor, the ONNX file read by OpenCV with the same heatmaps as PyTorch. On a computer of its
+    # own beside the build; it never fails the run.
+    if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.analyze || inputs.bench)) }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 25
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Swim training of the skeleton
+      shell: bash
+      working-directory: SwimAnalysis/pose_train
+      run: |
+        python -m pip install --quiet torch torchvision --index-url https://download.pytorch.org/whl/cpu
+        python -m pip install --quiet "numpy>=1.24" opencv-python-headless onnx
+        python make_fictional.py --out "$RUNNER_TEMP/fic" --n 48
+        python train.py --data "$RUNNER_TEMP/fic" --out "$RUNNER_TEMP/run" --depth 18 --epochs 4 --batch 8 --workers 0 --every 2 --no-pretrained --cpu
+        python export_onnx.py --ckpt "$RUNNER_TEMP/run/best.pt" --out "$RUNNER_TEMP/run/swim_pose.onnx"
+        python - <<'EOF'
+        import json, os, sys
+        info = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "run", "swim_pose.json"), encoding="utf-8"))
+        cv = info.get("opencv")
+        ok = info.get("onnx_checker") == "ok" and isinstance(cv, dict) and cv["shape"] == [1, 18, 48, 96] and cv["max_difference"] < 1e-3
+        print(("ok   " if ok else "FAIL ") + "the ONNX file read by OpenCV: " + json.dumps(cv))
+        sys.exit(0 if ok else 1)
+        EOF
+
   analyze:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.analyze }}
     runs-on: windows-latest

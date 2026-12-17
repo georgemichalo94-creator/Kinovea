@@ -445,6 +445,7 @@ namespace Kinovea.ScreenManager
         public int AddFiles(IEnumerable<string> files)
         {
             HashSet<string> known = new HashSet<string>(Clips.Select(c => c.Key));
+            Dictionary<string, SwimTake> takes = null;
             int added = 0;
             foreach (string file in files)
             {
@@ -463,6 +464,11 @@ namespace Kinovea.ScreenManager
                 }
 
                 Guess(c);
+                if (takes == null)
+                    takes = TakesByVideo();
+                SwimTake take;
+                if (takes.TryGetValue(file, out take))
+                    FromTake(c, take);
                 Clips.Add(c);
                 known.Add(key);
                 added++;
@@ -470,6 +476,47 @@ namespace Kinovea.ScreenManager
 
             AutoHold();
             return added;
+        }
+
+        /// <summary>The recordings of the program by the paths of their videos (the details given before the recording).</summary>
+        private static Dictionary<string, SwimTake> TakesByVideo()
+        {
+            Dictionary<string, SwimTake> map = new Dictionary<string, SwimTake>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (SwimTake t in SwimGoProTakes.Takes)
+                {
+                    foreach (SwimTakeCamera camera in t.Cameras)
+                    {
+                        foreach (string target in camera.Targets ?? new List<string>())
+                        {
+                            if (!string.IsNullOrEmpty(target) && !map.ContainsKey(target))
+                                map[target] = t;
+                        }
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                log.Debug("The recordings could not be read for the marking of the skeleton: " + e.Message);
+            }
+
+            return map;
+        }
+
+        /// <summary>The style, the start or the turn and the athlete of a video of a recording of the program (better than its name).</summary>
+        public static void FromTake(SwimPoseClip c, SwimTake take)
+        {
+            if (take == null || take.Details == null)
+                return;
+
+            string style = take.Details.Style ?? "";
+            if (style == "fly" || style == "bk" || style == "br" || style == "fs")
+                c.Style = style;
+            if (take.Details.Kind == SwimTakeDetails.KindStart || take.Details.Kind == SwimTakeDetails.KindTurn)
+                c.Kind = take.Details.Kind;
+            if (!string.IsNullOrWhiteSpace(take.Details.Athlete))
+                c.Athlete = take.Details.Athlete.Trim();
         }
 
         /// <summary>The videos under a folder, in the order of their paths (the folders that cannot be read are passed by).</summary>
@@ -1184,7 +1231,7 @@ namespace Kinovea.ScreenManager
             {
                 List<byte[]> frames = new List<byte[]>();
                 string args = string.Format(ci,
-                    "-hide_banner -nostdin -nostats -loglevel error {0}-i \"{1}\" -an -sn -dn -vf \"fps={2},scale={3}:{4}:flags=area,format=gray\" -f rawvideo -",
+                    "-hide_banner -nostdin -nostats -loglevel error {0}-i \"{1}\" -an -sn -vf \"fps={2},scale={3}:{4}:flags=area,format=gray\" -f rawvideo -",
                     hw ? "-hwaccel auto " : "", video, SwimPosePick.Rate, SwimPosePick.W, SwimPosePick.H);
                 try
                 {

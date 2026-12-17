@@ -1477,7 +1477,6 @@ namespace Kinovea.ScreenManager
             Box(g, RowBack, Color.FromArgb(44, 108, 132), addBox, 6);
             Write(g, add, 14, Muted, addBox.X + 9, 96, FontStyle.Bold);
             Link(addBox, AddFolder);
-            Write(g, SwimLang.F($"{totals.Clips} υποβρύχιες"), 13.5f, Quiet, addBox.X - 12, 96, FontStyle.Bold, true);
 
             List<SwimPoseClip> list = ListedClips();
             int rows = (ListBottom - ListTop) / RowHeight;
@@ -1520,7 +1519,8 @@ namespace Kinovea.ScreenManager
                 Write(g, Fit(g, name, 15, 120, FontStyle.Bold), 15, outside ? Quiet : SwimTheme.Text, 102, y + 23, FontStyle.Bold);
                 string sub = outside ? (string.IsNullOrEmpty(c.Error) ? SwimLang.T(!string.IsNullOrEmpty(c.Note) ? c.Note : "έξω από το σημάδεμα") : SwimLang.T(c.Error))
                     : StyleName(c.Style) + " · " + KindName(c.Kind).ToLowerInvariant();
-                Write(g, Fit(g, sub, 12.5f, 170), 12.5f, outside ? Quiet : Muted, 102, y + 44);
+                bool held = !outside && data.IsHeld(c);
+                Write(g, Fit(g, sub, 12.5f, held ? 112 : 170), 12.5f, outside ? Quiet : Muted, 102, y + 43);
                 if (!outside)
                 {
                     bool finished = all > 0 && done == all;
@@ -1528,14 +1528,14 @@ namespace Kinovea.ScreenManager
                     Write(g, count + (finished ? " ✓" : ""), 14, finished ? SwimTheme.Green : SwimTheme.Text, 274, y + 23, FontStyle.Bold, true);
                     if (all > 0)
                     {
-                        Fill(g, Track, new RectangleF(206, y + 39, 68, 5));
-                        Fill(g, finished ? SwimTheme.Green : LeftColor, new RectangleF(206, y + 39, 68f * done / all, 5));
+                        Fill(g, Track, new RectangleF(102, y + 49, 172, 3));
+                        Fill(g, finished ? SwimTheme.Green : LeftColor, new RectangleF(102, y + 49, 172f * done / all, 3));
                     }
 
                     if (c.Underwater < 0)
                         Write(g, "?", 14, SwimTheme.Amber, 86, y + 22, FontStyle.Bold, true);
-                    if (data.IsHeld(c))
-                        Write(g, SwimLang.T("έλεγχος"), 11.5f, SwimTheme.Amber, 274, y + 52, FontStyle.Bold, true);
+                    if (held)
+                        Write(g, SwimLang.T("έλεγχος"), 11.5f, SwimTheme.Amber, 274, y + 43, FontStyle.Bold, true);
                 }
 
                 SwimPoseClip target = c;
@@ -1544,7 +1544,9 @@ namespace Kinovea.ScreenManager
             }
 
             if (list.Count > rows)
-                Write(g, SwimLang.F($"{listFirst + 1}–{Math.Min(list.Count, listFirst + rows)} από {list.Count} · ροδέλα"), 13, Quiet, 22, ListBottom + 4);
+                Write(g, SwimLang.F($"{listFirst + 1}–{Math.Min(list.Count, listFirst + rows)} από {list.Count} λήψεις · ροδέλα"), 13, Quiet, 22, ListBottom + 4);
+            else if (list.Count > 0)
+                Write(g, SwimLang.F($"{totals.Clips} υποβρύχιες λήψεις"), 13, Quiet, 22, ListBottom + 4);
 
             // The totals.
             float ty = 618;
@@ -1577,7 +1579,7 @@ namespace Kinovea.ScreenManager
             by += 14;
             Write(g, SwimLang.T("ΑΝΑ ΦΑΣΗ"), 13.5f, SwimTheme.Dim, 16, by, FontStyle.Bold);
             by += 14;
-            int[] goals = { (int)(data.Target * 0.42), (int)(data.Target * 0.37), (int)(data.Target * 0.21) };
+            int[] goals = { Round50(data.Target * 0.42), Round50(data.Target * 0.37), Round50(data.Target * 0.21) };
             string[] kinds = { "start", "swim", "turn" };
             for (int k = 0; k < kinds.Length; k++)
             {
@@ -1592,6 +1594,11 @@ namespace Kinovea.ScreenManager
             Write(g, SwimLang.T("το μοντέλο δεν τους βλέπει ποτέ"), 13, Muted, 16, by + 42);
             if (totals.ClipsUnknown > 0)
                 Write(g, SwimLang.F($"? {totals.ClipsUnknown} λήψεις: υποβρύχιες; (U: έξω)"), 13, SwimTheme.Amber, 16, by + 64, FontStyle.Bold);
+        }
+
+        private static int Round50(double v)
+        {
+            return Math.Max(50, (int)Math.Round(v / 50.0) * 50);
         }
 
         private void Bar(Graphics g, float y, string label, int value, int goal, bool warn)
@@ -2089,22 +2096,22 @@ namespace Kinovea.ScreenManager
             {
                 new[] { "Tab", SwimLang.T("επόμενο σημείο") },
                 new[] { "H", SwimLang.T("κρυμμένο: κρατά την εκτίμηση") },
-                new[] { "X", SwimLang.T("δεν φαίνεται καθόλου (Shift: τα υπόλοιπα)") },
+                new[] { "X", SwimLang.T("δεν φαίνεται (Shift: και τα υπόλοιπα)") },
                 new[] { "L", SwimLang.T("αλλαγή αριστερά ⇄ δεξιά") },
                 new[] { "← →", SwimLang.T("γειτονικά καρέ (δες την κίνηση)") },
                 new[] { "Del", SwimLang.T("το καρέ δεν κάνει (θολό)") },
                 new[] { "Ctrl+Z", SwimLang.T("αναίρεση") },
                 new[] { "U · F2", SwimLang.T("όχι υποβρύχια · στοιχεία λήψης") }
             };
-            float ky = y + 82;
+            float ky = y + 78;
             foreach (string[] k in keys)
             {
                 float kw = Math.Max(26, Measure(g, k[0], 13.5f, FontStyle.Bold) + 12);
                 Box(g, SwimTheme.Amber, Color.Empty, new RectangleF(x0 + 16, ky - 16, kw, 22), 5);
                 Write(g, k[0], 13.5f, Ink, x0 + 16 + kw / 2, ky, FontStyle.Bold, false, true);
                 Write(g, Fit(g, k[1], 14, 300 - kw - 10), 14, Muted, x0 + 16 + kw + 10, ky);
-                ky += 27;
-                if (ky > 1072)
+                ky += 25.5f;
+                if (ky > 1076)
                     break;
             }
         }
@@ -2119,7 +2126,7 @@ namespace Kinovea.ScreenManager
             for (int k = first; k < first + count; k++)
             {
                 bool cur = frame != null && k == current;
-                RectangleF r = new RectangleF(x0 + 12, yy, 306, 28);
+                RectangleF r = new RectangleF(x0 + 12, yy, 306, 27);
                 Box(g, cur ? RowCurrent : RowBack, cur ? SideColor(k) : RowLine, r, 6);
                 Color side = SideColor(k);
                 int st = frame != null ? frame.S[k] : SwimPoseState.Unset;
@@ -2127,7 +2134,7 @@ namespace Kinovea.ScreenManager
                 if (prop)
                 {
                     using (Pen p = new Pen(ProposalColor, 2f) { DashPattern = new[] { 2f, 1.5f } })
-                        g.DrawEllipse(p, x0 + 21, yy + 7.5f, 13, 13);
+                        g.DrawEllipse(p, x0 + 21, yy + 7f, 13, 13);
                 }
                 else if (st == SwimPoseState.Hidden)
                 {
@@ -2145,7 +2152,7 @@ namespace Kinovea.ScreenManager
                         g.FillEllipse(b, x0 + 22, yy + 8.5f, 11, 11);
                 }
 
-                Write(g, SwimPoseKeys.Name(k), 15, SwimTheme.Text, x0 + 42, yy + 19, cur ? FontStyle.Bold : FontStyle.Regular);
+                Write(g, SwimPoseKeys.Name(k), 15, SwimTheme.Text, x0 + 42, yy + 18.5f, cur ? FontStyle.Bold : FontStyle.Regular);
                 string state; Color sc;
                 if (cur && dragging == k)
                 {
@@ -2178,10 +2185,10 @@ namespace Kinovea.ScreenManager
                     sc = cur ? SwimTheme.Amber : Quiet;
                 }
 
-                Write(g, state, st == SwimPoseState.Visible && !prop ? 17 : 14, sc, x0 + 308, yy + 19, FontStyle.Bold, true);
+                Write(g, state, st == SwimPoseState.Visible && !prop ? 17 : 14, sc, x0 + 308, yy + 18.5f, FontStyle.Bold, true);
                 int target = k;
                 Link(r, () => { current = target; Invalidate(); });
-                yy += 31;
+                yy += 29.5f;
             }
 
             return yy;

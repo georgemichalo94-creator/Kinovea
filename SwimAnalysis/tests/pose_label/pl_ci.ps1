@@ -27,6 +27,10 @@ New-Item -ItemType Directory -Force -Path $settingsDir | Out-Null
 $software = [System.Reflection.Assembly]::LoadFrom([System.IO.Path]::Combine($bin, 'Kinovea.Services.dll')).GetType('Kinovea.Services.Software', $true)
 $software.GetProperty('SettingsDirectory').SetValue($null, $settingsDir)
 $ff = [System.IO.Path]::Combine($bin, 'ffmpeg.exe')
+# The ffmpeg the window takes (SwimTakeComposite.CurrentFfmpeg): the current one beside the program when it is there.
+$ffCurrent = [System.IO.Path]::Combine($bin, 'ffmpeg-swim', 'ffmpeg.exe')
+if (Test-Path $ffCurrent) { $ff = $ffCurrent }
+Write-Output ('ffmpeg: ' + $ff)
 $fails = 0
 function Check($ok, $what) { if ($ok) { Write-Output ('ok   ' + $what) } else { Write-Output ('FAIL ' + $what); $script:fails++ } }
 function Cause($e) { $x = $e; while ($null -ne $x.InnerException) { $x = $x.InnerException }; return ($x.GetType().Name + ': ' + $x.Message + ' @ ' + (($x.StackTrace -split "`n" | Select-Object -First 3 | ForEach-Object { $_.Trim() }) -join ' < ')) }
@@ -86,6 +90,19 @@ public static class PoseCheck
         SwimPoseClip k = Guess(@"C:\v\όλα μαζί\Αθλητής Ζ όλα μαζί.mp4");
         Check(k.Underwater == 0, "the videos «όλα μαζί» of the program left out " + Say(k));
         Check(SwimPoseDataset.Plain("Ύπτιο ΕΚΚΊΝΗΣΗ") == "υπτιο εκκινησ" + "η", "lower case without accents: " + SwimPoseDataset.Plain("Ύπτιο ΕΚΚΊΝΗΣΗ"));
+        SwimTake take = new SwimTake();
+        take.Details.Style = "bk";
+        take.Details.Kind = SwimTakeDetails.KindStart;
+        take.Details.Athlete = "Αθλήτρια Κ ";
+        SwimPoseClip r = Guess(@"C:\v\Σύγκριση\Ομάδα\Αθλήτρια Κ2\Κ_Εκκίνηση_20261215_Υποβρύχια.mp4");
+        SwimPoseDataset.FromTake(r, take);
+        Check(r.Style == "bk" && r.Kind == "start" && r.Athlete == "Αθλήτρια Κ" && r.Underwater == 1, "a video of a recording of the program: its details " + Say(r));
+        SwimTake medley = new SwimTake();
+        medley.Details.Style = "im";
+        medley.Details.Kind = SwimTakeDetails.KindTurn;
+        SwimPoseClip q = Guess(@"C:\v\x\πρόσθιο_στροφή_Υποβρύχια.mp4");
+        SwimPoseDataset.FromTake(q, medley);
+        Check(q.Style == "br" && q.Kind == "turn", "a medley recording keeps the style of the name " + Say(q));
         Check(SwimPoseDataset.KeyOf(@"C:\a\b.mp4") == SwimPoseDataset.KeyOf(@"c:\A\B.MP4") && SwimPoseDataset.KeyOf(@"C:\a\b.mp4").Length == 12,
             "the key of a video: 12 letters, the same whatever the case");
     }

@@ -1,0 +1,4 @@
+# PyTorch (torch, torchvision) with CUDA from https://pytorch.org first; then these.
+numpy>=1.24
+opencv-python>=4.8
+onnx>=1.15
