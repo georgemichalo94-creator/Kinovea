@@ -343,31 +343,31 @@ public static class FakeKoeLive
   $org = '11111111-2222-3333-4444-555555555555'
   $P1 = '0F0F0F0F-0000-4000-8000-000000000101'
   $P2 = '0F0F0F0F-0000-4000-8000-000000000102'
-  function Mp([double]$s) {
+  function MpTime([double]$s) {
     if ($s -ge 60) { $mm = [Math]::Floor($s / 60); return ([int]$mm).ToString($inv) + "'" + ($s - 60 * $mm).ToString('00.00', $inv) }
     return $s.ToString('0.00', $inv)
   }
-  function Fin([int]$h, [int]$l, [int]$dist) {
+  function FinTime([int]$h, [int]$l, [int]$dist) {
     if ($dist -eq 200) { return 120.0 + (3 - $h) * 3.0 + [Math]::Abs($l - 4.5) * 0.8 }
     return 930.0 + (2 - $h) * 20.0 + [Math]::Abs($l - 4.5) * 3.0
   }
-  function Rows([int]$heats, [int]$dist) {
+  function MpRows([int]$heats, [int]$dist) {
     $rows = @()
     for ($h = 1; $h -le $heats; $h++) {
       for ($l = 1; $l -le 8; $l++) {
-        $fin = Fin $h $l $dist
+        $fin = FinTime $h $l $dist
         $f = @((0.60 + $l * 0.01).ToString('0.00', $inv))
-        if ($dist -eq 200) { $f += @((Mp ($fin * 0.235)), (Mp ($fin * 0.49)), (Mp ($fin * 0.745))) }
-        $f += @((Mp $fin))
+        if ($dist -eq 200) { $f += @((MpTime ($fin * 0.235)), (MpTime ($fin * 0.49)), (MpTime ($fin * 0.745))) }
+        $f += @((MpTime $fin))
         while ($f.Count -lt 9) { $f += @('') }
         $fields = ($f | ForEach-Object { '{ "V": "' + $_ + '" }' }) -join ', '
-        $rows += '{ "b": "' + $h + '", "PlaLane": "' + $l + '", "PlaCod": "' + (880000 + $h * 10 + $l) + '", "PlaSurname": "ΑΘΛΗΤΗΣ ' + $h + '-' + $l + '", "PlaName": "Δείγμα", "PlaNat": "GRE", "PlaBirth": "2005", "TeamDescrIta": "ΟΜΙΛΟΣ ' + $l + '", "MemPrest": "' + (Mp $fin) + '", "MemFields": [ ' + $fields + ' ] }'
+        $rows += '{ "b": "' + $h + '", "PlaLane": "' + $l + '", "PlaCod": "' + (880000 + $h * 10 + $l) + '", "PlaSurname": "ΑΘΛΗΤΗΣ ' + $h + '-' + $l + '", "PlaName": "Δείγμα", "PlaNat": "GRE", "PlaBirth": "2005", "TeamDescrIta": "ΟΜΙΛΟΣ ' + $l + '", "MemPrest": "' + (MpTime $fin) + '", "MemFields": [ ' + $fields + ' ] }'
       }
     }
     return ($rows -join ', ')
   }
-  $clas200 = '{ "ExtraDetails": { "Eng": [ { "Field": "R.T." }, { "Field": "50m" }, { "Field": "100m" }, { "Field": "150m" }, { "Field": "FINISH" } ] }, "data": [ ' + (Rows 3 200) + ' ] }'
-  $clas1500 = '{ "ExtraDetails": { "Eng": [ { "Field": "R.T." }, { "Field": "FINISH" } ] }, "data": [ ' + (Rows 2 1500) + ' ] }'
+  $clas200 = '{ "ExtraDetails": { "Eng": [ { "Field": "R.T." }, { "Field": "50m" }, { "Field": "100m" }, { "Field": "150m" }, { "Field": "FINISH" } ] }, "data": [ ' + (MpRows 3 200) + ' ] }'
+  $clas1500 = '{ "ExtraDetails": { "Eng": [ { "Field": "R.T." }, { "Field": "FINISH" } ] }, "data": [ ' + (MpRows 2 1500) + ' ] }'
   $contatori = '{ "contatori": [ { "c0": "", "c3": "001", "cod": "CAT", "nomefile": "categorie.JSON" }, { "c0": "ASM", "c1": "003", "c2": "001", "c3": "001", "cod": "CGR1", "nomefile": "NUASM003CLAS01 001.JSON" }, { "c0": "ASM", "c1": "007", "c2": "007", "c3": "001", "cod": "CGR1", "nomefile": "NUASM007CLAS07 001.JSON" } ] }'
   $byEvent = '{ "e": [ { "c0": "ASM", "c1": "003", "c2": "001", "c3": "001", "d_en": "200m FREESTYLE", "d1_en": "HEATS", "d3_en": "MEN - GENERAL", "gi": "18/12/2026" }, { "c0": "ASM", "c1": "003", "c2": "005", "c3": "001", "d_en": "200m FREESTYLE", "d1_en": "FINAL", "d3_en": "MEN - GENERAL", "gi": "18/12/2026" }, { "c0": "ASM", "c1": "007", "c2": "007", "c3": "001", "d_en": "1500m FREESTYLE", "d1_en": "HEATS", "d3_en": "MEN - GENERAL", "gi": "18/12/2026" } ] }'
   $sched2 = '{ "Schedules": [ { "Schedules": { "Schedule": [ ' +
@@ -400,34 +400,34 @@ public static class FakeKoeLive
     }
     $heatLink = 'https://live.koe.org.gr/#/swimming-result/1/9002/'
     # The heat of a label of the phone (the round not seeded: unit 99), lane 4, the time of the video of the swimmer of heat 2.
-    $f1 = $find.Invoke($null, [object[]]@((QueryFiles ($heatLink + $P1) $P1 200 4 (Fin 2 4 200)).psobject.BaseObject))
+    $f1 = $find.Invoke($null, [object[]]@((QueryFiles ($heatLink + $P1) $P1 200 4 (FinTime 2 4 200)).psobject.BaseObject))
     $e1 = Field $f1 'Entry'
     $t1 = $(if ($e1) { @($e1.OfficialTimes()) } else { @() })
     Check ($e1 -ne $null -and $e1.Heat -eq 2 -and $e1.Lane -eq 4 -and $e1.FamilyName -eq 'ΑΘΛΗΤΗΣ 2-4' -and (Field $f1 'How') -eq 'με τον διάδρομο και τον χρόνο που διαβάστηκε') ('files of the timing: the swimmer of lane 4 by the time of the video, heat 2 of 3 (' + $(if ($e1) { 'heat ' + $e1.Heat + ' · ' + $e1.FamilyName } else { Field $f1 'Error' }) + ')')
-    Check ($t1.Count -eq 4 -and [Math]::Abs($t1[3] - (Fin 2 4 200)) -lt 0.006 -and [Math]::Abs($t1[0] - (Fin 2 4 200) * 0.235) -lt 0.006 -and $e1 -ne $null -and [Math]::Abs($e1.Reaction - 0.64) -lt 0.001) ('files of the timing: the splits 50/100/150 (1''57.14 as they write the minutes), the final time and the reaction: ' + (($t1 | ForEach-Object { $_.ToString('0.00', $inv) }) -join ' '))
+    Check ($t1.Count -eq 4 -and [Math]::Abs($t1[3] - (FinTime 2 4 200)) -lt 0.006 -and [Math]::Abs($t1[0] - (FinTime 2 4 200) * 0.235) -lt 0.006 -and $e1 -ne $null -and [Math]::Abs($e1.Reaction - 0.64) -lt 0.001) ('files of the timing: the splits 50/100/150 (1''57.14 as they write the minutes), the final time and the reaction: ' + (($t1 | ForEach-Object { $_.ToString('0.00', $inv) }) -join ' '))
     # Without the time of the video: the swimmers of lane 4 in the three heats, each with his heat.
     $f2 = $find.Invoke($null, [object[]]@((QueryFiles ($heatLink + $P1) $P1 200 4 $null).psobject.BaseObject))
     $c2 = @(Field $f2 'Choices')
     $heats2 = ($c2 | ForEach-Object { $_.Value.Heat }) -join ','
     Check ((Field $f2 'Entry') -eq $null -and $c2.Count -eq 3 -and $heats2 -eq '1,2,3' -and @($c2 | Where-Object { $_.Value.Lane -ne 4 }).Count -eq 0) ('files of the timing: without the time of the video, the swimmers of lane 4 of heats ' + $heats2 + ' to choose from')
     # A final in heats (1500, "FINAL SERIES" in the program, "HEATS" in the files): its final time only.
-    $f3 = $find.Invoke($null, [object[]]@((QueryFiles ($heatLink + $P2) $P2 1500 3 (Fin 2 3 1500)).psobject.BaseObject))
+    $f3 = $find.Invoke($null, [object[]]@((QueryFiles ($heatLink + $P2) $P2 1500 3 (FinTime 2 3 1500)).psobject.BaseObject))
     $e3 = Field $f3 'Entry'
     $t3 = $(if ($e3) { @($e3.OfficialTimes()) } else { @() })
-    Check ($e3 -ne $null -and $e3.Heat -eq 2 -and $e3.Lane -eq 3 -and $t3.Count -eq 1 -and [Math]::Abs($t3[0] - (Fin 2 3 1500)) -lt 0.006) ('files of the timing: a final in heats (1500), heat 2 lane 3, its final time ' + $(if ($t3.Count) { $t3[-1].ToString('0.00', $inv) } else { Field $f3 'Error' }))
+    Check ($e3 -ne $null -and $e3.Heat -eq 2 -and $e3.Lane -eq 3 -and $t3.Count -eq 1 -and [Math]::Abs($t3[0] - (FinTime 2 3 1500)) -lt 0.006) ('files of the timing: a final in heats (1500), heat 2 lane 3, its final time ' + $(if ($t3.Count) { $t3[-1].ToString('0.00', $inv) } else { Field $f3 'Error' }))
     # A page of the files pasted: its round (whatever the race's event), the competition of the organization and its city.
     $page = 'https://live.koe.org.gr/#/swimming-result-json/1/' + $org + '/ASM/003/001/001/1_2_3'
-    $f4 = $find.Invoke($null, [object[]]@((QueryFiles $page '' 200 5 (Fin 1 5 200)).psobject.BaseObject))
+    $f4 = $find.Invoke($null, [object[]]@((QueryFiles $page '' 200 5 (FinTime 1 5 200)).psobject.BaseObject))
     $e4 = Field $f4 'Entry'; $u4 = Field $f4 'LinkUnit'; $c4 = Field $f4 'Competition'
     Check ($e4 -ne $null -and $e4.Heat -eq 1 -and $e4.Lane -eq 5 -and $u4 -ne $null -and $u4.UnitCode -eq 'NUASM003CLAS01 001.JSON' -and $u4.Distance -eq 200) ('a page of the files pasted: its round, heat 1 lane 5 (' + $(if ($e4) { $e4.FamilyName } else { Field $f4 'Error' }) + ')')
     Check ($c4 -ne $null -and $c4.Name -eq 'ΦΑΝΤΑΣΤΙΚΟ ΧΕΙΜΕΡΙΝΟ' -and $c4.City -eq 'Θεσσαλονίκη' -and (Field $f4 'CompetitionOfLink')) 'a page of the files pasted: the competition of its organization and its city'
     # The page of the competition only (the link kept for its next races): the round of the race's event.
     $whole = 'https://live.koe.org.gr/#/swimming-result-json/1/' + $org
-    $f5 = $find.Invoke($null, [object[]]@((QueryFiles $whole '' 200 6 (Fin 3 6 200)).psobject.BaseObject))
+    $f5 = $find.Invoke($null, [object[]]@((QueryFiles $whole '' 200 6 (FinTime 3 6 200)).psobject.BaseObject))
     $e5 = Field $f5 'Entry'
     Check ($e5 -ne $null -and $e5.Heat -eq 3 -and $e5.Lane -eq 6) ('the files of the competition: the round of the race''s event, heat 3 lane 6 (' + $(if ($e5) { $e5.FamilyName } else { Field $f5 'Error' }) + ')')
-    $kept = $tManager.GetMethod('CompetitionLink', $static).Invoke($null, [object[]]@($page))
-    Check ($kept -eq $whole) ('the link kept for the next races: the files of the competition (' + $kept + ')')
+    $keptLink = $tManager.GetMethod('CompetitionLink', $static).Invoke($null, [object[]]@($page))
+    Check ($keptLink -eq $whole) ('the link kept for the next races: the files of the competition (' + $keptLink + ')')
     Check ([bool]$tManager.GetMethod('IsResultsLink', $static).Invoke($null, [object[]]@($page))) 'a page of the files: searched as soon as it is pasted'
     $none = $find.Invoke($null, [object[]]@((QueryFiles 'https://live.koe.org.gr/#/swimming-result-json/1/99999999-2222-3333-4444-555555555555/ASM/003/001/001' '' 200 5 $null).psobject.BaseObject))
     Check ((Field $none 'Entry') -eq $null -and (Field $none 'Error') -like 'τα αποτελέσματα της σελίδας*') ('files not read: said (' + (Field $none 'Error') + ')')
