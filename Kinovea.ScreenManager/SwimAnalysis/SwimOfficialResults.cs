@@ -104,6 +104,12 @@ namespace Kinovea.ScreenManager
         public int Heat;
         public DateTime? Date;
 
+        /// <summary>
+        /// (2.57.2) The state of the unit in the program of the KOE live results as published ("To be seeded": the round is not seeded
+        /// there, all its heats one unit 99; its results can be in the files of the timing, SwimOfficialResults.KoeFilesResults).
+        /// </summary>
+        public string Status = "";
+
         public List<SwimOfficialEntry> Entries = new List<SwimOfficialEntry>();
 
         public override string ToString()
@@ -355,7 +361,8 @@ namespace Kinovea.ScreenManager
                         Phase = Str(t["PhaseDescription_ENG"]),
                         Round = Round(Str(t["PhaseType_ENG"]), Str(t["PhaseDescription_ENG"])),
                         Heat = Int(t["UnitNum"]),
-                        Date = Date(t["StartDate"])
+                        Date = Date(t["StartDate"]),
+                        Status = Str(t["ScheduleStatus"])
                     };
                     ParseEvent(u.Event, out u.Distance, out u.Style, out u.Relay);
                     if (!string.IsNullOrEmpty(u.UnitCode) && u.Distance > 0)
@@ -366,12 +373,132 @@ namespace Kinovea.ScreenManager
             return units;
         }
 
-        /// <summary>The results of a heat of the KOE live results (its entries; false when they could not be read).</summary>
+        /// <summary>
+        /// The results of a heat of the KOE live results (its entries; false when they could not be read). (2.57.2) A round not seeded
+        /// in their program (KoePlaceholder) without results there: its results from the files of the timing of its competition when
+        /// published (all its heats, each swimmer with his heat).
+        /// </summary>
         public static bool KoeResults(SwimOfficialUnit unit)
         {
             JObject o = GetJson(KoeLive + "/api/Results?OrganizationID=&CompetitionCode=" + Uri.EscapeDataString(unit.CompetitionCode) +
                 "&UnitCode=" + Uri.EscapeDataString(unit.UnitCode));
-            return ReadKoeEntries(o, unit);
+            bool read = ReadKoeEntries(o, unit);
+            if (!unit.Entries.Any(e => e.Time.HasValue) && KoePlaceholder(unit))
+            {
+                try
+                {
+                    if (KoeFilesResults(unit))
+                        return true;
+                }
+                catch (Exception e)
+                {
+                    log.Error("Could not read the files of the timing of " + unit + ".", e);
+                }
+            }
+
+            return read;
+        }
+
+        /// <summary>
+        /// (2.57.2) A unit of the program of the KOE live results whose round is not seeded there: all its heats one unit 99, "To be
+        /// seeded" (the competitions whose timing publishes its results as files: …/#/swimming-result-json/1/&lt;organization&gt;/…).
+        /// </summary>
+        public static bool KoePlaceholder(SwimOfficialUnit u)
+        {
+            return u != null && u.Source == "koe" && (u.Heat == 99 || (u.Status ?? "").IndexOf("seeded", StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        /// <summary>
+        /// (2.57.2) The folder of the files of the timing of a competition of the KOE live results (Microplus): they are the files of a
+        /// Microplus results site (its rounds MicroplusSchedule, their results MicroplusResults). Null without an organization.
+        /// </summary>
+        public static SwimMicroplusCompetition KoeFiles(string organization, string name)
+        {
+            string id = (organization ?? "").Trim();
+            if (!Regex.IsMatch(id, @"^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$"))
+                return null;
+            return new SwimMicroplusCompetition { Site = KoeLive + "/", Files = KoeLive + "/assets/export/" + id + "/", Name = name ?? "" };
+        }
+
+        private static readonly Dictionary<string, string> organizations = new Dictionary<string, string>();
+
+        /// <summary>
+        /// (2.57.2) The organization of a competition of the KOE live results (the folder of the files of its timing), from the
+        /// competitions of the seasons of its day; "" when not found.
+        /// </summary>
+        public static string KoeOrganization(string competition, DateTime? day)
+        {
+            string code = (competition ?? "").Trim();
+            lock (organizations)
+            {
+                string known;
+                if (organizations.TryGetValue(code, out known))
+                    return known;
+            }
+
+            int number;
+            if (!int.TryParse(code, NumberStyles.None, CultureInfo.InvariantCulture, out number))
+                return "";
+            DateTime d = (day ?? DateTime.Today).Date;
+            foreach (int season in d.Month >= 9 ? new[] { d.Year + 1, d.Year } : new[] { d.Year, d.Year + 1 })
+            {
+                SwimKoeCompetition c = KoeCompetitions(season).FirstOrDefault(x => x.Code == number);
+                if (c == null || string.IsNullOrWhiteSpace(c.OrganizationId))
+                    continue;
+
+                lock (organizations)
+                    organizations[code] = c.OrganizationId.Trim();
+                return c.OrganizationId.Trim();
+            }
+
+            return "";
+        }
+
+        /// <summary>
+        /// (2.57.2) The results of a round not seeded in the program of the KOE live results (KoePlaceholder) from the files of the
+        /// timing of its competition: the round of the same event, gender and day there, all its heats, each swimmer with his heat.
+        /// False when there are none (not published yet, no files).
+        /// </summary>
+        public static bool KoeFilesResults(SwimOfficialUnit unit)
+        {
+            SwimMicroplusCompetition files = KoeFiles(KoeOrganization(unit.CompetitionCode, unit.Date), "");
+            if (files == null)
+                return false;
+
+            SwimOfficialUnit round = SameRound(MicroplusSchedule(files), unit);
+            if (round == null || !MicroplusResults(round))
+                return false;
+
+            unit.Entries.Clear();
+            unit.Entries.AddRange(round.Entries);
+            return unit.Entries.Any(e => e.Time.HasValue);
+        }
+
+        /// <summary>
+        /// (2.57.2) The round of a list of the same event, gender and day as a unit: of the same round, else heats for a final in heats
+        /// (the program and the files of the timing call them differently); of the same category when more than one. Null when none
+        /// or not one.
+        /// </summary>
+        public static SwimOfficialUnit SameRound(IEnumerable<SwimOfficialUnit> units, SwimOfficialUnit unit)
+        {
+            if (units == null || unit == null)
+                return null;
+
+            List<SwimOfficialUnit> same = units.Where(u => u.Distance == unit.Distance && u.Style == unit.Style && u.Relay == unit.Relay &&
+                (u.Gender == unit.Gender || u.Gender.Length == 0 || unit.Gender.Length == 0) &&
+                (!u.Date.HasValue || !unit.Date.HasValue || u.Date.Value.Date == unit.Date.Value.Date)).ToList();
+            List<SwimOfficialUnit> round = same.Where(u => u.Round == unit.Round).ToList();
+            if (round.Count == 0)
+                round = same.Where(u => Series(u.Round) && Series(unit.Round)).ToList();
+            if (round.Count > 1)
+                round = round.Where(u => string.Equals((u.Category ?? "").Trim(), (unit.Category ?? "").Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+            return round.Count == 1 ? round[0] : null;
+        }
+
+        /// <summary>Heats or a final in heats (swum the same way, in heats).</summary>
+        private static bool Series(string round)
+        {
+            return round == "heats" || round == "timed";
         }
 
         /// <summary>
@@ -647,7 +774,9 @@ namespace Kinovea.ScreenManager
 
         private static double? Time(string text)
         {
-            double t = SwimRace.ParseRaceTime(text);
+            // (2.57.2) The minutes as the files of a Microplus timing write them: 1'57.14.
+            string s = (text ?? "").Replace('\'', ':').Replace('\u2019', ':').Replace('\u2032', ':');
+            double t = SwimRace.ParseRaceTime(s);
             return double.IsNaN(t) || t <= 0 ? (double?)null : t;
         }
 
@@ -741,7 +870,7 @@ namespace Kinovea.ScreenManager
                 foreach (JToken e in events)
                 {
                     string ev = Str(e["c1"]), round = Str(e["c2"]), part = Str(e["c3"]);
-                    string file = "NU" + category + ev + "CLAS" + (round.Length == 3 ? round.Substring(1) : round) + " " + part + ".JSON";
+                    string file = MicroplusFile(category, ev, round, part);
                     if (!results.Contains(file))
                         continue;
 
@@ -764,6 +893,16 @@ namespace Kinovea.ScreenManager
             }
 
             return units;
+        }
+
+        /// <summary>
+        /// The file of the results of a round of the files of a Microplus timing, by the codes of its category, event, round and part
+        /// ("ASM", "003", "001", "001": "NUASM003CLAS01 001.JSON").
+        /// </summary>
+        public static string MicroplusFile(string category, string ev, string round, string part)
+        {
+            string r = round ?? "";
+            return "NU" + (category ?? "") + (ev ?? "") + "CLAS" + (r.Length == 3 ? r.Substring(1) : r) + " " + (part ?? "") + ".JSON";
         }
 
         /// <summary>The results of a round of a Microplus competition (its entries, each with its heat; false when not read).</summary>

@@ -333,6 +333,113 @@ public static class FakeKoeLive
     $fetchField.SetValue($null, $realFetch)
   }
 
+  # ---- 10c. (2.57.2) A competition not seeded in the program of the live results (its rounds one unit 99, "To be seeded") whose
+  # timing published its results as files (…/#/swimming-result-json/1/<organization>/…): the heats of the round from the files, the
+  # swimmer of the lane by the time of the video (else the swimmers of the lane in its heats to choose from), a final in heats, a
+  # page of the files pasted (a round, the competition), the link of the competition kept for its next races. All fictional. The
+  # answers of 10 come back after it (11 reads them).
+  $saved10 = @([FakeKoeLive]::Answers.ToArray())
+  [FakeKoeLive]::Answers.Clear()
+  $org = '11111111-2222-3333-4444-555555555555'
+  $P1 = '0F0F0F0F-0000-4000-8000-000000000101'
+  $P2 = '0F0F0F0F-0000-4000-8000-000000000102'
+  function Mp([double]$s) {
+    if ($s -ge 60) { $mm = [Math]::Floor($s / 60); return ([int]$mm).ToString($inv) + "'" + ($s - 60 * $mm).ToString('00.00', $inv) }
+    return $s.ToString('0.00', $inv)
+  }
+  function Fin([int]$h, [int]$l, [int]$dist) {
+    if ($dist -eq 200) { return 120.0 + (3 - $h) * 3.0 + [Math]::Abs($l - 4.5) * 0.8 }
+    return 930.0 + (2 - $h) * 20.0 + [Math]::Abs($l - 4.5) * 3.0
+  }
+  function Rows([int]$heats, [int]$dist) {
+    $rows = @()
+    for ($h = 1; $h -le $heats; $h++) {
+      for ($l = 1; $l -le 8; $l++) {
+        $fin = Fin $h $l $dist
+        $f = @((0.60 + $l * 0.01).ToString('0.00', $inv))
+        if ($dist -eq 200) { $f += @((Mp ($fin * 0.235)), (Mp ($fin * 0.49)), (Mp ($fin * 0.745))) }
+        $f += @((Mp $fin))
+        while ($f.Count -lt 9) { $f += @('') }
+        $fields = ($f | ForEach-Object { '{ "V": "' + $_ + '" }' }) -join ', '
+        $rows += '{ "b": "' + $h + '", "PlaLane": "' + $l + '", "PlaCod": "' + (880000 + $h * 10 + $l) + '", "PlaSurname": "ΑΘΛΗΤΗΣ ' + $h + '-' + $l + '", "PlaName": "Δείγμα", "PlaNat": "GRE", "PlaBirth": "2005", "TeamDescrIta": "ΟΜΙΛΟΣ ' + $l + '", "MemPrest": "' + (Mp $fin) + '", "MemFields": [ ' + $fields + ' ] }'
+      }
+    }
+    return ($rows -join ', ')
+  }
+  $clas200 = '{ "ExtraDetails": { "Eng": [ { "Field": "R.T." }, { "Field": "50m" }, { "Field": "100m" }, { "Field": "150m" }, { "Field": "FINISH" } ] }, "data": [ ' + (Rows 3 200) + ' ] }'
+  $clas1500 = '{ "ExtraDetails": { "Eng": [ { "Field": "R.T." }, { "Field": "FINISH" } ] }, "data": [ ' + (Rows 2 1500) + ' ] }'
+  $contatori = '{ "contatori": [ { "c0": "", "c3": "001", "cod": "CAT", "nomefile": "categorie.JSON" }, { "c0": "ASM", "c1": "003", "c2": "001", "c3": "001", "cod": "CGR1", "nomefile": "NUASM003CLAS01 001.JSON" }, { "c0": "ASM", "c1": "007", "c2": "007", "c3": "001", "cod": "CGR1", "nomefile": "NUASM007CLAS07 001.JSON" } ] }'
+  $byEvent = '{ "e": [ { "c0": "ASM", "c1": "003", "c2": "001", "c3": "001", "d_en": "200m FREESTYLE", "d1_en": "HEATS", "d3_en": "MEN - GENERAL", "gi": "18/12/2026" }, { "c0": "ASM", "c1": "003", "c2": "005", "c3": "001", "d_en": "200m FREESTYLE", "d1_en": "FINAL", "d3_en": "MEN - GENERAL", "gi": "18/12/2026" }, { "c0": "ASM", "c1": "007", "c2": "007", "c3": "001", "d_en": "1500m FREESTYLE", "d1_en": "HEATS", "d3_en": "MEN - GENERAL", "gi": "18/12/2026" } ] }'
+  $sched2 = '{ "Schedules": [ { "Schedules": { "Schedule": [ ' +
+    '{ "UnitCode": "' + $P1 + '", "Event_Description_ENG": "200m FREESTYLE", "GenderCode_ENG": "M", "Category_Description_ENG": "MEN - GENERAL", "PhaseType_ENG": "PRE", "PhaseDescription_ENG": "QUALIFIERS", "UnitNum": 99, "ScheduleStatus": "To be seeded", "StartDate": "2026-12-18T00:00:00" }, ' +
+    '{ "UnitCode": "' + $P2 + '", "Event_Description_ENG": "1500m FREESTYLE", "GenderCode_ENG": "M", "Category_Description_ENG": "MEN - GENERAL", "PhaseType_ENG": "TIM", "PhaseDescription_ENG": "FINAL SERIES", "UnitNum": 99, "ScheduleStatus": "To be seeded", "StartDate": "2026-12-18T00:00:00" } ] } } ] }'
+  $orgs2 = '{ "Organizations": [ { "SportCode": 1, "CompetitionCode": 9002, "OrganizationID": "' + $org + '", "Description": "ΦΑΝΤΑΣΤΙΚΟ ΧΕΙΜΕΡΙΝΟ", "Description_ENG": "FICTIONAL WINTER", "Place": "ΠΟΣΕΙΔΩΝΙΟ-1- (ΘΕΣΣΑΛΟΝΙΚΗ)", "Place_Short": "ΘΕΣΣΑΛΟΝΙΚ", "DateOfStart": "2026-12-18T00:00:00", "DateOfEnd": "2026-12-20T00:00:00", "RacingSeason": 2027 } ] }'
+  Answer 'NUASM003CLAS01%20001.JSON' $clas200
+  Answer 'NUASM007CLAS07%20001.JSON' $clas1500
+  Answer ('/assets/export/' + $org + '/Contatori.json') $contatori
+  Answer ('/assets/export/' + $org + '/ScheduleByEvent_ASM.JSON') $byEvent
+  Answer ('UnitCode=' + $P1) ('{ "Results": [ { "UnitCode": "' + $P1 + '" } ] }')
+  Answer ('UnitCode=' + $P2) ('{ "Results": [ { "UnitCode": "' + $P2 + '" } ] }')
+  Answer '/api/Schedules' $sched2
+  Answer 'RacingSeason=2027' $orgs2
+  Answer 'RacingSeason=' '{ "Organizations": [] }'
+  $fetchField.SetValue($null, [Delegate]::CreateDelegate($fetchField.FieldType, [FakeKoeLive].GetMethod('Fetch')))
+  try {
+    $tQuery = $a.GetType('Kinovea.ScreenManager.SwimAnalysisManager+OfficialQuery', $true)
+    $find = $tManager.GetMethod('FindOfficial', $static)
+    function Field($o, $n) { return $o.GetType().GetField($n).GetValue($o) }
+    function QueryFiles([string]$link, [string]$unit, [int]$dist, [int]$lane, $final) {
+      $q = [Activator]::CreateInstance($tQuery, $true)
+      $tQuery.GetField('Link').SetValue($q, $link)
+      $tQuery.GetField('Distance').SetValue($q, $dist); $tQuery.GetField('Style').SetValue($q, 'fs'); $tQuery.GetField('Gender').SetValue($q, 'M')
+      $tQuery.GetField('Date').SetValue($q, [DateTime]::new(2026, 12, 18))
+      $tQuery.GetField('Lane').SetValue($q, $lane)
+      if ($final -ne $null) { $tQuery.GetField('Final').SetValue($q, [double]$final) }
+      if ($unit.Length -gt 0) { $tQuery.GetField('Heat').SetValue($q, $true); $tQuery.GetField('HeatCompetition').SetValue($q, 9002); $tQuery.GetField('HeatUnit').SetValue($q, $unit) }
+      return $q
+    }
+    $heatLink = 'https://live.koe.org.gr/#/swimming-result/1/9002/'
+    # The heat of a label of the phone (the round not seeded: unit 99), lane 4, the time of the video of the swimmer of heat 2.
+    $f1 = $find.Invoke($null, [object[]]@((QueryFiles ($heatLink + $P1) $P1 200 4 (Fin 2 4 200)).psobject.BaseObject))
+    $e1 = Field $f1 'Entry'
+    $t1 = $(if ($e1) { @($e1.OfficialTimes()) } else { @() })
+    Check ($e1 -ne $null -and $e1.Heat -eq 2 -and $e1.Lane -eq 4 -and $e1.FamilyName -eq 'ΑΘΛΗΤΗΣ 2-4' -and (Field $f1 'How') -eq 'με τον διάδρομο και τον χρόνο που διαβάστηκε') ('files of the timing: the swimmer of lane 4 by the time of the video, heat 2 of 3 (' + $(if ($e1) { 'heat ' + $e1.Heat + ' · ' + $e1.FamilyName } else { Field $f1 'Error' }) + ')')
+    Check ($t1.Count -eq 4 -and [Math]::Abs($t1[3] - (Fin 2 4 200)) -lt 0.006 -and [Math]::Abs($t1[0] - (Fin 2 4 200) * 0.235) -lt 0.006 -and $e1 -ne $null -and [Math]::Abs($e1.Reaction - 0.64) -lt 0.001) ('files of the timing: the splits 50/100/150 (1''57.14 as they write the minutes), the final time and the reaction: ' + (($t1 | ForEach-Object { $_.ToString('0.00', $inv) }) -join ' '))
+    # Without the time of the video: the swimmers of lane 4 in the three heats, each with his heat.
+    $f2 = $find.Invoke($null, [object[]]@((QueryFiles ($heatLink + $P1) $P1 200 4 $null).psobject.BaseObject))
+    $c2 = @(Field $f2 'Choices')
+    $heats2 = ($c2 | ForEach-Object { $_.Value.Heat }) -join ','
+    Check ((Field $f2 'Entry') -eq $null -and $c2.Count -eq 3 -and $heats2 -eq '1,2,3' -and @($c2 | Where-Object { $_.Value.Lane -ne 4 }).Count -eq 0) ('files of the timing: without the time of the video, the swimmers of lane 4 of heats ' + $heats2 + ' to choose from')
+    # A final in heats (1500, "FINAL SERIES" in the program, "HEATS" in the files): its final time only.
+    $f3 = $find.Invoke($null, [object[]]@((QueryFiles ($heatLink + $P2) $P2 1500 3 (Fin 2 3 1500)).psobject.BaseObject))
+    $e3 = Field $f3 'Entry'
+    $t3 = $(if ($e3) { @($e3.OfficialTimes()) } else { @() })
+    Check ($e3 -ne $null -and $e3.Heat -eq 2 -and $e3.Lane -eq 3 -and $t3.Count -eq 1 -and [Math]::Abs($t3[0] - (Fin 2 3 1500)) -lt 0.006) ('files of the timing: a final in heats (1500), heat 2 lane 3, its final time ' + $(if ($t3.Count) { $t3[-1].ToString('0.00', $inv) } else { Field $f3 'Error' }))
+    # A page of the files pasted: its round (whatever the race's event), the competition of the organization and its city.
+    $page = 'https://live.koe.org.gr/#/swimming-result-json/1/' + $org + '/ASM/003/001/001/1_2_3'
+    $f4 = $find.Invoke($null, [object[]]@((QueryFiles $page '' 200 5 (Fin 1 5 200)).psobject.BaseObject))
+    $e4 = Field $f4 'Entry'; $u4 = Field $f4 'LinkUnit'; $c4 = Field $f4 'Competition'
+    Check ($e4 -ne $null -and $e4.Heat -eq 1 -and $e4.Lane -eq 5 -and $u4 -ne $null -and $u4.UnitCode -eq 'NUASM003CLAS01 001.JSON' -and $u4.Distance -eq 200) ('a page of the files pasted: its round, heat 1 lane 5 (' + $(if ($e4) { $e4.FamilyName } else { Field $f4 'Error' }) + ')')
+    Check ($c4 -ne $null -and $c4.Name -eq 'ΦΑΝΤΑΣΤΙΚΟ ΧΕΙΜΕΡΙΝΟ' -and $c4.City -eq 'Θεσσαλονίκη' -and (Field $f4 'CompetitionOfLink')) 'a page of the files pasted: the competition of its organization and its city'
+    # The page of the competition only (the link kept for its next races): the round of the race's event.
+    $whole = 'https://live.koe.org.gr/#/swimming-result-json/1/' + $org
+    $f5 = $find.Invoke($null, [object[]]@((QueryFiles $whole '' 200 6 (Fin 3 6 200)).psobject.BaseObject))
+    $e5 = Field $f5 'Entry'
+    Check ($e5 -ne $null -and $e5.Heat -eq 3 -and $e5.Lane -eq 6) ('the files of the competition: the round of the race''s event, heat 3 lane 6 (' + $(if ($e5) { $e5.FamilyName } else { Field $f5 'Error' }) + ')')
+    $kept = $tManager.GetMethod('CompetitionLink', $static).Invoke($null, [object[]]@($page))
+    Check ($kept -eq $whole) ('the link kept for the next races: the files of the competition (' + $kept + ')')
+    Check ([bool]$tManager.GetMethod('IsResultsLink', $static).Invoke($null, [object[]]@($page))) 'a page of the files: searched as soon as it is pasted'
+    $none = $find.Invoke($null, [object[]]@((QueryFiles 'https://live.koe.org.gr/#/swimming-result-json/1/99999999-2222-3333-4444-555555555555/ASM/003/001/001' '' 200 5 $null).psobject.BaseObject))
+    Check ((Field $none 'Entry') -eq $null -and (Field $none 'Error') -like 'τα αποτελέσματα της σελίδας*') ('files not read: said (' + (Field $none 'Error') + ')')
+  } finally {
+    $fetchField.SetValue($null, $realFetch)
+    [FakeKoeLive]::Answers.Clear()
+    foreach ($kv in $saved10) { [FakeKoeLive]::Answers.Add($kv) }
+  }
+  $map2 = $a.GetType('Kinovea.ScreenManager.SwimLangEnglish', $true).GetField('Map', $static).GetValue($null)
+  $missing2 = @(@('τα αποτελέσματα της σελίδας (αρχεία της χρονομέτρησης στα live της ΚΟΕ) δεν διαβάστηκαν: έλεγξε τη σύνδεση στο διαδίκτυο ή αν βγήκαν', 'ΚΟΕ live') | Where-Object { -not $map2.ContainsKey($_) })
+  Check ($missing2.Count -eq 0) ('the English of the files of the timing (' + $missing2.Count + ' missing)')
+
   # ---- 10b. The folder of the phone copied as it is (DCIM\202612__): its videos and labels a level down; a folder with videos: not deeper.
   $dcim = Join-Path $tmp 'DCIM'
   $month = Join-Path $dcim '202612__'

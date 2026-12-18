@@ -4203,6 +4203,9 @@ namespace Kinovea.ScreenManager
             { "π.χ. τους 4 πρώτους δελφινισμούς με τους 4 τελευταίους.", "e.g. the first 4 kicks with the last 4." },
             { "{0}–{1} από {2} · ροδέλα", "{0}–{1} of {2} · wheel" },
             { "σύρε πάνω στο γράφημα για να διαλέξεις κορυφές", "drag on the chart to choose peaks" },
+            // (2.57.2) The official results from the files of the timing on the KOE live results (SwimOfficialResults.KoeFiles).
+            { "τα αποτελέσματα της σελίδας (αρχεία της χρονομέτρησης στα live της ΚΟΕ) δεν διαβάστηκαν: έλεγξε τη σύνδεση στο διαδίκτυο ή αν βγήκαν", "the results of the page (the files of the timing on the KOE live results) could not be read: check the internet connection or whether they are out" },
+            { "ΚΟΕ live", "KOE live" },
         };
     }
 }

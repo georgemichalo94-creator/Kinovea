@@ -429,9 +429,33 @@ namespace Kinovea.ScreenManager
                     units.AddRange(SwimOfficialResults.WorldAquaticsHeats(ev));
             }
 
+            // (2.57.2) A page of the files of the timing on the KOE live results (…/#/swimming-result-json/1/<organization>/ASM/003/001/001/…:
+            // a competition not seeded in their program): the rounds of its files, the round of the page; the competition of the
+            // organization (its name and city go into the race's details).
+            string filesUnit = "";
+            Match files = Regex.Match(q.Link ?? "", @"#/swimming-(?:result|startlist)-json/\d+/([0-9A-Fa-f\-]{36})(?:/([A-Za-z0-9]+)/(\d{1,3})/(\d{1,3})/(\d{1,3}))?",
+                RegexOptions.IgnoreCase);
+            if (units == null && files.Success)
+            {
+                SwimKoeCompetition kc = KoeCompetitionOfOrganization(files.Groups[1].Value, q);
+                SwimMicroplusCompetition fc = SwimOfficialResults.KoeFiles(files.Groups[1].Value, kc != null ? kc.Name : "");
+                units = fc == null ? new List<SwimOfficialUnit>() : SwimOfficialResults.MicroplusSchedule(fc);
+                if (units.Count == 0)
+                {
+                    found.Error = SwimLang.T("τα αποτελέσματα της σελίδας (αρχεία της χρονομέτρησης στα live της ΚΟΕ) δεν διαβάστηκαν: έλεγξε τη σύνδεση στο διαδίκτυο ή αν βγήκαν");
+                    return found;
+                }
+
+                found.Competition = kc;
+                found.CompetitionOfLink = kc != null;
+                found.Source = kc != null ? kc.Name : SwimLang.T("ΚΟΕ live");
+                if (files.Groups[2].Success)
+                    filesUnit = SwimOfficialResults.MicroplusFile(files.Groups[2].Value.ToUpperInvariant(), files.Groups[3].Value, files.Groups[4].Value, files.Groups[5].Value);
+            }
+
             // The competition of the KOE live results: from the link (…/#/athletic-sports-schedule/1/8729, …/#/swimming-result/1/8729/<unit>).
             int code = 0;
-            string unitCode = "";
+            string unitCode = filesUnit;
             Match m = Regex.Match(q.Link ?? "", @"#/[a-z\-]+/\d+/(\d+)(?:/([0-9A-Fa-f\-]{36}))?");
             if (units == null && q.Heat && q.HeatCompetition > 0 && !string.IsNullOrEmpty(q.HeatUnit))
             {
@@ -751,11 +775,34 @@ namespace Kinovea.ScreenManager
         }
 
         /// <summary>
+        /// (2.57.2) The competition of the KOE live results of an organization (the folder of the files of its timing), from the seasons
+        /// of the race's day (else of today); null when not found.
+        /// </summary>
+        private static SwimKoeCompetition KoeCompetitionOfOrganization(string organization, OfficialQuery q)
+        {
+            DateTime day = (q.Date ?? q.VideoDate ?? DateTime.Today).Date;
+            foreach (int season in day.Month >= 9 ? new[] { day.Year + 1, day.Year } : new[] { day.Year, day.Year + 1 })
+            {
+                SwimKoeCompetition c = SwimOfficialResults.KoeCompetitions(season)
+                    .FirstOrDefault(x => string.Equals((x.OrganizationId ?? "").Trim(), organization, StringComparison.OrdinalIgnoreCase));
+                if (c != null)
+                    return c;
+            }
+
+            return null;
+        }
+
+        /// <summary>
         /// (2.28.0) The link of the competition of a link of the KOE live results that names a heat or final (kept for the next races of
-        /// the competition: their events are others); other links as they are.
+        /// the competition: their events are others); other links as they are. (2.57.2) A page of the files of the timing: the files
+        /// of its competition (…/#/swimming-result-json/1/&lt;organization&gt;).
         /// </summary>
         private static string CompetitionLink(string link)
         {
+            Match files = Regex.Match(link ?? "", @"koe\.org\.gr/?#/swimming-(?:result|startlist)-json/(\d+)/([0-9A-Fa-f\-]{36})(/|$)", RegexOptions.IgnoreCase);
+            if (files.Success)
+                return SwimOfficialResults.KoeLive + "/#/swimming-result-json/" + files.Groups[1].Value + "/" + files.Groups[2].Value;
+
             Match m = Regex.Match(link ?? "", @"koe\.org\.gr/?#/[a-z\-]+/\d+/(\d+)/[0-9A-Fa-f\-]{36}", RegexOptions.IgnoreCase);
             int code;
             return m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out code) ? KoeLink(code) : link;
