@@ -4206,6 +4206,22 @@ namespace Kinovea.ScreenManager
             // (2.57.2) The official results from the files of the timing on the KOE live results (SwimOfficialResults.KoeFiles).
             { "τα αποτελέσματα της σελίδας (αρχεία της χρονομέτρησης στα live της ΚΟΕ) δεν διαβάστηκαν: έλεγξε τη σύνδεση στο διαδίκτυο ή αν βγήκαν", "the results of the page (the files of the timing on the KOE live results) could not be read: check the internet connection or whether they are out" },
             { "ΚΟΕ live", "KOE live" },
+            // (2.57.3) The official reaction time (the release from the block) typed over the one of the results.
+            { "Ο επίσημος χρόνος αντίδρασης (αποδέσμευση) έρχεται από τα αποτελέσματα (live). Γράψε άλλον, π.χ. 0.68, και Enter: μπαίνει\n", "The official reaction time (block release) comes from the results (live). Type another one, e.g. 0.68, and Enter: it goes\n" },
+            { "στην ανάλυση, στο PDF και στα γραφικά του βίντεο και μένει και όταν ξαναπάρεις τα αποτελέσματα. Σβήσ' τον: ξανά ο χρόνος των live.\n", "into the analysis, the PDF and the graphics of the video, and it stays when you take the results again. Erase it: the time of the live results again.\n" },
+            { "«Αναίρεση»: πίσω.", "\"Undo\" to go back." },
+            { " (δικός σου · live {0:0.00})", " (yours · live {0:0.00})" },
+            { " (δικός σου)", " (yours)" },
+            { "Αποδέσμευση: γράψε τον χρόνο σε δευτερόλεπτα από το σήμα, π.χ. 0.68 (0.30–2.00 s), ή σβήσ' τον.", "Release: type the time in seconds from the signal, e.g. 0.68 (0.30–2.00 s), or erase it." },
+            { "Αναιρέθηκε η αλλαγή της αποδέσμευσης: {0:0.00} s.", "The change of the release was undone: {0:0.00} s." },
+            { "Αναιρέθηκε η αλλαγή της αποδέσμευσης: χωρίς επίσημο χρόνο αντίδρασης.", "The change of the release was undone: no official reaction time." },
+            { "Αποδέσμευση {0:0.00} s (δικός σου χρόνος{1}): στην ανάλυση, στο PDF και στα γραφικά του βίντεο. «Αναίρεση»: πίσω.", "Release {0:0.00} s (your time{1}): in the analysis, the PDF and the graphics of the video. \"Undo\" to go back." },
+            { " · live {0:0.00}", " · live {0:0.00}" },
+            { "Αποδέσμευση: ξανά ο επίσημος χρόνος αντίδρασης των αποτελεσμάτων, {0:0.00} s. «Αναίρεση»: πίσω.", "Release: the official reaction time of the results again, {0:0.00} s. \"Undo\" to go back." },
+            { "Αποδέσμευση: χωρίς επίσημο χρόνο αντίδρασης· μετρά το σημάδι σου στο βίντεο. «Αναίρεση»: πίσω.", "Release: no official reaction time; your mark on the video counts. \"Undo\" to go back." },
+            { "δικός", "yours" },
+            { " Η αποδέσμευση μένει η δική σου, {0:0.00} s (σβήσ' τη στην «Εκκίνηση» για τον χρόνο των live).", " The release stays yours, {0:0.00} s (erase it in \"Start\" for the time of the live results)." },
+            { "\nΟ χρόνος είναι αυτός που έγραψες στην «Εκκίνηση» (σβήσ' τον εκεί: ξανά ο επίσημος των αποτελεσμάτων).", "\nThe time is the one you typed in \"Start\" (erase it there: the official one of the results again)." },
         };
     }
 }

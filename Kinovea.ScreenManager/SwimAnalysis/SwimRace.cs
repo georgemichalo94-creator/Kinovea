@@ -962,9 +962,68 @@ namespace Kinovea.ScreenManager
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public string ResultsLink;
 
-        /// <summary>The official reaction time of the results (the release from the block, s), when they publish it.</summary>
+        /// <summary>
+        /// The official reaction time of the results (the release from the block, s), when they publish it; since 2.57.3 the analyst's
+        /// instead when he typed one (ReactionTyped).
+        /// </summary>
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public double? OfficialReaction;
+
+        /// <summary>
+        /// (2.57.3) OfficialReaction is the analyst's, typed over the one of the results («1 · Εκκίνηση»): the analysis, the PDF and the
+        /// graphics of the video show it, and it stays when the results are taken again, until he erases it (theirs is back then).
+        /// </summary>
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public bool ReactionTyped;
+
+        /// <summary>(2.57.3) While the reaction time is the analyst's (ReactionTyped): the one of the results (s; null: they gave none).</summary>
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public double? ReactionOfResults;
+
+        /// <summary>(2.57.3) The reaction time of the results now (null: none): OfficialReaction, or kept aside while the analyst's stands.</summary>
+        public double? ResultsReaction()
+        {
+            return ReactionTyped ? ReactionOfResults : OfficialReaction;
+        }
+
+        /// <summary>
+        /// (2.57.3) The reaction time of the results taken (null or 0: they gave none, or the official times were taken away): the
+        /// analysis's, unless the analyst typed his own (it stays; theirs is kept aside for when he erases it).
+        /// </summary>
+        public void ReactionFromResults(double? reaction)
+        {
+            double? r = reaction.HasValue && reaction.Value > 0 ? reaction : null;
+            if (ReactionTyped)
+                ReactionOfResults = r;
+            else
+                OfficialReaction = r;
+        }
+
+        /// <summary>
+        /// (2.57.3) The reaction time typed by the analyst (s): the analysis's instead of the one of the results. Null (erased) or the
+        /// same as theirs: theirs again (none: the release marked on the video counts). True when anything of it changed.
+        /// </summary>
+        public bool TypeReaction(double? typed)
+        {
+            double? before = OfficialReaction;
+            bool typedBefore = ReactionTyped;
+            double? resultsBefore = ReactionOfResults;
+            double? results = ResultsReaction();
+            if (typed.HasValue && typed.Value > 0 && !(results.HasValue && Math.Abs(typed.Value - results.Value) < 0.0005))
+            {
+                ReactionOfResults = results;
+                ReactionTyped = true;
+                OfficialReaction = Math.Round(typed.Value, 3);
+            }
+            else
+            {
+                OfficialReaction = results;
+                ReactionOfResults = null;
+                ReactionTyped = false;
+            }
+
+            return before != OfficialReaction || typedBefore != ReactionTyped || resultsBefore != ReactionOfResults;
+        }
 
         /// <summary>
         /// (2.43.1) The athlete the official times of the heat of a video of the phone gave the race without a question (who he was:

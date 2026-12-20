@@ -104,6 +104,12 @@ namespace Kinovea.ScreenManager
         private Label lblReactionAuto;
         private TextBox tbReaction;
         private Label lblBlock;
+
+        /// <summary>(2.57.3) The official reaction time typed over the one of the results (empty: theirs).</summary>
+        private TextBox tbRelease;
+
+        /// <summary>(2.57.3) The race whose reaction time is being typed and not put in yet (null: the box shows the race's own).</summary>
+        private SwimRace releaseEditRace;
         private Label lblEntry;
         private SwimDecimalBox tbEntryDistHands;
         private TextBox tbEntryVelHands;
@@ -769,8 +775,28 @@ namespace Kinovea.ScreenManager
                 lblReactionAuto, Caption(SwimLang.T("ή γράψε:")), tbReaction, Unit("s"));
 
             lblBlock = ValueLabel();
+            // (2.57.3) The official reaction time typed over the one of the results (the analyst's request): Enter or leaving the box.
+            tbRelease = new TextBox { Width = 52, Margin = new Padding(3, 3, 2, 3), TextAlign = HorizontalAlignment.Right };
+            tbRelease.TextChanged += (s, e) =>
+            {
+                if (!updating && releaseEditRace == null)
+                    releaseEditRace = manager.Race;
+            };
+            tbRelease.Leave += (s, e) => CommitRelease();
+            tbRelease.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter)
+                {
+                    e.SuppressKeyPress = true;
+                    CommitRelease();
+                }
+            };
+            toolTip.SetToolTip(tbRelease, SwimLang.T("Ο επίσημος χρόνος αντίδρασης (αποδέσμευση) έρχεται από τα αποτελέσματα (live). Γράψε άλλον, π.χ. 0.68, και Enter: μπαίνει\n") +
+                SwimLang.T("στην ανάλυση, στο PDF και στα γραφικά του βίντεο και μένει και όταν ξαναπάρεις τα αποτελέσματα. Σβήσ' τον: ξανά ο χρόνος των live.\n") +
+                SwimLang.T("«Αναίρεση»: πίσω."));
             AddEventRow(t, SwimLang.T("Αποδέσμευση από τον βατήρα"), PlayerScreenCommands.SwimFeetOff, SwimLang.T("Αποδέσμευση"),
-                SwimLang.T("Τα πόδια φεύγουν από τον βατήρα (χρόνος πάνω στον βατήρα). Αντιστοιχεί στον επίσημο χρόνο αντίδρασης των αποτελεσμάτων."), lblBlock);
+                SwimLang.T("Τα πόδια φεύγουν από τον βατήρα (χρόνος πάνω στον βατήρα). Αντιστοιχεί στον επίσημο χρόνο αντίδρασης των αποτελεσμάτων."), lblBlock,
+                Caption(SwimLang.T("ή γράψε:")), tbRelease, Unit("s"));
 
             lblEntry = ValueLabel();
             tbEntryDistHands = DistanceBox(3m);
@@ -1976,6 +2002,14 @@ namespace Kinovea.ScreenManager
             try
             {
                 SetText(tbReaction, Format(r.Reaction));
+                // (2.57.3) The reaction time typed over the one of the results (empty: theirs), unless being typed for this race.
+                if (releaseEditRace != r)
+                {
+                    releaseEditRace = null;
+                    string release = r.ReactionTyped && r.OfficialReaction.HasValue ? Format(r.OfficialReaction) : "";
+                    if (tbRelease.Text != release)
+                        tbRelease.Text = release;
+                }
                 // The official times: as typed while the analyst types them for this race (and could not be put in), else the race's.
                 if (officialEditRace != r)
                 {
@@ -2204,7 +2238,13 @@ namespace Kinovea.ScreenManager
             lblStartSignal.Text = !race.StartTimestamp.HasValue ? SwimLang.T("δεν έχει οριστεί") : race.PilotStart ? SwimLang.T("✈ t = 0 · έλεγξέ τη") : "✔ t = 0";
             lblStartSignal.ForeColor = race.StartTimestamp.HasValue && !race.PilotStart ? colorOk : colorWarn;
             lblReactionAuto.Text = Seconds(computed.ReactionTime);
-            lblBlock.Text = Seconds(computed.BlockTime) + (computed.BlockOfficial ? SwimLang.T(" (επίσημος χρόνος αντίδρασης)") : "");
+            // (2.57.3) The analyst's own reaction time over the one of the results says so (and theirs).
+            double? resultsReaction = race.ResultsReaction();
+            bool ownReaction = computed.BlockOfficial && race.ReactionTyped;
+            lblBlock.Text = Seconds(computed.BlockTime) + (!computed.BlockOfficial ? "" : !ownReaction ? SwimLang.T(" (επίσημος χρόνος αντίδρασης)")
+                : resultsReaction.HasValue ? string.Format(CultureInfo.InvariantCulture, SwimLang.T(" (δικός σου · live {0:0.00})"), resultsReaction.Value)
+                : SwimLang.T(" (δικός σου)"));
+            lblBlock.ForeColor = ownReaction ? colorWarn : colorValue;
             lblEntry.Text = Seconds(computed.EntryTime) + (computed.FlightTime.HasValue ? SwimLang.T(" · πτήση ") + Seconds(computed.FlightTime) : "") +
                 (race.HeadEntry() ? "" : SwimLang.T(" · ⚠ χέρια (παλιά ανάλυση)"));
             lblStartKicks.Text = computed.StartKicks.HasValue ? computed.StartKicks.Value.ToString(CultureInfo.InvariantCulture) : "–";
@@ -3178,6 +3218,35 @@ namespace Kinovea.ScreenManager
         internal void CommitTyping()
         {
             CommitOfficial();
+            CommitRelease();
+        }
+
+        /// <summary>
+        /// (2.57.3) The official reaction time typed (Enter or leaving the box): checked, then the manager puts it in the analysis instead
+        /// of the one of the results (erased: theirs again). Not while a reading of the video runs: it waits, typed, for Enter.
+        /// </summary>
+        private void CommitRelease()
+        {
+            SwimRace r = manager.Race;
+            if (updating || r == null || releaseEditRace == null || manager.ReadingBusy)
+                return;
+            if (releaseEditRace != r)
+            {
+                releaseEditRace = null;
+                RefreshManualFields();
+                return;
+            }
+
+            bool empty = string.IsNullOrWhiteSpace(tbRelease.Text);
+            double? typed = ParseText(tbRelease.Text);
+            if (!empty && (!typed.HasValue || typed.Value < 0.3 || typed.Value > 2.0))
+            {
+                ShowStatus(SwimLang.T("Αποδέσμευση: γράψε τον χρόνο σε δευτερόλεπτα από το σήμα, π.χ. 0.68 (0.30–2.00 s), ή σβήσ' τον."), true);
+                return;
+            }
+
+            releaseEditRace = null;
+            manager.ReactionTypedChanged(empty ? null : typed);
         }
 
         /// <summary>

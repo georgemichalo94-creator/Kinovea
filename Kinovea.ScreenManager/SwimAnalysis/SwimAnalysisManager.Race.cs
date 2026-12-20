@@ -1651,6 +1651,14 @@ namespace Kinovea.ScreenManager
         {
             public List<double> Official;
             public double? Reaction;
+
+            /// <summary>(2.57.3) The reaction time was the analyst's (SwimRace.ReactionTyped) and the one of the results kept aside.</summary>
+            public bool ReactionTyped;
+            public double? ReactionOfResults;
+
+            /// <summary>(2.57.3) Only the reaction time typed by the analyst changed (ReactionTypedChanged).</summary>
+            public bool ReleaseOnly;
+
             public readonly List<Action> Back = new List<Action>();
 
             /// <summary>The race's details as they were before the results of the web filled them (athlete, lane, day…); null: none.</summary>
@@ -1672,9 +1680,10 @@ namespace Kinovea.ScreenManager
         /// </summary>
         public void OfficialChanged(List<double> official)
         {
-            // (Times taken away: the official reaction time of the results goes with them; else it stays theirs.)
+            // (Times taken away: the official reaction time of the results goes with them; else it stays theirs. 2.57.3: the analyst's
+            // own stays.)
             if (Race != null)
-                OfficialChanged(official, official == null || official.Count == 0 ? null : Race.OfficialReaction);
+                OfficialChanged(official, official == null || official.Count == 0 ? null : Race.ResultsReaction());
         }
 
         /// <summary>
@@ -1692,10 +1701,13 @@ namespace Kinovea.ScreenManager
             {
                 Official = Race.Official == null ? null : new List<double>(Race.Official),
                 Reaction = Race.OfficialReaction,
+                ReactionTyped = Race.ReactionTyped,
+                ReactionOfResults = Race.ReactionOfResults,
                 Details = detailsBack
             };
             Race.Official = official == null || official.Count == 0 ? null : new List<double>(official);
-            Race.OfficialReaction = reaction.HasValue && reaction.Value > 0 ? reaction : null;
+            // (2.57.3) The analyst's own reaction time stays (the one of the results kept aside for when he erases it).
+            Race.ReactionFromResults(reaction);
             int moved = ApplyOfficial(undo);
             PushOfficialUndo(undo);
             AfterOfficial(undo.Distances.Contains(Race.Distance), current, currentBefore);
@@ -1712,6 +1724,11 @@ namespace Kinovea.ScreenManager
                     ? SwimLang.T("Οι επίσημοι χρόνοι μπήκαν στην ανάλυση· ") + movedText + SwimLang.T(" πήγαν σε αυτούς («Αναίρεση»: πίσω).")
                     : SwimLang.T("Οι επίσημοι χρόνοι μπήκαν στην ανάλυση. Τα σημάδια που έχεις ελέγξει μένουν όπου είναι (η διαφορά φαίνεται στο «Τερματισμός»).")) +
                     (warning != null ? " ⚠ " + warning + "." : ""), warning != null);
+
+            // (2.57.3) The analyst's own reaction time stays: said, with how to have the one of the results.
+            if (Race.ReactionTyped && Race.OfficialReaction.HasValue)
+                Status(LastStatus + string.Format(CultureInfo.InvariantCulture,
+                    SwimLang.T(" Η αποδέσμευση μένει η δική σου, {0:0.00} s (σβήσ' τη στην «Εκκίνηση» για τον χρόνο των live)."), Race.OfficialReaction.Value), LastStatusIsWarning);
         }
 
         /// <summary>«Αναίρεση» of a change of the official times (its id in the undo stack): the times before it, the checkpoints back.</summary>
@@ -1726,6 +1743,8 @@ namespace Kinovea.ScreenManager
             long? currentBefore = current != null ? (long?)current.Timestamp : null;
             Race.Official = undo.Official == null ? null : new List<double>(undo.Official);
             Race.OfficialReaction = undo.Reaction;
+            Race.ReactionTyped = undo.ReactionTyped;
+            Race.ReactionOfResults = undo.ReactionOfResults;
             for (int i = undo.Back.Count - 1; i >= 0; i--)
                 undo.Back[i]();
             foreach (int distance in undo.Distances)
@@ -1747,8 +1766,57 @@ namespace Kinovea.ScreenManager
             if (Race.Official == null || OfficialPlaceable())
                 ApplyOfficial(again);
             AfterOfficial(undo.Distances.Contains(Race.Distance) || again.Distances.Contains(Race.Distance), current, currentBefore);
-            Status(SwimLang.T("Αναιρέθηκε η αλλαγή των επίσημων χρόνων") + (Race.Official == null ? SwimLang.T(": χωρίς επίσημους χρόνους.") : ": " + SwimRace.FormatOfficial(Race.Official) + "."), false);
+            if (undo.ReleaseOnly)
+                Status(Race.OfficialReaction.HasValue
+                    ? string.Format(CultureInfo.InvariantCulture, SwimLang.T("Αναιρέθηκε η αλλαγή της αποδέσμευσης: {0:0.00} s."), Race.OfficialReaction.Value)
+                    : SwimLang.T("Αναιρέθηκε η αλλαγή της αποδέσμευσης: χωρίς επίσημο χρόνο αντίδρασης."), false);
+            else
+                Status(SwimLang.T("Αναιρέθηκε η αλλαγή των επίσημων χρόνων") + (Race.Official == null ? SwimLang.T(": χωρίς επίσημους χρόνους.") : ": " + SwimRace.FormatOfficial(Race.Official) + "."), false);
             return true;
+        }
+
+        /// <summary>
+        /// (2.57.3) The official reaction time typed by the analyst in «1 · Εκκίνηση» (s; null: erased), the analyst's request: the
+        /// analysis's instead of the one of the results (SwimRace.TypeReaction), so the analysis, the PDF and the graphics of the video
+        /// show it. As with the official times, the release from the block waiting for the check goes to it and «Αναίρεση» puts it back.
+        /// </summary>
+        public void ReactionTypedChanged(double? seconds)
+        {
+            if (Race == null)
+                return;
+
+            SwimProposal current = CurrentProposal;
+            long? currentBefore = current != null ? (long?)current.Timestamp : null;
+            OfficialUndo undo = new OfficialUndo
+            {
+                Official = Race.Official == null ? null : new List<double>(Race.Official),
+                Reaction = Race.OfficialReaction,
+                ReactionTyped = Race.ReactionTyped,
+                ReactionOfResults = Race.ReactionOfResults,
+                ReleaseOnly = true
+            };
+            if (!Race.TypeReaction(seconds))
+            {
+                // Nothing changed (the same again, or the results' own): the box shows the race's.
+                if (form != null)
+                    form.RefreshManualFields();
+                return;
+            }
+
+            if (Race.StartTimestamp.HasValue && Timing.IsValid)
+                ApplyOfficialRelease(undo);
+            PushOfficialUndo(undo);
+            AfterOfficial(false, current, currentBefore);
+
+            double? results = Race.ResultsReaction();
+            if (Race.ReactionTyped)
+                Status(string.Format(CultureInfo.InvariantCulture, SwimLang.T("Αποδέσμευση {0:0.00} s (δικός σου χρόνος{1}): στην ανάλυση, στο PDF και στα γραφικά του βίντεο. «Αναίρεση»: πίσω."),
+                    Race.OfficialReaction.Value, results.HasValue ? string.Format(CultureInfo.InvariantCulture, SwimLang.T(" · live {0:0.00}"), results.Value) : ""), false);
+            else if (Race.OfficialReaction.HasValue)
+                Status(string.Format(CultureInfo.InvariantCulture, SwimLang.T("Αποδέσμευση: ξανά ο επίσημος χρόνος αντίδρασης των αποτελεσμάτων, {0:0.00} s. «Αναίρεση»: πίσω."),
+                    Race.OfficialReaction.Value), false);
+            else
+                Status(SwimLang.T("Αποδέσμευση: χωρίς επίσημο χρόνο αντίδρασης· μετρά το σημάδι σου στο βίντεο. «Αναίρεση»: πίσω."), false);
         }
 
         /// <summary>
@@ -1788,6 +1856,20 @@ namespace Kinovea.ScreenManager
                         moved++;
                 }
             }
+
+            moved += ApplyOfficialRelease(undo);
+            foreach (int distance in undo.Distances)
+                FollowWall(distance);
+            return moved;
+        }
+
+        /// <summary>
+        /// The release from the block still waiting for the check at the official reaction time as it is now, or back to its usual
+        /// time without one (the entry after it follows). Returns how many moved (undo: how to put them back).
+        /// </summary>
+        private int ApplyOfficialRelease(OfficialUndo undo)
+        {
+            int moved = 0;
 
             // The official reaction time: the release from the block still waiting at it, or back to its usual time without it (the
             // entry after it follows).
@@ -1829,8 +1911,6 @@ namespace Kinovea.ScreenManager
                 }
             }
 
-            foreach (int distance in undo.Distances)
-                FollowWall(distance);
             return moved;
         }
 

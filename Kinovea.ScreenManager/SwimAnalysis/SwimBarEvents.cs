@@ -169,8 +169,10 @@ namespace Kinovea.ScreenManager
             {
                 block.Official = true;
                 block.SeekTime = c.BlockMarkTime;
-                block.Value = SwimLang.T("επίσ.");
-                block.Tip += SwimLang.T("\nΟ χρόνος είναι ο επίσημος των αποτελεσμάτων.");
+                // (2.57.3) The analyst's own reaction time, typed over the one of the results, says so.
+                block.Value = race.ReactionTyped ? SwimLang.T("δικός") : SwimLang.T("επίσ.");
+                block.Tip += race.ReactionTyped ? SwimLang.T("\nΟ χρόνος είναι αυτός που έγραψες στην «Εκκίνηση» (σβήσ' τον εκεί: ξανά ο επίσημος των αποτελεσμάτων).")
+                    : SwimLang.T("\nΟ χρόνος είναι ο επίσημος των αποτελεσμάτων.");
             }
             list.Add(block);
 

@@ -507,6 +507,89 @@ $keys = @('ΓΕΓΟΝΟΤΑ', 'ΑΓΩΝΑΣ', 'ΓΕΓΟΝΟΣ', 'ΤΙΜΗ', 'Κ�
 $missing = @($keys | Where-Object { -not $map.ContainsKey($_) })
 Check ($missing.Count -eq 0) ('the English of the new texts (' + $missing.Count + ' missing: ' + ($missing -join ' | ') + ')')
 
+# ---- (2.57.3) The official reaction time typed by the analyst over the one of the results (a fictional 100 m): the analysis and the
+# bar show it, the results taken again keep it, erased the results' is back, «Αναίρεση» puts each step back, saved and read again.
+try {
+  $mgrType = T 'SwimAnalysisManager'
+  $mgr = $mgrType.GetProperty('Instance').GetValue($null)
+  $mgrType.GetProperty('Settings').SetValue($mgr, [Activator]::CreateInstance((T 'SwimSettings')))
+  $rtKey = if ($picks.ContainsKey('100|50|m|fs|False')) { '100|50|m|fs|False' } else { @($picks.Keys)[0] }
+  $p = $picks[$rtKey]
+  $rt = Load $p.n $p.f
+  $rt.race.Official = $null; $rt.race.OfficialReaction = $null; $rt.race.ReactionTyped = $false; $rt.race.ReactionOfResults = $null
+  $rt.race.ReactionFromResults([System.Nullable[double]]0.65)
+  $rt.computed = $compute.Invoke($null, @($rt.race, $rt.timing, [double]0.5))
+  $mgrType.GetProperty('Race').SetValue($mgr, $rt.race)
+  $mgrType.GetProperty('Computed').SetValue($mgr, $rt.computed)
+  $mgrType.GetProperty('Timing').SetValue($mgr, $rt.timing)
+  function ReleaseNow {
+    $c = $mgrType.GetProperty('Computed').GetValue($mgr)
+    $list = EventList $rt.race $c
+    $b = @($list) | Where-Object { $_.Id -eq 'block' } | Select-Object -First 1
+    $v = ''; if ($null -ne $b) { $v = '' + $b.Value }
+    return @{ t = $c.BlockTime; official = $c.BlockOfficial; bar = $v; typed = $rt.race.ReactionTyped; results = $rt.race.ReactionOfResults }
+  }
+  function Near($x, $y) { return ($null -ne $x) -and ([Math]::Abs([double]$x - $y) -lt 1e-9) }
+  function Said($s) { return ('' + $s.t + ' ' + $s.bar + ' typed ' + $s.typed + ' results ' + $s.results) }
+  $s0 = ReleaseNow
+  Check ((Near $s0.t 0.65) -and $s0.official -and $s0.bar -eq 'επίσ.' -and -not $s0.typed) ('reaction of the results: ' + (Said $s0))
+  $mgr.ReactionTypedChanged([System.Nullable[double]]0.68)
+  $s1 = ReleaseNow
+  Check ((Near $s1.t 0.68) -and $s1.official -and $s1.bar -eq 'δικός' -and $s1.typed -and (Near $s1.results 0.65) -and ('' + $mgr.LastStatus).Contains('0.68')) ('typed 0.68 over the results 0.65: ' + (Said $s1) + ' · ' + $mgr.LastStatus)
+  $mgr.OfficialChanged($null, [System.Nullable[double]]0.62, $null)
+  $s2 = ReleaseNow
+  Check ((Near $s2.t 0.68) -and $s2.typed -and (Near $s2.results 0.62) -and ('' + $mgr.LastStatus).Contains('0.68 s')) ('the results taken again (0.62): the typed stays: ' + (Said $s2) + ' · ' + $mgr.LastStatus)
+  $mgr.ReactionTypedChanged($null)
+  $s3 = ReleaseNow
+  Check ((Near $s3.t 0.62) -and $s3.bar -eq 'επίσ.' -and -not $s3.typed -and $null -eq $s3.results) ('erased: the results 0.62 again: ' + (Said $s3))
+  $mgr.Undo()
+  $s4 = ReleaseNow
+  Check ((Near $s4.t 0.68) -and $s4.typed -and (Near $s4.results 0.62)) ('«Αναίρεση» of the erase: the typed back: ' + (Said $s4))
+  $mgr.Undo()
+  $s5 = ReleaseNow
+  Check ((Near $s5.t 0.68) -and $s5.typed -and (Near $s5.results 0.65)) ('«Αναίρεση» of the results again: those of before kept aside: ' + (Said $s5))
+  $mgr.Undo()
+  $s6 = ReleaseNow
+  Check ((Near $s6.t 0.65) -and $s6.bar -eq 'επίσ.' -and -not $s6.typed) ('«Αναίρεση» of the typed: the results 0.65 as at first: ' + (Said $s6))
+  $mgr.ReactionTypedChanged([System.Nullable[double]]0.65)
+  $s7 = ReleaseNow
+  Check ((Near $s7.t 0.65) -and -not $s7.typed) ('typed the same as the results: theirs: ' + (Said $s7))
+  $mgr.ReactionTypedChanged([System.Nullable[double]]0.71)
+  $saved = $tConvert.GetMethod('SerializeObject', [Type[]]@([object])).Invoke($null, @($rt.race))
+  $back = $deserialize.Invoke($null, @([string]$saved, [Type]$tRace))
+  Check ((Near $back.OfficialReaction 0.71) -and $back.ReactionTyped -and (Near $back.ReactionOfResults 0.65)) ('saved and read again: ' + $back.OfficialReaction + ' typed ' + $back.ReactionTyped + ' results ' + $back.ReactionOfResults)
+  $mgr.OfficialChanged($null)
+  $s8 = ReleaseNow
+  Check ((Near $s8.t 0.71) -and $s8.typed -and $null -eq $s8.results) ('the official times taken away: the typed stays, the results go: ' + (Said $s8))
+  $none = [Activator]::CreateInstance($tRace)
+  [void]$none.TypeReaction([System.Nullable[double]]0.7)
+  $erased = $none.TypeReaction($null)
+  Check ($erased -and $null -eq $none.OfficialReaction -and -not $none.ReactionTyped) 'typed with no results, then erased: none'
+  $old = [Activator]::CreateInstance($tRace); $old.OfficialReaction = 0.66
+  [void]$old.TypeReaction([System.Nullable[double]]0.7); [void]$old.TypeReaction($null)
+  Check ((Near $old.OfficialReaction 0.66) -and -not $old.ReactionTyped) ('an analysis of before 2.57.3: typed and erased, its reaction of the results back: ' + $old.OfficialReaction)
+  $map257 = (T 'SwimLangEnglish').GetField('Map', $static).GetValue($null)
+  $keys257 = @('«Αναίρεση»: πίσω.', ' (δικός σου · live {0:0.00})', ' (δικός σου)', 'δικός', ' · live {0:0.00}',
+    'Αποδέσμευση: γράψε τον χρόνο σε δευτερόλεπτα από το σήμα, π.χ. 0.68 (0.30–2.00 s), ή σβήσ'' τον.',
+    'Αναιρέθηκε η αλλαγή της αποδέσμευσης: {0:0.00} s.', 'Αναιρέθηκε η αλλαγή της αποδέσμευσης: χωρίς επίσημο χρόνο αντίδρασης.',
+    'Αποδέσμευση {0:0.00} s (δικός σου χρόνος{1}): στην ανάλυση, στο PDF και στα γραφικά του βίντεο. «Αναίρεση»: πίσω.',
+    'Αποδέσμευση: ξανά ο επίσημος χρόνος αντίδρασης των αποτελεσμάτων, {0:0.00} s. «Αναίρεση»: πίσω.',
+    'Αποδέσμευση: χωρίς επίσημο χρόνο αντίδρασης· μετρά το σημάδι σου στο βίντεο. «Αναίρεση»: πίσω.',
+    " Η αποδέσμευση μένει η δική σου, {0:0.00} s (σβήσ' τη στην «Εκκίνηση» για τον χρόνο των live).",
+    "`nΟ χρόνος είναι αυτός που έγραψες στην «Εκκίνηση» (σβήσ' τον εκεί: ξανά ο επίσημος των αποτελεσμάτων).",
+    "Ο επίσημος χρόνος αντίδρασης (αποδέσμευση) έρχεται από τα αποτελέσματα (live). Γράψε άλλον, π.χ. 0.68, και Enter: μπαίνει`n",
+    "στην ανάλυση, στο PDF και στα γραφικά του βίντεο και μένει και όταν ξαναπάρεις τα αποτελέσματα. Σβήσ' τον: ξανά ο χρόνος των live.`n")
+  $missing257 = @($keys257 | Where-Object { -not $map257.ContainsKey($_) })
+  Check ($missing257.Count -eq 0) ('the English of the reaction typed (' + $missing257.Count + ' missing: ' + ($missing257 -join ' | ') + ')')
+} catch {
+  $x = $_.Exception; while ($null -ne $x.InnerException) { $x = $x.InnerException }
+  Check $false ('the reaction time typed: ' + $x.GetType().Name + ': ' + $x.Message + ' @ ' + (($x.StackTrace -split "`n" | Select-Object -First 3 | ForEach-Object { $_.Trim() }) -join ' < '))
+} finally {
+  # What this check left on the undo stack goes (the next checks undo their own).
+  try { $mgrType.GetField('undoStack', $all).GetValue($mgr).Clear() } catch { }
+  try { $mgrType.GetProperty('Race').SetValue($mgr, $null) } catch { }
+}
+
 # ---- Pictures of the right bar in its three tabs (a fictional 100 m and a medley relay, at a moment of the race).
 if ($out) {
   try {
